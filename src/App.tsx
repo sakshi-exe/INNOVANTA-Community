@@ -18,7 +18,7 @@ const communitySignupUrl = 'https://docs.google.com/forms/d/e/1FAIpQLSczCWey4lBt
 
 function Logo() {
   return <Link className="logo" to="/" aria-label="INNOVANTA home">
-    <span className="logo-symbol"><img src="/assets/innovanta-symbol.png" alt="" /></span>
+    <img src="/assets/innovanta-logo.png" alt="INNOVANTA — Manifest. Build. Impact." />
   </Link>
 }
 
@@ -454,23 +454,45 @@ function Community() {
     'Gain real-world experience and grow together.',
   ]
 
-  return <PageTitle eyebrow="COMMUNITY / TEAM MEMBERS & ASSOCIATES" script="JOIN THE INNOVANTA FAMILY" title="BRING YOUR CURIOSITY. BUILD WITH OTHERS." intro="Have you ever wanted to be part of something where ideas turn into reality, skills grow, and opportunities open new doors?">
-    <p className="community-invitation">INNOVANTA is inviting enthusiastic and passionate students to join our community as <strong>TEAM MEMBERS &amp; ASSOCIATES!</strong></p>
-    <h2 className="recruit-title">What’s in it for you?</h2>
-    <section className="benefit-grid community-benefits">
-      {benefits.map((benefit, i) => <article key={benefit}><span>0{i + 1}</span><h3>{benefit}</h3></article>)}
-    </section>
-    <p className="community-audience">Whether you’re a creative thinker, tech enthusiast, organiser, or someone eager to learn, there’s a place for you at INNOVANTA!</p>
-    <Blueprint className="community-cta">
-      <div>
-        <span className="eyebrow">TEAM INNOVANTA</span>
-        <h2>Don’t just be a part of the crowd.<br /><em>Be a part of the change.</em></h2>
-        <SignupLink className="solid-button">Register to join <ArrowRight size={16} /></SignupLink>
-        <p>Join us. Learn. Create. Lead. Innovate.</p>
-        <Link className="community-contact-link" to="/contact">Contact Team INNOVANTA</Link>
+  return <main className="community-page">
+    <section className="community-enrollment-banner" aria-label="INNOVANTA community enrollments">
+      <img className="community-banner-image" src="/assets/community-enrollment-banner.png" alt="INNOVANTA Community Enrollments Open Now. Be a part of INNOVANTA, a student-led innovation ecosystem of ideas, collaboration and real-world impact." />
+      <SignupLink className="community-banner-cta">Join the Community</SignupLink>
+      <div className="community-mobile-banner">
+        <span className="eyebrow">INNOVANTA / COMMUNITY</span>
+        <h1>Community Enrollments <em>Open Now</em></h1>
+        <p>Be a part of INNOVANTA — a student-led innovation ecosystem of ideas, collaboration and real-world impact.</p>
+        <SignupLink className="solid-button">Join the Community <ArrowRight size={16} /></SignupLink>
       </div>
-    </Blueprint>
-  </PageTitle>
+    </section>
+
+    <section className="section community-page-intro">
+      <span className="eyebrow">TEAM MEMBERS &amp; ASSOCIATES</span>
+      <h1>JOIN THE INNOVANTA FAMILY!</h1>
+      <p>Have you ever wanted to be part of something where ideas turn into reality, skills grow, and opportunities open new doors?</p>
+      <p>INNOVANTA is inviting enthusiastic and passionate students to join our community as <strong>TEAM MEMBERS &amp; ASSOCIATES!</strong></p>
+    </section>
+
+    <section className="section community-benefits-section">
+      <SectionHeading eyebrow="YOUR NEXT STEP" title="What’s in it for you?" />
+      <div className="benefit-grid community-benefits">
+        {benefits.map((benefit, i) => <article key={benefit}><span>0{i + 1}</span><h3>{benefit}</h3></article>)}
+      </div>
+      <p className="community-audience">Whether you’re a creative thinker, tech enthusiast, organiser, or someone eager to learn, there’s a place for you at INNOVANTA!</p>
+    </section>
+
+    <section className="section community-join-section">
+      <Blueprint className="community-cta">
+        <div>
+          <span className="eyebrow">TEAM INNOVANTA</span>
+          <h2>Don’t just be a part of the crowd.<br /><em>Be a part of the change.</em></h2>
+          <SignupLink className="solid-button">Register to join <ArrowRight size={16} /></SignupLink>
+          <p>Join us. Learn. Create. Lead. Innovate.</p>
+          <Link className="community-contact-link" to="/contact">Contact Team INNOVANTA</Link>
+        </div>
+      </Blueprint>
+    </section>
+  </main>
 }
 
 function FormPage({ type }: { type: 'collaboration' | 'contact' }) {
