@@ -1,0 +1,541 @@
+import { useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  ArrowRight,
+  CalendarDays,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  Globe,
+  MapPin,
+} from 'lucide-react'
+import type { PastEventHighlight, RegistrationStatus, UpcomingEvent } from '../data/events'
+import type { GalleryTarget } from './EventGalleryModal'
+
+type CalendarEntry =
+  | { kind: 'upcoming'; event: UpcomingEvent; dateKey: string }
+  | { kind: 'past'; event: PastEventHighlight; dateKey: string }
+
+interface EventCalendarProps {
+  upcoming: UpcomingEvent[]
+  past: PastEventHighlight[]
+  onRegister: (event: UpcomingEvent) => void
+  onOpenGallery: (target: GalleryTarget) => void
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function parseDateKey(key?: string) {
+  const safe = key && key.includes('-') ? key : '2026-10-18'
+  const [y, m, d] = safe.split('-').map(Number)
+  return { year: y || 2026, month: (m || 10) - 1, day: d || 1 }
+}
+
+function toDateKey(year: number, monthIndex: number, day: number) {
+  const m = String(monthIndex + 1).padStart(2, '0')
+  const d = String(day).padStart(2, '0')
+  return `${year}-${m}-${d}`
+}
+
+const monthSlideVariants = {
+  enter: (dir: number) => ({
+    x: dir > 0 ? 24 : -24,
+    opacity: 0,
+  }),
+  center: {
+    x: 0,
+    opacity: 1,
+    transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
+  },
+  exit: (dir: number) => ({
+    x: dir > 0 ? -24 : 24,
+    opacity: 0,
+    transition: { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const },
+  }),
+}
+
+export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: EventCalendarProps) {
+  const entries = useMemo<CalendarEntry[]>(() => {
+    const up = upcoming.map((e) => ({
+      kind: 'upcoming' as const,
+      event: e,
+      dateKey: e.calendarDate || '2026-10-18',
+    }))
+    const pa = past.map((e) => ({
+      kind: 'past' as const,
+      event: e,
+      dateKey: e.calendarDate || '2026-08-22',
+    }))
+    return [...up, ...pa].sort((a, b) => (a.dateKey || '').localeCompare(b.dateKey || ''))
+  }, [upcoming, past])
+
+  const defaultEntry =
+    entries.find((e) => e.kind === 'upcoming' && e.event.status === 'OPEN') ?? entries[0]
+  const initialDate = parseDateKey(defaultEntry?.dateKey)
+
+  const [viewYear, setViewYear] = useState(initialDate.year)
+  const [viewMonth, setViewMonth] = useState(initialDate.month)
+  const [direction, setDirection] = useState(1)
+  const [selectedKey, setSelectedKey] = useState<string>(defaultEntry?.dateKey ?? '2026-10-18')
+
+  const entriesByDate = useMemo(() => {
+    const map = new Map<string, CalendarEntry[]>()
+    for (const entry of entries) {
+      const list = map.get(entry.dateKey) ?? []
+      list.push(entry)
+      map.set(entry.dateKey, list)
+    }
+    return map
+  }, [entries])
+
+  const firstWeekday = new Date(viewYear, viewMonth, 1).getDay()
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate()
+
+  const cells: (number | null)[] = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ]
+  while (cells.length % 7 !== 0) cells.push(null)
+
+  const prevMonth = () => {
+    setDirection(-1)
+    if (viewMonth === 0) {
+      setViewMonth(11)
+      setViewYear((y) => y - 1)
+    } else {
+      setViewMonth((m) => m - 1)
+    }
+  }
+
+  const nextMonth = () => {
+    setDirection(1)
+    if (viewMonth === 11) {
+      setViewMonth(0)
+      setViewYear((y) => y + 1)
+    } else {
+      setViewMonth((m) => m + 1)
+    }
+  }
+
+  const jumpToEntry = (entry: CalendarEntry) => {
+    const { year, month } = parseDateKey(entry.dateKey)
+    const currentTotal = viewYear * 12 + viewMonth
+    const targetTotal = year * 12 + month
+    setDirection(targetTotal >= currentTotal ? 1 : -1)
+    setViewYear(year)
+    setViewMonth(month)
+    setSelectedKey(entry.dateKey)
+  }
+
+  const selectedEntries = entriesByDate.get(selectedKey) ?? []
+  const selectedParsed = parseDateKey(selectedKey)
+
+  const getBadgeTone = (entry: CalendarEntry): RegistrationStatus | 'COMPLETED' =>
+    entry.kind === 'upcoming' ? entry.event.status : 'COMPLETED'
+
+  const formatStatusLabel = (status: RegistrationStatus | 'COMPLETED') => {
+    if (status === 'OPEN') return 'Open'
+    if (status === 'CLOSED') return 'Closed'
+    if (status === 'COMING SOON') return 'Coming soon'
+    return 'Completed'
+  }
+
+  const monthKey = `${viewYear}-${viewMonth}`
+
+  return (
+    <section className="events-section-block calendar-section" aria-label="Event calendar">
+      <div className="calendar-top-bar">
+        <div>
+          <span className="eyebrow">2026 season</span>
+          <h2 className="events-block-title">Event calendar</h2>
+        </div>
+
+        <div className="calendar-quick-jumps">
+          {entries.map((entry) => {
+            const active = selectedKey === entry.dateKey
+            const tone = getBadgeTone(entry).toLowerCase().replace(/\s+/g, '-')
+            const parsed = parseDateKey(entry.dateKey)
+            return (
+              <button
+                key={entry.event.id}
+                type="button"
+                className={`quick-jump-chip ${active ? 'active' : ''}`}
+                onClick={() => jumpToEntry(entry)}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="calendar-chip-active"
+                    className="quick-jump-bg"
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                )}
+                <span className={`chip-dot tone-${tone}`} />
+                <span className="quick-jump-date">
+                  {SHORT_MONTHS[parsed.month]} {parsed.day}
+                </span>
+                <span className="quick-jump-label">{entry.event.name}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="calendar-layout">
+        {/* Left: Month Grid */}
+        <div className="calendar-board">
+          <div className="calendar-header">
+            <div className="calendar-month-label">
+              <CalendarDays size={16} strokeWidth={1.5} />
+              <div className="calendar-title-mask">
+                <AnimatePresence mode="wait" custom={direction}>
+                  <motion.h3
+                    key={monthKey}
+                    custom={direction}
+                    initial={{ y: direction > 0 ? 10 : -10, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: direction > 0 ? -10 : 10, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {MONTHS[viewMonth]} <span>{viewYear}</span>
+                  </motion.h3>
+                </AnimatePresence>
+              </div>
+            </div>
+
+            <div className="calendar-nav-group">
+              {defaultEntry && (
+                <button
+                  type="button"
+                  className="jump-next-btn"
+                  onClick={() => jumpToEntry(defaultEntry)}
+                >
+                  Next open
+                </button>
+              )}
+              <div className="calendar-nav-btns">
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={prevMonth}
+                  aria-label="Previous month"
+                >
+                  <ChevronLeft size={16} strokeWidth={1.5} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={nextMonth}
+                  aria-label="Next month"
+                >
+                  <ChevronRight size={16} strokeWidth={1.5} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="calendar-weekdays">
+            {WEEKDAYS.map((w) => (
+              <span key={w}>{w}</span>
+            ))}
+          </div>
+
+          <div className="calendar-grid-viewport">
+            <AnimatePresence mode="wait" custom={direction}>
+              <motion.div
+                key={monthKey}
+                className="calendar-grid"
+                custom={direction}
+                variants={monthSlideVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+              >
+                {cells.map((day, idx) => {
+                  if (day === null) {
+                    return <div key={`empty-${idx}`} className="calendar-cell empty" />
+                  }
+                  const key = toDateKey(viewYear, viewMonth, day)
+                  const dayEntries = entriesByDate.get(key) ?? []
+                  const isSelected = selectedKey === key
+                  const hasEvents = dayEntries.length > 0
+                  const primaryTone = dayEntries[0]
+                    ? getBadgeTone(dayEntries[0]).toLowerCase().replace(/\s+/g, '-')
+                    : ''
+
+                  return (
+                    <div
+                      key={key}
+                      className={`calendar-cell ${hasEvents ? `has-events tone-${primaryTone}` : ''} ${
+                        isSelected ? 'selected' : ''
+                      }`}
+                      onClick={() => setSelectedKey(key)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setSelectedKey(key)
+                        }
+                      }}
+                    >
+                      {isSelected && (
+                        <motion.span
+                          layoutId="calendar-active-ring"
+                          className="calendar-active-ring"
+                          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        />
+                      )}
+
+                      <div className="cell-top-row">
+                        <span className="cell-day-num">{day}</span>
+                        {hasEvents && <span className={`cell-status-dot tone-${primaryTone}`} />}
+                      </div>
+
+                      {hasEvents && (
+                        <div className="cell-events">
+                          {dayEntries.map((entry) => {
+                            const tone = getBadgeTone(entry).toLowerCase().replace(/\s+/g, '-')
+                            return (
+                              <span key={entry.event.id} className={`cell-event-title tone-${tone}`}>
+                                {entry.event.name}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          <div className="calendar-legend">
+            <span><i className="chip-dot tone-open" /> Open</span>
+            <span><i className="chip-dot tone-coming-soon" /> Coming soon</span>
+            <span><i className="chip-dot tone-closed" /> Closed</span>
+            <span><i className="chip-dot tone-completed" /> Past</span>
+          </div>
+        </div>
+
+        {/* Right: Event Spotlight */}
+        <div className="calendar-spotlight">
+          <div className="spotlight-top-bar">
+            <span className="spotlight-date-badge">
+              {SHORT_MONTHS[selectedParsed.month]} {String(selectedParsed.day).padStart(2, '0')},{' '}
+              {selectedParsed.year}
+            </span>
+            <span className="spotlight-live-pill">Event details</span>
+          </div>
+
+          <AnimatePresence mode="wait">
+            {selectedEntries.length > 0 ? (
+              <motion.div
+                key={selectedKey}
+                className="spotlight-content"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {selectedEntries.map((entry) => {
+                  if (entry.kind === 'upcoming') {
+                    const ev = entry.event
+                    const statusCls =
+                      ev.status === 'OPEN' ? 'open' : ev.status === 'CLOSED' ? 'closed' : 'soon'
+                    return (
+                      <div key={ev.id} className="spotlight-card">
+                        <div className="spotlight-badges">
+                          <span className={`spotlight-status ${statusCls}`}>
+                            {formatStatusLabel(ev.status)}
+                          </span>
+                          <span className="spotlight-format">
+                            <Globe size={14} strokeWidth={1.5} /> {ev.format}
+                          </span>
+                        </div>
+
+                        <h3>{ev.name}</h3>
+                        <p className="spotlight-desc">{ev.description}</p>
+
+                        <div className="spotlight-meta">
+                          <div>
+                            <CalendarDays size={16} strokeWidth={1.5} />
+                            <span>
+                              {ev.date} · {ev.time}
+                            </span>
+                          </div>
+                          <div>
+                            <MapPin size={16} strokeWidth={1.5} />
+                            <span>{ev.venue}</span>
+                          </div>
+                          {ev.registrationDeadline && (
+                            <div className="spotlight-deadline">
+                              <Clock size={16} strokeWidth={1.5} />
+                              <span>Register by {ev.registrationDeadline}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="spotlight-actions">
+                          {ev.status === 'OPEN' ? (
+                            ev.registrationUrl && ev.registrationUrl !== 'https://forms.gle/' ? (
+                              <a
+                                className="spotlight-cta"
+                                href={ev.registrationUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Register now <ExternalLink size={15} strokeWidth={1.5} />
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                className="spotlight-cta"
+                                onClick={() => onRegister(ev)}
+                              >
+                                Register now <ArrowRight size={15} strokeWidth={1.5} />
+                              </button>
+                            )
+                          ) : ev.status === 'CLOSED' ? (
+                            <button
+                              type="button"
+                              className="spotlight-cta"
+                              onClick={() =>
+                                onOpenGallery({
+                                  eventId: ev.id,
+                                  eventName: ev.name,
+                                  eventDate: ev.date,
+                                })
+                              }
+                            >
+                              <Camera size={15} strokeWidth={1.5} /> View pictures (
+                              {ev.media?.length ?? 0})
+                            </button>
+                          ) : (
+                            <button type="button" className="spotlight-cta disabled" disabled>
+                              Details coming soon
+                            </button>
+                          )}
+                          {ev.registrationPlatform && (
+                            <span className="spotlight-platform">via {ev.registrationPlatform}</span>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  const pe = entry.event
+                  return (
+                    <div key={pe.id} className="spotlight-card">
+                      <div className="spotlight-badges">
+                        <span className="spotlight-status completed">Completed</span>
+                      </div>
+                      <h3>{pe.name}</h3>
+                      <p className="spotlight-desc">{pe.description}</p>
+                      <div className="spotlight-meta">
+                        <div>
+                          <CalendarDays size={16} strokeWidth={1.5} />
+                          <span>{pe.date}</span>
+                        </div>
+                        <div>
+                          <MapPin size={16} strokeWidth={1.5} />
+                          <span>{pe.venue}</span>
+                        </div>
+                      </div>
+                      {pe.media.length > 0 && (
+                        <div className="spotlight-photo-strip">
+                          {pe.media.slice(0, 3).map((m, idx) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className="spotlight-photo-thumb"
+                              onClick={() =>
+                                onOpenGallery({
+                                  eventId: pe.id,
+                                  eventName: pe.name,
+                                  eventDate: pe.date,
+                                  initialIndex: idx,
+                                })
+                              }
+                              title={m.title}
+                            >
+                              {m.url ? (
+                                <img src={m.url} alt={m.title} />
+                              ) : (
+                                <Camera size={14} strokeWidth={1.5} />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="spotlight-actions">
+                        <button
+                          type="button"
+                          className="spotlight-cta"
+                          onClick={() =>
+                            onOpenGallery({
+                              eventId: pe.id,
+                              eventName: pe.name,
+                              eventDate: pe.date,
+                            })
+                          }
+                        >
+                          <Camera size={15} strokeWidth={1.5} /> View pictures (
+                          {pe.media.length})
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </motion.div>
+            ) : (
+              <motion.div
+                key={`empty-${selectedKey}`}
+                className="spotlight-empty"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+              >
+                <div className="spotlight-empty-icon">
+                  <CalendarDays size={22} strokeWidth={1.5} />
+                </div>
+                <h4>No event scheduled</h4>
+                <p>
+                  Select a highlighted date on the calendar or pick an event from the season bar
+                  above to view details and register.
+                </p>
+                {defaultEntry && (
+                  <button
+                    type="button"
+                    className="spotlight-jump-link"
+                    onClick={() => jumpToEntry(defaultEntry)}
+                  >
+                    Jump to {defaultEntry.event.name} <ArrowRight size={14} strokeWidth={1.5} />
+                  </button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </section>
+  )
+}
