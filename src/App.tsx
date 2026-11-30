@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
+import { ValidationError, useForm } from '@formspree/react'
 import {
   ArrowRight, CalendarDays, Camera, Cpu, FlaskConical, GraduationCap,
   Moon, Sun, Menu, X, Rocket, Users, Briefcase,
-  MapPin, CheckCircle2, Phone, Mail
+  CheckCircle2, Phone, Mail
 } from 'lucide-react'
 import heroArt from './assets/hero.png'
 import './App.css'
@@ -283,22 +284,58 @@ function Home() {
 }
 
 const eventList = [
-  { name: 'Brew & Build', date: 'Date to be announced', venue: 'Venue to be announced', status: 'OPEN', category: 'Community' },
-  { name: 'Innovation Showcase', date: 'Date to be announced', venue: 'Venue to be announced', status: 'COMING SOON', category: 'Showcase' },
+  {
+    name: 'UNFILTERED',
+    image: '/assets/events/unfiltered-upcoming-placeholder.png',
+    imageAlt: 'UNFILTERED upcoming event poster with a microphone and lounge chair',
+    description: 'Real conversations. Bold ideas. No filters.',
+    status: 'UPCOMING',
+    statusLabel: 'Upcoming Event',
+    featured: true,
+  },
+  {
+    name: 'BREW & BUILD',
+    image: '/assets/events/brew-and-build-placeholder.png',
+    imageAlt: 'BREW & BUILD past event poster with coffee, a megaphone and a gathering',
+    description: 'Conversations, startup stories and meaningful connections.',
+    status: 'PAST',
+    statusLabel: 'Past Event',
+    featured: false,
+  },
+  {
+    name: 'BUILD YOUR FEST STALL',
+    image: '/assets/events/build-your-fest-stall-placeholder.png',
+    imageAlt: 'BUILD YOUR FEST STALL past event poster with a laptop, light bulb and stall',
+    description: 'An idea-to-prototype experience.',
+    status: 'PAST',
+    statusLabel: 'Past Event',
+    featured: false,
+  },
 ]
 
 function Events() {
-  const [filter, setFilter] = useState('All')
-  const filtered = filter === 'All' ? eventList : eventList.filter(e => e.category === filter)
-  return <PageTitle eyebrow="INNOVANTA / EVENTS" script="moments & memories" title="GATHERINGS THAT MOVE IDEAS FORWARD." intro="Events for exchange, experimentation, collaboration, and memorable community experiences." >
-    <div className="filter-row">
-      {['All', 'Community', 'Showcase'].map(f => <button className={filter === f ? 'active' : ''} onClick={() => setFilter(f)} key={f}>{f}</button>)}
-    </div>
+  return <PageTitle eyebrow="INNOVANTA / EVENTS" script="moments & memories" title="GATHERINGS THAT MOVE IDEAS FORWARD." intro="Events for exchange, experimentation, collaboration, and memorable community experiences.">
     <div className="event-list">
-      {filtered.map((event, i) => <motion.article className="event-row" key={event.name} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .08 }}>
-        <div className={`poster-card small poster-${i}`}><Camera size={28} /><span>{event.name}</span></div>
-        <div className="event-row-info"><span className={`status ${event.status === 'OPEN' ? 'open' : 'soon'}`}>{event.status}</span><h2>{event.name}</h2><p><CalendarDays size={16} /> {event.date}</p><p><MapPin size={16} /> {event.venue}</p></div>
-        <button className="outline-button" disabled={event.status !== 'OPEN'}>{event.status === 'OPEN' ? 'Register' : 'Details coming soon'}</button>
+      {eventList.map((event, i) => <motion.article
+        className={`event-card${event.featured ? ' event-card-featured' : ''}`}
+        key={event.name}
+        initial={{ opacity: 0, y: 14 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: .08 }}
+        transition={{ delay: i * .08, duration: .45 }}
+      >
+        <div className="event-card-image">
+          <img src={event.image} alt={event.imageAlt} loading="lazy" decoding="async" />
+        </div>
+        <div className="event-card-content">
+          <span className={`event-card-status ${event.status === 'UPCOMING' ? 'is-upcoming' : 'is-past'}`}>{event.statusLabel}</span>
+          <h2>{event.name}</h2>
+          <p>{event.description}</p>
+          {event.featured && <details className="event-card-details">
+            <summary>View Event Details <ArrowRight size={15} aria-hidden="true" /></summary>
+            <p>More information will be shared when event details are announced.</p>
+          </details>}
+        </div>
       </motion.article>)}
     </div>
   </PageTitle>
@@ -321,12 +358,12 @@ function About() {
   return <main className="about-page">
     <Blueprint className="about-hero">
       <InfinityArt compact />
-      <div className="about-hero-copy">
-        <span className="eyebrow">ABOUT INNOVANTA / OUR STORY</span>
-        <h1>BUILT ON IDEAS.<br /><em>DRIVEN BY POSSIBILITY.</em></h1>
-        <p>A student-led innovation ecosystem created to help curiosity find direction, people find collaborators and ideas find room to grow.</p>
+      <motion.div className="about-hero-copy" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .65, ease: 'easeOut' }}>
+        <span className="eyebrow">THE STORY BEHIND INNOVANTA</span>
+        <h1><span>BUILT ON IDEAS.</span><span><em>DRIVEN BY POSSIBILITY.</em></span></h1>
+        <p>INNOVANTA is a student-led open innovation ecosystem where students can explore interests, learn by doing and build ideas together.</p>
         <Link className="text-link" to="#our-story">Discover our story <ArrowRight size={15} /></Link>
-      </div>
+      </motion.div>
     </Blueprint>
 
     <AnimatedSection className="section about-story" id="our-story">
@@ -335,23 +372,8 @@ function About() {
         <span className="about-story-date">14 SEPTEMBER<br />2026</span>
       </div>
       <div className="about-story-copy">
-        <p>INNOVANTA was founded on 14 September 2026 by Sakshi Rakhade, with the vision of creating a student-led innovation ecosystem where students can explore interests, develop practical skills, collaborate, build projects and connect with opportunities.</p>
+        <p>INNOVANTA is a student-led open innovation ecosystem founded on 14 September 2026 by Sakshi Rakhade. It was created to give students room to explore interests, learn through practice, find collaborators and build ideas into meaningful projects. The goal is to bring curiosity, knowledge and opportunity together in a space where students can grow by making things happen.</p>
         <Link className="text-link" to="/community">Find your place in the community <ArrowRight size={15} /></Link>
-      </div>
-    </AnimatedSection>
-
-    <AnimatedSection className="section about-founder">
-      <div className="founder-profile">
-        <div className="founder-portrait" role="img" aria-label="Founder portrait placeholder; approved photograph not yet provided">
-          <div className="founder-portrait-art"><InfinityArt compact /><span>SR</span></div>
-          <p>FOUNDER PORTRAIT / APPROVED PHOTO TO BE ADDED</p>
-        </div>
-        <div className="founder-bio">
-          <span className="eyebrow">THE FOUNDER</span>
-          <h2>Sakshi Rakhade</h2>
-          <p className="founder-role">Founder, INNOVANTA</p>
-          <p>INNOVANTA began with Sakshi’s vision for a student-led space where curiosity could lead to practical skills, collaborative projects and meaningful opportunities. The ecosystem is being built around that founding idea.</p>
-        </div>
       </div>
     </AnimatedSection>
 
@@ -359,12 +381,12 @@ function About() {
       <article className="about-purpose-card">
         <span className="about-section-index">01 / OUR MISSION</span>
         <h2>Make room to learn, innovate and build.</h2>
-        <p>To empower students with opportunities, resources and a collaborative environment where they can learn, innovate, build projects, explore entrepreneurship and create meaningful real-world impact.</p>
+        <p>Empower students with opportunities, resources and collaboration to turn ideas into meaningful solutions.</p>
       </article>
       <article className="about-purpose-card about-vision-card">
         <span className="about-section-index">02 / OUR VISION</span>
         <h2>Connect talent with possibility.</h2>
-        <p>To build a collaborative student-led innovation ecosystem that connects talent, ideas, technology and opportunities, enabling students to become creators, problem-solvers and future leaders.</p>
+        <p>Build a connected ecosystem where students become creators, problem-solvers and future leaders.</p>
       </article>
     </AnimatedSection>
 
@@ -396,6 +418,24 @@ function About() {
       </div>
     </AnimatedSection>
 
+    <AnimatedSection className="section about-founder">
+      <div className="founder-profile">
+        <div className="founder-portrait" role="img" aria-label="Founder portrait placeholder; approved photograph not yet provided">
+          <div className="founder-portrait-art"><InfinityArt compact /><span>SR</span></div>
+          <p>FOUNDER PORTRAIT / APPROVED PHOTO TO BE ADDED</p>
+        </div>
+        <div className="founder-bio">
+          <span className="eyebrow">THE FOUNDER</span>
+          <h2>Sakshi Rakhade</h2>
+          <p className="founder-role">Founder, INNOVANTA</p>
+          <p>INNOVANTA began with Sakshi’s vision for a student-led space where curiosity could lead to learning, collaboration and meaningful projects.</p>
+          <a className="founder-link" href="https://www.linkedin.com/in/sakshi-rakhade-9081a332a/" target="_blank" rel="noopener noreferrer" aria-label="Sakshi Rakhade on LinkedIn">
+            <span className="linkedin-mark" aria-hidden="true">in</span> Connect on LinkedIn <ArrowRight size={14} aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+    </AnimatedSection>
+
     <AnimatedSection className="section about-leadership">
       <div className="home-section-heading">
         <SectionHeading eyebrow="HOW WE COME TOGETHER" title="Leadership with community at its centre." />
@@ -421,6 +461,17 @@ function About() {
         <p>INNOVANTA aims to expand through research, technology, entrepreneurship, industry engagement and community initiatives—creating more ways for students to explore, collaborate and build with purpose.</p>
         <Link className="solid-button" to="/collaborate">Start a conversation <ArrowRight size={16} /></Link>
       </div>
+    </AnimatedSection>
+
+    <AnimatedSection className="section about-closing">
+      <Blueprint className="about-closing-blueprint">
+        <InfinityArt compact />
+        <div className="about-closing-copy">
+          <span className="eyebrow">INNOVANTA / COMMUNITY</span>
+          <h2>BE PART OF WHAT'S NEXT.</h2>
+          <Link className="solid-button" to="/community">Join the Community <ArrowRight size={16} /></Link>
+        </div>
+      </Blueprint>
     </AnimatedSection>
   </main>
 }
@@ -492,24 +543,124 @@ function Community() {
   </main>
 }
 
-function FormPage({ type }: { type: 'collaboration' | 'contact' }) {
+function FormPage() {
   const [sent, setSent] = useState(false)
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setSent(true)
   }
-  return <PageTitle eyebrow={type === 'collaboration' ? 'COLLABORATE' : 'CONTACT'} title={type === 'collaboration' ? 'START SOMETHING THAT MATTERS.' : 'LET’S BUILD THE CONVERSATION.'} intro={type === 'collaboration' ? 'Partner with INNOVANTA through institutions, sponsorships, venues, mentorship, or joint innovation.' : 'Send an enquiry or connect with INNOVANTA on official channels.'}>
+  return <PageTitle eyebrow="COLLABORATE" title="START SOMETHING THAT MATTERS." intro="Partner with INNOVANTA through institutions, sponsorships, venues, mentorship, or joint innovation.">
     {sent ? <div className="success-message"><CheckCircle2 /><h2>Enquiry prepared</h2><p>This demo form is ready for backend delivery. No data has been transmitted.</p><button className="outline-button" onClick={() => setSent(false)}>Send another response</button></div> :
       <form className="contact-form" onSubmit={submit}>
         <label>Name<input required name="name" placeholder="Your name" /></label>
-        {type === 'collaboration' && <><label>Organization<input required name="organization" placeholder="Organization" /></label><label>Designation<input name="designation" placeholder="Your role" /></label></>}
+        <label>Organization<input required name="organization" placeholder="Organization" /></label>
+        <label>Designation<input name="designation" placeholder="Your role" /></label>
         <label>Official email<input required type="email" name="email" placeholder="name@organization.com" /></label>
         <label>Contact number<input name="phone" type="tel" placeholder="+91 00000 00000" /></label>
-        {type === 'collaboration' ? <label>Collaboration type<select name="type"><option>Institutional partnership</option><option>Event sponsorship</option><option>Venue partnership</option><option>Mentorship</option><option>Joint innovation project</option></select></label> : <label>Enquiry type<select><option>General enquiry</option><option>Collaboration</option></select></label>}
+        <label>Collaboration type<select name="type"><option>Institutional partnership</option><option>Event sponsorship</option><option>Venue partnership</option><option>Mentorship</option><option>Joint innovation project</option></select></label>
         <label className="full">Proposal description<textarea required name="message" rows={5} placeholder="Tell us what you would like to build together." /></label>
-        <button className="solid-button full" type="submit">{type === 'collaboration' ? 'Start a collaboration' : 'Send enquiry'} <ArrowRight size={16} /></button>
+        <button className="solid-button full" type="submit">Start a collaboration <ArrowRight size={16} /></button>
       </form>}
   </PageTitle>
+}
+
+type ContactFormFields = {
+  [key: string]: string
+  name: string
+  email: string
+  phone: string
+  subject: string
+  message: string
+  _gotcha: string
+}
+
+function getFormspreeId(value: string | undefined) {
+  const configuredValue = value?.trim()
+  if (!configuredValue) return undefined
+
+  const match = configuredValue.match(/^(?:https:\/\/formspree\.io\/f\/)?([a-z0-9]+)\/?$/i)
+  return match?.[1]
+}
+
+function ContactFormPage() {
+  const formId = getFormspreeId(import.meta.env.VITE_FORMSPREE_ID)
+
+  return <PageTitle eyebrow="CONTACT" title="LET’S BUILD THE CONVERSATION." intro="Send an enquiry or connect with INNOVANTA on official channels.">
+    {formId
+      ? <ContactSubmissionForm formId={formId} />
+      : <div className="form-unavailable" role="alert">The contact form configuration is invalid. Set VITE_FORMSPREE_ID to a Formspree form ID or endpoint URL.</div>}
+  </PageTitle>
+}
+
+function ContactSubmissionForm({ formId }: { formId: string }) {
+  const [state, handleSubmit, reset] = useForm<ContactFormFields>(formId)
+  const [requestError, setRequestError] = useState('')
+  const hasFieldError = (field: keyof ContactFormFields) => Boolean(state.errors?.getFieldErrors(field).length)
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    setRequestError('')
+    try {
+      await handleSubmit(event)
+    } catch (error) {
+      console.error('Formspree contact submission failed:', error)
+      reset()
+      setRequestError('We couldn’t send your message. Your entries are still here; please try again.')
+    }
+  }
+
+  if (state.succeeded) {
+    return <div className="success-message" role="status" aria-live="polite">
+      <CheckCircle2 aria-hidden="true" />
+      <h2>Message sent</h2>
+      <p>Thank you for contacting INNOVANTA. Your message has been received.</p>
+      <button className="outline-button" type="button" onClick={reset}>Send another response</button>
+    </div>
+  }
+
+  return <form className="contact-form contact-form-live" onSubmit={submit} aria-busy={state.submitting}>
+    <div className="contact-field">
+      <label htmlFor="contact-name">Name</label>
+      <input id="contact-name" name="name" type="text" autoComplete="name" placeholder="Your name" required aria-invalid={hasFieldError('name')} aria-describedby={hasFieldError('name') ? 'contact-name-error' : undefined} />
+      <ValidationError id="contact-name-error" className="field-error" aria-live="polite" prefix="Name:" field="name" errors={state.errors} />
+    </div>
+    <div className="contact-field">
+      <label htmlFor="contact-email">Official email</label>
+      <input id="contact-email" name="email" type="email" autoComplete="email" placeholder="name@organization.com" required aria-invalid={hasFieldError('email')} aria-describedby={hasFieldError('email') ? 'contact-email-error' : undefined} />
+      <ValidationError id="contact-email-error" className="field-error" aria-live="polite" prefix="Email:" field="email" errors={state.errors} />
+    </div>
+    <div className="contact-field">
+      <label htmlFor="contact-phone">Contact number</label>
+      <input id="contact-phone" name="phone" type="tel" autoComplete="tel" placeholder="+91 00000 00000" aria-invalid={hasFieldError('phone')} aria-describedby={hasFieldError('phone') ? 'contact-phone-error' : undefined} />
+      <ValidationError id="contact-phone-error" className="field-error" aria-live="polite" prefix="Contact number:" field="phone" errors={state.errors} />
+    </div>
+    <div className="contact-field">
+      <label htmlFor="contact-subject">Enquiry type</label>
+      <select id="contact-subject" name="subject" defaultValue="General enquiry" required aria-invalid={hasFieldError('subject')} aria-describedby={hasFieldError('subject') ? 'contact-subject-error' : undefined}>
+        <option value="General enquiry">General enquiry</option>
+        <option value="Collaboration">Collaboration</option>
+      </select>
+      <ValidationError id="contact-subject-error" className="field-error" aria-live="polite" prefix="Subject:" field="subject" errors={state.errors} />
+    </div>
+    <div className="contact-field full">
+      <label htmlFor="contact-message">Proposal description</label>
+      <textarea id="contact-message" name="message" rows={5} placeholder="Tell us what you would like to build together." required aria-invalid={hasFieldError('message')} aria-describedby={hasFieldError('message') ? 'contact-message-error' : undefined} />
+      <ValidationError id="contact-message-error" className="field-error" aria-live="polite" prefix="Message:" field="message" errors={state.errors} />
+    </div>
+
+    <label className="contact-form-honeypot" aria-hidden="true">
+      Leave this field empty
+      <input name="_gotcha" type="text" tabIndex={-1} autoComplete="off" />
+    </label>
+
+    {state.errors?.getFormErrors().length ? <div className="contact-submit-error" role="alert">
+      <ValidationError prefix="We couldn’t submit your message:" errors={state.errors} />
+    </div> : null}
+    {requestError && <p className="contact-submit-error" role="alert">{requestError}</p>}
+
+    <button className="solid-button full" type="submit" disabled={state.submitting}>
+      {state.submitting ? <>Sending… <span className="form-spinner" aria-hidden="true" /></> : <>Send enquiry <ArrowRight size={16} aria-hidden="true" /></>}
+    </button>
+  </form>
 }
 
 function Footer() {
@@ -575,8 +726,8 @@ function App() {
       <Route path="/projects" element={<Projects />} />
       <Route path="/opportunities" element={<Opportunities />} />
       <Route path="/community" element={<Community />} />
-      <Route path="/collaborate" element={<FormPage type="collaboration" />} />
-      <Route path="/contact" element={<FormPage type="contact" />} />
+      <Route path="/collaborate" element={<FormPage />} />
+      <Route path="/contact" element={<ContactFormPage />} />
     </Routes></AnimatePresence>
     <Footer />
   </BrowserRouter>
