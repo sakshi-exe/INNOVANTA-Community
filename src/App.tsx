@@ -12,6 +12,7 @@ import { communityDepartments as pillars } from './data/communityDepartments'
 import { featuredOpportunities, opportunityCategories, type OpportunityStatus, whyExplore } from './data/opportunities'
 import { communityBuilds, featuredProjectPlaceholder, projectCategories } from './data/projects'
 import { recruitmentStatus } from './data/recruitmentStatus'
+import { EventsPage } from './components/EventsPage'
 import './App.css'
 
 const nav = [
@@ -266,62 +267,8 @@ function Home() {
   </>
 }
 
-const eventList = [
-  {
-    name: 'UNFILTERED',
-    image: '/assets/events/unfiltered-upcoming-placeholder.png',
-    imageAlt: 'UNFILTERED upcoming event poster with a microphone and lounge chair',
-    description: 'Real conversations. Bold ideas. No filters.',
-    status: 'UPCOMING',
-    statusLabel: 'Upcoming Event',
-    featured: true,
-  },
-  {
-    name: 'BREW & BUILD',
-    image: '/assets/events/brew-and-build-placeholder.png',
-    imageAlt: 'BREW & BUILD past event poster with coffee, a megaphone and a gathering',
-    description: 'Conversations, startup stories and meaningful connections.',
-    status: 'PAST',
-    statusLabel: 'Past Event',
-    featured: false,
-  },
-  {
-    name: 'BUILD YOUR FEST STALL',
-    image: '/assets/events/build-your-fest-stall-placeholder.png',
-    imageAlt: 'BUILD YOUR FEST STALL past event poster with a laptop, light bulb and stall',
-    description: 'An idea-to-prototype experience.',
-    status: 'PAST',
-    statusLabel: 'Past Event',
-    featured: false,
-  },
-]
-
 function Events() {
-  return <PageTitle eyebrow="INNOVANTA / EVENTS" script="moments & memories" title="GATHERINGS THAT MOVE IDEAS FORWARD." intro="Events for exchange, experimentation, collaboration, and memorable community experiences.">
-    <div className="event-list">
-      {eventList.map((event, i) => <motion.article
-        className={`event-card${event.featured ? ' event-card-featured' : ''}`}
-        key={event.name}
-        initial={{ opacity: 0, y: 14 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: .08 }}
-        transition={{ delay: i * .08, duration: .45 }}
-      >
-        <div className="event-card-image">
-          <img src={event.image} alt={event.imageAlt} loading="lazy" decoding="async" />
-        </div>
-        <div className="event-card-content">
-          <span className={`event-card-status ${event.status === 'UPCOMING' ? 'is-upcoming' : 'is-past'}`}>{event.statusLabel}</span>
-          <h2>{event.name}</h2>
-          <p>{event.description}</p>
-          {event.featured && <details className="event-card-details">
-            <summary>View Event Details <ArrowRight size={15} aria-hidden="true" /></summary>
-            <p>More information will be shared when event details are announced.</p>
-          </details>}
-        </div>
-      </motion.article>)}
-    </div>
-  </PageTitle>
+  return <EventsPage PageTitle={PageTitle} />
 }
 
 function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: string; script?: string; title: string; intro: string; children?: React.ReactNode }) {
