@@ -168,10 +168,13 @@ function Home() {
   return <>
     <Blueprint className="hero">
       <InfinityArt />
-      <motion.div className="hero-copy" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .8 }}>
+      <motion.div className="hero-copy" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .65, ease: 'easeOut' }}>
         <img className="hero-official-logo" src="/assets/innovanta-logo.png" alt="INNOVANTA — Manifest. Build. Impact." />
         <span className="eyebrow">AN OPEN INNOVATION ECOSYSTEM.</span>
-        <h1>IDEAS INTO ACTION.<br /><em>INNOVATION</em> INTO IMPACT.</h1>
+        <h1>
+          <span>IDEAS INTO ACTION.</span>
+          <span><em>INNOVATION</em> INTO IMPACT.</span>
+        </h1>
         <p>INNOVANTA is a student-led innovation ecosystem bringing together curious minds, creators, developers, researchers and aspiring entrepreneurs to explore possibilities, collaborate on ideas and build solutions that matter.</p>
         <div className="hero-actions">
           <Link className="solid-button" to="/community">Join the Community <ArrowRight size={16} /></Link>
