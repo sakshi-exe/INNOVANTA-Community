@@ -131,7 +131,7 @@ main { background:var(--bg); }
 .home-happen-visual > img { position:relative; z-index:1; width:min(66%,300px); height:auto; object-fit:contain; }
 .home-happen-visual > span { position:absolute; bottom:20px; left:22px; color:var(--muted); font:500 9px var(--mono); letter-spacing:2px; }
 .home-journey { padding-top:70px; }
-.journey-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
+.journey-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
 .journey-card { overflow:hidden; border:1px solid var(--border); background:var(--card); }
 .journey-visual { position:relative; display:grid; aspect-ratio:1.23; place-items:center; overflow:hidden; background:linear-gradient(135deg,color-mix(in srgb,var(--purple) 23%,var(--card)),var(--card),color-mix(in srgb,var(--gold) 18%,var(--card))); }
 .journey-visual:before,.journey-visual:after { position:absolute; width:68%; aspect-ratio:1; border:1px solid color-mix(in srgb,var(--gold) 55%,transparent); border-radius:50%; content:''; }

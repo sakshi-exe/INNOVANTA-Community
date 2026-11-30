@@ -152,12 +152,6 @@ function Home() {
       description: 'A dated milestone in INNOVANTA’s journey, recorded as the BUILD YOUR FEST STALL initiative.',
     },
     {
-      date: '17 October 2026',
-      dateTime: '2026-10-17',
-      title: 'GARBOTSAV 2026',
-      description: 'GARBOTSAV 2026 is recorded as a community milestone in INNOVANTA’s journey.',
-    },
-    {
       date: '18 October 2026',
       dateTime: '2026-10-18',
       title: 'BREW & BUILD',
