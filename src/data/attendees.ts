@@ -1,0 +1,73 @@
+export type AttendeeStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED'
+
+export interface Attendee {
+  id: string
+  ticketCode: string
+  eventId: string
+  eventName: string
+  eventDate: string
+  eventVenue: string
+  name: string
+  email: string
+  interest?: string
+  registeredAt: string
+  status: AttendeeStatus
+  checkedInAt?: string
+}
+
+export const ATTENDEES_STORAGE_KEY = 'innovanta-attendees-v1'
+
+export function generateTicketCode(eventName: string): string {
+  const prefix = eventName
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? 'X')
+    .join('') || 'EV'
+  const num = Math.floor(1000 + Math.random() * 9000)
+  return `INV-${prefix}-${num}`
+}
+
+export const defaultAttendees: Attendee[] = [
+  {
+    id: 'att-1',
+    ticketCode: 'INV-BB-1042',
+    eventId: 'brew-and-build',
+    eventName: 'Brew & Build',
+    eventDate: '18 October 2026',
+    eventVenue: 'Venue to be announced',
+    name: 'Aarav Mehta',
+    email: 'aarav.mehta@example.com',
+    interest: 'AI agents & developer tools',
+    registeredAt: '2026-10-02T10:15:00Z',
+    status: 'CHECKED_IN',
+    checkedInAt: '2026-10-18T11:32:00Z',
+  },
+  {
+    id: 'att-2',
+    ticketCode: 'INV-BB-2089',
+    eventId: 'brew-and-build',
+    eventName: 'Brew & Build',
+    eventDate: '18 October 2026',
+    eventVenue: 'Venue to be announced',
+    name: 'Diya Kulkarni',
+    email: 'diya.k@example.com',
+    interest: 'Product design & systems',
+    registeredAt: '2026-10-03T14:20:00Z',
+    status: 'CONFIRMED',
+  },
+  {
+    id: 'att-3',
+    ticketCode: 'INV-BB-3154',
+    eventId: 'brew-and-build',
+    eventName: 'Brew & Build',
+    eventDate: '18 October 2026',
+    eventVenue: 'Venue to be announced',
+    name: 'Rohan Nair',
+    email: 'rohan.nair@example.com',
+    interest: 'Hardware & robotics',
+    registeredAt: '2026-10-04T09:05:00Z',
+    status: 'CONFIRMED',
+  },
+]

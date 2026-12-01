@@ -5,15 +5,15 @@ import {
   Award,
   CalendarDays,
   Camera,
-  CheckCircle2,
   Clock,
   Copy,
   ExternalLink,
-  Film,
   Globe,
+  ImagePlus,
   Lock,
   MapPin,
   Plus,
+  QrCode,
   RotateCcw,
   Settings2,
   Trash2,
@@ -22,6 +22,12 @@ import {
   X,
 } from 'lucide-react'
 import {
+  ATTENDEES_STORAGE_KEY,
+  defaultAttendees,
+  generateTicketCode,
+  type Attendee,
+} from '../data/attendees'
+import {
   defaultPastEvents,
   defaultUpcomingEvents,
   type EventMediaItem,
@@ -29,6 +35,8 @@ import {
   type RegistrationStatus,
   type UpcomingEvent,
 } from '../data/events'
+import { CheckInDesk } from './CheckInDesk'
+import { DigitalPassCard } from './DigitalPassCard'
 import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 
@@ -57,13 +65,14 @@ export function EventsPage({
       if (saved) {
         const parsed = JSON.parse(saved) as UpcomingEvent[]
         if (Array.isArray(parsed)) {
-          return parsed.map((ev) => ({
-            ...ev,
-            calendarDate:
-              ev.calendarDate ||
-              defaultUpcomingEvents.find((d) => d.id === ev.id)?.calendarDate ||
-              '2026-10-18',
-          }))
+          return parsed.map((ev) => {
+            const def = defaultUpcomingEvents.find((d) => d.id === ev.id)
+            return {
+              ...ev,
+              calendarDate: ev.calendarDate || def?.calendarDate || '2026-10-18',
+              media: ev.media ?? def?.media,
+            }
+          })
         }
       }
     } catch {
@@ -86,7 +95,23 @@ export function EventsPage({
   const [timeline, setTimeline] = useState<TimelineFilter>('All')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
-  const [registered, setRegistered] = useState(false)
+  const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
+  const [regName, setRegName] = useState('')
+  const [regEmail, setRegEmail] = useState('')
+  const [regInterest, setRegInterest] = useState('')
+  const [attendees, setAttendees] = useState<Attendee[]>(() => {
+    try {
+      const saved = localStorage.getItem(ATTENDEES_STORAGE_KEY)
+      if (saved) {
+        const parsed = JSON.parse(saved) as Attendee[]
+        if (Array.isArray(parsed)) return parsed
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return defaultAttendees
+  })
+  const [checkInOpen, setCheckInOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
   const [isAdmin, setIsAdmin] = useState(() => {
@@ -109,6 +134,7 @@ export function EventsPage({
   const [newDeadline, setNewDeadline] = useState('')
   const [newStatus, setNewStatus] = useState<RegistrationStatus>('OPEN')
   const [newUrl, setNewUrl] = useState('')
+  const [newPosterImage, setNewPosterImage] = useState('')
   const [newDesc, setNewDesc] = useState('')
 
   useEffect(() => {
@@ -126,6 +152,71 @@ export function EventsPage({
       // ignore storage errors
     }
   }, [past])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ATTENDEES_STORAGE_KEY, JSON.stringify(attendees))
+    } catch {
+      // ignore storage errors
+    }
+  }, [attendees])
+
+  const registerAttendee = (payload: {
+    eventId: string
+    name: string
+    email: string
+    interest?: string
+  }): Attendee => {
+    const ev = upcoming.find((u) => u.id === payload.eventId) ?? upcoming[0]
+    const created: Attendee = {
+      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ticketCode: generateTicketCode(ev?.name ?? 'INNOVANTA'),
+      eventId: ev?.id ?? payload.eventId,
+      eventName: ev?.name ?? 'INNOVANTA Event',
+      eventDate: ev?.date ?? 'Date to be announced',
+      eventVenue: ev?.venue ?? 'Venue to be announced',
+      name: payload.name,
+      email: payload.email,
+      interest: payload.interest,
+      registeredAt: new Date().toISOString(),
+      status: 'CONFIRMED',
+    }
+    setAttendees((prev) => [created, ...prev])
+    return created
+  }
+
+  const handleCheckInByCode = (code: string) => {
+    const normalized = code.trim().toUpperCase()
+    const match = attendees.find((a) => a.ticketCode.toUpperCase() === normalized)
+    if (!match) {
+      return { ok: false, message: `No pass found for ticket ${normalized}.` }
+    }
+    if (match.status === 'CHECKED_IN') {
+      return { ok: true, message: `${match.name} (${match.ticketCode}) is already checked in.` }
+    }
+    setAttendees((prev) =>
+      prev.map((a) =>
+        a.id === match.id
+          ? { ...a, status: 'CHECKED_IN', checkedInAt: new Date().toISOString() }
+          : a,
+      ),
+    )
+    return { ok: true, message: `Checked in ${match.name} (${match.ticketCode}).` }
+  }
+
+  const handleToggleCheckIn = (id: string) => {
+    setAttendees((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              status: a.status === 'CHECKED_IN' ? 'CONFIRMED' : 'CHECKED_IN',
+              checkedInAt: a.status === 'CHECKED_IN' ? undefined : new Date().toISOString(),
+            }
+          : a,
+      ),
+    )
+  }
 
   const handleAddMedia = (eventId: string, items: EventMediaItem[]) => {
     setPast((prev) =>
@@ -176,6 +267,21 @@ export function EventsPage({
     setUpcoming((prev) => prev.filter((ev) => ev.id !== id))
   }
 
+  const updateEventPoster = (id: string, posterImage?: string) => {
+    setUpcoming((prev) =>
+      prev.map((ev) => (ev.id === id ? { ...ev, posterImage } : ev)),
+    )
+  }
+
+  const handlePosterFile = (file: File | undefined, onLoaded: (dataUrl: string) => void) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') onLoaded(reader.result)
+    }
+    reader.readAsDataURL(file)
+  }
+
   const addEvent = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newName.trim()) return
@@ -184,6 +290,7 @@ export function EventsPage({
       name: newName.trim(),
       category: 'Community',
       posterTag: newDate.trim() || 'Upcoming',
+      posterImage: newPosterImage.trim() || undefined,
       calendarDate: /^\d{4}-\d{2}-\d{2}$/.test(newDate.trim()) ? newDate.trim() : '2026-10-25',
       date: newDate.trim() || 'Date to be announced',
       time: newTime.trim() || 'Time to be announced',
@@ -202,6 +309,7 @@ export function EventsPage({
     setNewVenue('')
     setNewDeadline('')
     setNewUrl('')
+    setNewPosterImage('')
     setNewDesc('')
   }
 
@@ -252,13 +360,25 @@ export function EventsPage({
           ))}
         </div>
 
-        <button
-          type="button"
-          className="outline-button admin-trigger"
-          onClick={() => setAdminOpen(true)}
-        >
-          <Settings2 size={16} strokeWidth={1.5} /> Manage events
-        </button>
+        <div className="events-toolbar-actions">
+          {isAdmin && (
+            <button
+              type="button"
+              className="outline-button admin-trigger"
+              onClick={() => setCheckInOpen(true)}
+            >
+              <QrCode size={16} strokeWidth={1.5} /> Check-in desk (
+              {attendees.filter((a) => a.status === 'CHECKED_IN').length}/{attendees.length})
+            </button>
+          )}
+          <button
+            type="button"
+            className="outline-button admin-trigger"
+            onClick={() => setAdminOpen(true)}
+          >
+            <Settings2 size={16} strokeWidth={1.5} /> Manage events
+          </button>
+        </div>
       </div>
 
       {/* Interactive Event Calendar */}
@@ -266,7 +386,7 @@ export function EventsPage({
         upcoming={upcoming}
         past={past}
         onRegister={(ev) => {
-          setRegistered(false)
+          setIssuedPass(null)
           setSelectedEvent(ev)
         }}
         onOpenGallery={(target) => setGalleryTarget(target)}
@@ -297,12 +417,25 @@ export function EventsPage({
 
           <div className="event-list">
             {filteredUpcoming.map((event, i) => (
-              <article className="event-row" key={event.id}>
-                <div className={`poster-card small poster-${i % 2}`}>
+              <article
+                className={`event-row ${event.posterImage ? 'has-banner' : ''}`}
+                key={event.id}
+              >
+                <div className={`poster-card small poster-${i % 2} ${event.posterImage ? 'has-banner' : ''}`}>
                   <span className="poster-format-badge">{event.format}</span>
-                  <Camera size={22} strokeWidth={1.5} />
-                  <span>{event.name}</span>
-                  <small>{event.posterTag}</small>
+                  {event.posterImage ? (
+                    <img
+                      src={event.posterImage}
+                      alt={`${event.name} banner`}
+                      className="poster-banner-img"
+                    />
+                  ) : (
+                    <>
+                      <Camera size={22} strokeWidth={1.5} />
+                      <span>{event.name}</span>
+                      <small>{event.posterTag}</small>
+                    </>
+                  )}
                 </div>
 
                 <div className="event-row-info">
@@ -331,6 +464,26 @@ export function EventsPage({
                       </p>
                     )}
                   </div>
+
+                  {((event.media?.length ?? 0) > 0 || isAdmin) && (
+                    <div className="event-below-actions">
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={() =>
+                          setGalleryTarget({
+                            eventId: event.id,
+                            eventName: event.name,
+                            eventDate: event.date,
+                          })
+                        }
+                      >
+                        <Camera size={15} strokeWidth={1.5} />{' '}
+                        {isAdmin ? 'Manage event photos' : 'View event photos'} (
+                        {event.media?.length ?? 0})
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="event-cta-col">
@@ -349,30 +502,16 @@ export function EventsPage({
                         type="button"
                         className="solid-button"
                         onClick={() => {
-                          setRegistered(false)
+                          setIssuedPass(null)
                           setSelectedEvent(event)
                         }}
                       >
                         Register now <ArrowRight size={15} strokeWidth={1.5} />
                       </button>
                     )
-                  ) : event.status === 'CLOSED' ? (
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() =>
-                        setGalleryTarget({
-                          eventId: event.id,
-                          eventName: event.name,
-                          eventDate: event.date,
-                        })
-                      }
-                    >
-                      <Camera size={15} strokeWidth={1.5} /> {isAdmin ? 'View & add pictures' : 'View pictures'}
-                    </button>
                   ) : (
                     <button type="button" className="outline-button" disabled>
-                      Coming soon
+                      {event.status === 'CLOSED' ? 'Registration closed' : 'Coming soon'}
                     </button>
                   )}
                   {event.registrationPlatform && (
@@ -405,58 +544,26 @@ export function EventsPage({
                     </span>
                     <h3>{item.name}</h3>
                   </div>
-                  <div className="past-header-actions">
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() =>
-                        setGalleryTarget({
-                          eventId: item.id,
-                          eventName: item.name,
-                          eventDate: item.date,
-                        })
-                      }
-                    >
-                      <Camera size={15} strokeWidth={1.5} /> {isAdmin ? 'View & add pictures' : 'View pictures'} ({item.media.length})
-                    </button>
-                    <span className="status closed">Completed</span>
-                  </div>
+                  <span className="status closed">Completed</span>
                 </div>
 
                 <p className="past-description">{item.description}</p>
 
-                <div className="media-strip">
-                  {item.media.map((m, idx) => (
-                    <button
-                      key={m.id ?? m.title}
-                      type="button"
-                      className={`media-tile media-${m.type}`}
-                      onClick={() =>
-                        setGalleryTarget({
-                          eventId: item.id,
-                          eventName: item.name,
-                          eventDate: item.date,
-                          initialIndex: idx,
-                        })
-                      }
-                    >
-                      {m.url && (
-                        <div className="media-tile-preview">
-                          <img src={m.url} alt={m.title} />
-                        </div>
-                      )}
-                      <div className="media-tile-top">
-                        {m.type === 'video' ? (
-                          <Film size={16} strokeWidth={1.5} />
-                        ) : (
-                          <Camera size={16} strokeWidth={1.5} />
-                        )}
-                        <span>0{idx + 1} · {m.type === 'video' ? 'Video' : 'Photo'}</span>
-                      </div>
-                      <strong>{m.title}</strong>
-                      <small>{m.caption}</small>
-                    </button>
-                  ))}
+                <div className="past-photo-cta-row">
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() =>
+                      setGalleryTarget({
+                        eventId: item.id,
+                        eventName: item.name,
+                        eventDate: item.date,
+                      })
+                    }
+                  >
+                    <Camera size={15} strokeWidth={1.5} />{' '}
+                    {isAdmin ? 'Manage event photos' : 'View event photos'} ({item.media.length})
+                  </button>
                 </div>
 
                 <div className="past-columns">
@@ -529,28 +636,29 @@ export function EventsPage({
               >
                 <X size={16} strokeWidth={1.5} />
               </button>
-              {registered ? (
-                <div className="modal-success">
-                  <CheckCircle2 size={32} strokeWidth={1.5} />
-                  <h3>Spot reserved for {selectedEvent.name}</h3>
-                  <p>
-                    Your registration for {selectedEvent.date} ({selectedEvent.venue}) is confirmed
-                    locally. Official updates will follow.
-                  </p>
-                  <button
-                    type="button"
-                    className="solid-button"
-                    onClick={() => setSelectedEvent(null)}
-                  >
-                    Done
-                  </button>
-                </div>
+              {issuedPass ? (
+                <DigitalPassCard
+                  attendee={issuedPass}
+                  onDone={() => {
+                    setIssuedPass(null)
+                    setSelectedEvent(null)
+                  }}
+                />
               ) : (
                 <form
                   className="modal-form"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    setRegistered(true)
+                    const pass = registerAttendee({
+                      eventId: selectedEvent.id,
+                      name: regName.trim(),
+                      email: regEmail.trim(),
+                      interest: regInterest.trim() || undefined,
+                    })
+                    setIssuedPass(pass)
+                    setRegName('')
+                    setRegEmail('')
+                    setRegInterest('')
                   }}
                 >
                   <span className="eyebrow">
@@ -562,18 +670,33 @@ export function EventsPage({
                   </p>
                   <label>
                     Full name
-                    <input required placeholder="Your name" />
+                    <input
+                      required
+                      placeholder="Your name"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                    />
                   </label>
                   <label>
                     Email address
-                    <input required type="email" placeholder="you@domain.com" />
+                    <input
+                      required
+                      type="email"
+                      placeholder="you@domain.com"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                    />
                   </label>
                   <label>
                     What are you excited to build
-                    <input placeholder="AI, hardware, design, research" />
+                    <input
+                      placeholder="AI, hardware, design, research"
+                      value={regInterest}
+                      onChange={(e) => setRegInterest(e.target.value)}
+                    />
                   </label>
                   <button className="solid-button" type="submit">
-                    Confirm registration <ArrowRight size={15} strokeWidth={1.5} />
+                    Get digital event pass <ArrowRight size={15} strokeWidth={1.5} />
                   </button>
                 </form>
               )}
@@ -590,6 +713,17 @@ export function EventsPage({
         onClose={() => setGalleryTarget(null)}
         onAddMedia={handleAddMedia}
         onRemoveMedia={handleRemoveMedia}
+      />
+
+      {/* Admin Door Check-in Desk */}
+      <CheckInDesk
+        open={checkInOpen && isAdmin}
+        events={upcoming}
+        attendees={attendees}
+        onClose={() => setCheckInOpen(false)}
+        onCheckInByCode={handleCheckInByCode}
+        onToggleCheckIn={handleToggleCheckIn}
+        onAddAttendee={registerAttendee}
       />
 
       {/* Admin Content Workflow Drawer */}
@@ -668,6 +802,16 @@ export function EventsPage({
                   </p>
 
                   <div className="admin-actions-bar">
+                    <button
+                      type="button"
+                      className="solid-button"
+                      onClick={() => {
+                        setAdminOpen(false)
+                        setCheckInOpen(true)
+                      }}
+                    >
+                      <QrCode size={14} strokeWidth={1.5} /> Open check-in desk
+                    </button>
                     <button type="button" className="outline-button" onClick={copyJson}>
                       <Copy size={14} strokeWidth={1.5} /> {copied ? 'Copied JSON' : 'Copy events JSON'}
                     </button>
@@ -724,27 +868,53 @@ export function EventsPage({
                       <div key={ev.id} className="admin-item">
                         <div>
                           <strong>{ev.name}</strong>
-                          <small>{ev.date}</small>
+                          <small>{ev.date}{ev.posterImage ? ' · Banner set' : ''}</small>
                         </div>
                         <div className="admin-item-controls">
-                          {ev.status === 'CLOSED' && (
+                          <label
+                            className="icon-button admin-upload-btn"
+                            title={ev.posterImage ? 'Change banner image' : 'Upload banner image'}
+                            aria-label={`Upload banner for ${ev.name}`}
+                          >
+                            <Camera size={14} strokeWidth={1.5} />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              hidden
+                              onChange={(e) =>
+                                handlePosterFile(e.target.files?.[0], (url) =>
+                                  updateEventPoster(ev.id, url),
+                                )
+                              }
+                            />
+                          </label>
+                          {ev.posterImage && (
                             <button
                               type="button"
                               className="icon-button"
-                              title="Add pictures"
-                              aria-label={`Add pictures to ${ev.name}`}
-                              onClick={() => {
-                                setAdminOpen(false)
-                                setGalleryTarget({
-                                  eventId: ev.id,
-                                  eventName: ev.name,
-                                  eventDate: ev.date,
-                                })
-                              }}
+                              title="Remove banner image"
+                              aria-label={`Remove banner for ${ev.name}`}
+                              onClick={() => updateEventPoster(ev.id, undefined)}
                             >
-                              <Camera size={14} strokeWidth={1.5} />
+                              <X size={14} strokeWidth={1.5} />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Add or manage event photos"
+                            aria-label={`Manage photos for ${ev.name}`}
+                            onClick={() => {
+                              setAdminOpen(false)
+                              setGalleryTarget({
+                                eventId: ev.id,
+                                eventName: ev.name,
+                                eventDate: ev.date,
+                              })
+                            }}
+                          >
+                            <ImagePlus size={14} strokeWidth={1.5} />
+                          </button>
                           <button
                             type="button"
                             className={`status ${statusClass(ev.status)}`}
@@ -823,6 +993,25 @@ export function EventsPage({
                       value={newUrl}
                       onChange={(e) => setNewUrl(e.target.value)}
                     />
+                    <div className="admin-two-col">
+                      <input
+                        placeholder="Banner image URL (optional)"
+                        value={newPosterImage}
+                        onChange={(e) => setNewPosterImage(e.target.value)}
+                      />
+                      <label className="outline-button upload-label">
+                        <Camera size={14} strokeWidth={1.5} />{' '}
+                        {newPosterImage ? 'Banner ready' : 'Upload banner'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          onChange={(e) =>
+                            handlePosterFile(e.target.files?.[0], (url) => setNewPosterImage(url))
+                          }
+                        />
+                      </label>
+                    </div>
                     <textarea
                       rows={2}
                       placeholder="Short event description"

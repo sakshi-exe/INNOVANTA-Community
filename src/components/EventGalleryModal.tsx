@@ -170,8 +170,8 @@ export function EventGalleryModal({
                 <span className="eyebrow">Or add by image URL</span>
                 <input
                   required
-                  type="url"
-                  placeholder="https://example.com/event-photo.jpg"
+                  type="text"
+                  placeholder="https://example.com/event-photo.jpg or /assets/..."
                   value={photoUrl}
                   onChange={(e) => setPhotoUrl(e.target.value)}
                 />

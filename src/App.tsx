@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -9,6 +10,7 @@ import {
 import { IntroSplash } from './components/IntroSplash'
 import { EventsPage } from './components/EventsPage'
 import { AuthModal, type AuthUser } from './components/AuthModal'
+import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
 import './App.css'
 
@@ -34,6 +36,7 @@ function Blueprint({ children, className = '' }: { children?: React.ReactNode; c
   return (
     <div className={`blueprint ${className}`}>
       <div className="grain" />
+      <InteractiveBlueprintCanvas />
       {children}
     </div>
   )
@@ -93,6 +96,54 @@ function Navbar() {
     localStorage.setItem('innovanta-theme', dark ? 'dark' : 'light')
   }, [dark])
 
+  const toggleTheme = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const nextDark = !dark
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> }
+    }
+
+    if (!doc.startViewTransition || reduced) {
+      document.documentElement.classList.add('theme-transitioning')
+      setDark(nextDark)
+      window.setTimeout(() => {
+        document.documentElement.classList.remove('theme-transitioning')
+      }, 450)
+      return
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = rect.left + rect.width / 2
+    const y = rect.top + rect.height / 2
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    )
+
+    const transition = doc.startViewTransition(() => {
+      flushSync(() => {
+        setDark(nextDark)
+      })
+      document.documentElement.dataset.theme = nextDark ? 'dark' : 'light'
+    })
+
+    transition.ready.then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${endRadius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 550,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      )
+    })
+  }
+
   const handleAuthSuccess = (nextUser: AuthUser) => {
     setUser(nextUser)
     try {
@@ -121,11 +172,22 @@ function Navbar() {
         <div className="nav-actions">
           <motion.button
             className="icon-button theme-toggle"
-            onClick={() => setDark(v => !v)}
+            onClick={toggleTheme}
             aria-label="Toggle theme"
-            whileTap={{ scale: 0.88, rotate: 25 }}
+            whileTap={{ scale: 0.9 }}
           >
-            {dark ? <Sun size={17} /> : <Moon size={17} />}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={dark ? 'sun' : 'moon'}
+                initial={{ opacity: 0, rotate: -45, scale: 0.7 }}
+                animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                exit={{ opacity: 0, rotate: 45, scale: 0.7 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                style={{ display: 'inline-flex' }}
+              >
+                {dark ? <Sun size={17} strokeWidth={1.5} /> : <Moon size={17} strokeWidth={1.5} />}
+              </motion.span>
+            </AnimatePresence>
           </motion.button>
           {user ? (
             <>
@@ -199,21 +261,21 @@ function Home() {
         />
         <span className="eyebrow">An open innovation ecosystem</span>
         <h1>
-          Ideas into action.<br />
-          <em>Innovation</em> into impact.
+          Ideas into action,<br />
+          <em>innovation</em> into impact
         </h1>
         <p>A space where curious minds collaborate, experiment, build meaningful projects, explore opportunities, and create what comes next.</p>
         <div className="hero-actions">
           <Link className="solid-button" to="/community">Join the community <ArrowRight size={16} strokeWidth={1.5} /></Link>
           <Link className="text-link" to="/about">Explore INNOVANTA <ArrowRight size={15} strokeWidth={1.5} /></Link>
         </div>
-        <div className="manifest">Manifest. <b>Build.</b> Impact.</div>
+        <div className="manifest">Manifest · <b>Build</b> · Impact</div>
       </motion.div>
     </Blueprint>
 
     <main>
       <section className="intro section">
-        <SectionHeading eyebrow="ABOUT INNOVANTA" script="An ecosystem for the curious." title="Where vision meets execution." />
+        <SectionHeading eyebrow="About INNOVANTA" script="An ecosystem for the curious" title="Where vision meets execution" />
         <motion.p
           className="intro-text"
           initial={{ opacity: 0, x: 24 }}
@@ -226,7 +288,7 @@ function Home() {
       </section>
 
       <section className="section">
-        <SectionHeading eyebrow="THE SIX PILLARS" title="Built around every way ideas grow." />
+        <SectionHeading eyebrow="The six pillars" title="Built around every way ideas grow" />
         <div className="pillar-grid">
           {pillars.map(([Icon, title], i) => {
             const IconComponent = Icon as typeof Cpu
@@ -250,7 +312,7 @@ function Home() {
 
       <section className="section feature-section">
         <div>
-          <SectionHeading eyebrow="WHAT WE DO" title="Make ideas impossible to ignore." />
+          <SectionHeading eyebrow="What we do" title="Make ideas impossible to ignore" />
           <div className="activity-list">
             {['Build projects', 'Conduct research', 'Host events', 'Develop communities', 'Connect innovators', 'Create opportunities'].map((item, i) => (
               <motion.div
@@ -279,7 +341,7 @@ function Home() {
       </section>
 
       <section className="section">
-        <SectionHeading eyebrow="FEATURED EVENTS" script="moments & memories" title="Gather. Exchange. Build." />
+        <SectionHeading eyebrow="Featured events" script="Moments and memories" title="Gather, exchange, build" />
         <motion.div
           className="event-preview"
           initial={{ opacity: 0, y: 24 }}
@@ -318,11 +380,11 @@ function Home() {
             viewport={{ once: true, amount: 0.3 }}
             transition={{ duration: 0.65 }}
           >
-            <span className="eyebrow">JOIN THE MOVEMENT</span>
-            <h2>YOUR IDEAS DESERVE<br />A PLATFORM.</h2>
-            <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.96 }} style={{ display: 'inline-block' }}>
-              <Link className="solid-button" to="/community">Join INNOVANTA <ArrowRight size={16} /></Link>
-            </motion.div>
+            <span className="eyebrow">Join the movement</span>
+            <h2>Your ideas deserve<br />a platform</h2>
+            <div style={{ display: 'inline-block' }}>
+              <Link className="solid-button" to="/community">Join INNOVANTA <ArrowRight size={16} strokeWidth={1.5} /></Link>
+            </div>
           </motion.div>
         </Blueprint>
       </section>
@@ -468,8 +530,8 @@ function Footer() {
         </Link>
       </div>
       <div className="footer-links">
-        <div><span>EXPLORE</span><Link to="/about">About</Link><Link to="/events">Events</Link><Link to="/projects">Projects</Link></div>
-        <div><span>CONNECT</span><Link to="/community">Community</Link><Link to="/collaborate">Collaborate</Link><Link to="/contact">Contact</Link></div>
+        <div><span>Explore</span><Link to="/about">About</Link><Link to="/events">Events</Link><Link to="/projects">Projects</Link></div>
+        <div><span>Connect</span><Link to="/community">Community</Link><Link to="/collaborate">Collaborate</Link><Link to="/contact">Contact</Link></div>
       </div>
       <div className="socials">
         <motion.a whileHover={{ y: -3, scale: 1.08 }} href="https://www.instagram.com/" aria-label="Instagram">IG</motion.a>
