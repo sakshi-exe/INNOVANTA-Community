@@ -1,0 +1,853 @@
+import { useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  ArrowRight,
+  CheckCircle2,
+  Code2,
+  Copy,
+  ExternalLink,
+  FolderGit2,
+  Globe,
+  Lock,
+  Plus,
+  RotateCcw,
+  Settings2,
+  Trash2,
+  Unlock,
+  UserPlus,
+  X,
+} from 'lucide-react'
+import {
+  defaultProjects,
+  defaultSubmissions,
+  PROJECTS_STORAGE_KEY,
+  SUBMISSIONS_STORAGE_KEY,
+  type ProjectContributor,
+  type ProjectItem,
+  type ProjectStatus,
+  type ProjectSubmission,
+  type SubmissionKind,
+} from '../data/projects'
+
+const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
+const ADMIN_PASSCODE = import.meta.env.VITE_ADMIN_PASSCODE || 'innovanta-admin'
+
+interface ProjectsPageProps {
+  Blueprint: React.ComponentType<{ children?: React.ReactNode; className?: string }>
+  InfinityArt: React.ComponentType<{ compact?: boolean }>
+}
+
+export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
+  const [projects, setProjects] = useState<ProjectItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(PROJECTS_STORAGE_KEY)
+      if (saved) {
+        const parsed = JSON.parse(saved) as ProjectItem[]
+        if (Array.isArray(parsed)) return parsed
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return defaultProjects
+  })
+
+  const [submissions, setSubmissions] = useState<ProjectSubmission[]>(() => {
+    try {
+      const saved = localStorage.getItem(SUBMISSIONS_STORAGE_KEY)
+      if (saved) {
+        const parsed = JSON.parse(saved) as ProjectSubmission[]
+        if (Array.isArray(parsed)) return parsed
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return defaultSubmissions
+  })
+
+  const [filter, setFilter] = useState<'All' | ProjectStatus>('All')
+  const [submitOpen, setSubmitOpen] = useState(false)
+  const [submitDone, setSubmitDone] = useState(false)
+
+  // Public submission form state
+  const [subTitle, setSubTitle] = useState('')
+  const [subKind, setSubKind] = useState<SubmissionKind>('Collaboration')
+  const [subSummary, setSubSummary] = useState('')
+  const [subName, setSubName] = useState('')
+  const [subEmail, setSubEmail] = useState('')
+
+  // Admin state
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [adminTab, setAdminTab] = useState<'submissions' | 'projects'>('submissions')
+  const [isAdmin, setIsAdmin] = useState(() => {
+    try {
+      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
+  const [passcode, setPasscode] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  // Admin add project & add contributor state
+  const [newProjTitle, setNewProjTitle] = useState('')
+  const [newProjTrack, setNewProjTrack] = useState('Technology and AI')
+  const [newProjStatus, setNewProjStatus] = useState<ProjectStatus>('In progress')
+  const [newProjSummary, setNewProjSummary] = useState('')
+  const [newProjRepo, setNewProjRepo] = useState('')
+
+  const [contribTargetId, setContribTargetId] = useState<string | null>(null)
+  const [contribName, setContribName] = useState('')
+  const [contribRole, setContribRole] = useState('')
+  const [contribLinkedin, setContribLinkedin] = useState('')
+  const [contribGithub, setContribGithub] = useState('')
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects))
+    } catch {
+      // ignore
+    }
+  }, [projects])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SUBMISSIONS_STORAGE_KEY, JSON.stringify(submissions))
+    } catch {
+      // ignore
+    }
+  }, [submissions])
+
+  const filtered = filter === 'All' ? projects : projects.filter((p) => p.status === filter)
+
+  const handlePublicSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!subTitle.trim() || !subName.trim() || !subEmail.trim()) return
+    const item: ProjectSubmission = {
+      id: `sub-${Date.now()}`,
+      title: subTitle.trim(),
+      kind: subKind,
+      summary: subSummary.trim(),
+      proposerName: subName.trim(),
+      proposerEmail: subEmail.trim(),
+      submittedAt: new Date().toISOString(),
+      reviewStatus: 'Pending',
+    }
+    setSubmissions((prev) => [item, ...prev])
+    setSubmitDone(true)
+    setSubTitle('')
+    setSubSummary('')
+    setSubName('')
+    setSubEmail('')
+  }
+
+  const cycleProjectStatus = (id: string) => {
+    const order: ProjectStatus[] = ['In progress', 'Prototype', 'Shipped']
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === id ? { ...p, status: order[(order.indexOf(p.status) + 1) % order.length] } : p,
+      ),
+    )
+  }
+
+  const deleteProject = (id: string) => {
+    setProjects((prev) => prev.filter((p) => p.id !== id))
+  }
+
+  const removeContributor = (projectId: string, contribId: string) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? { ...p, contributors: p.contributors.filter((c) => c.id !== contribId) }
+          : p,
+      ),
+    )
+  }
+
+  const addContributor = (e: React.FormEvent, projectId: string) => {
+    e.preventDefault()
+    if (!contribName.trim()) return
+    const next: ProjectContributor = {
+      id: `c-${Date.now()}`,
+      name: contribName.trim(),
+      role: contribRole.trim() || 'Contributor',
+      linkedin: contribLinkedin.trim() || undefined,
+      github: contribGithub.trim() || undefined,
+    }
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId ? { ...p, contributors: [...p.contributors, next] } : p,
+      ),
+    )
+    setContribName('')
+    setContribRole('')
+    setContribLinkedin('')
+    setContribGithub('')
+    setContribTargetId(null)
+  }
+
+  const approveSubmission = (sub: ProjectSubmission) => {
+    const created: ProjectItem = {
+      id: `proj-${Date.now()}`,
+      title: sub.title,
+      track: sub.kind,
+      status: 'In progress',
+      summary: sub.summary,
+      repoUrl: sub.github,
+      contributors: [
+        {
+          id: `c-${Date.now()}`,
+          name: sub.proposerName,
+          role: `${sub.kind} Lead`,
+          linkedin: sub.linkedin,
+          github: sub.github,
+        },
+      ],
+    }
+    setProjects((prev) => [created, ...prev])
+    setSubmissions((prev) =>
+      prev.map((s) => (s.id === sub.id ? { ...s, reviewStatus: 'Approved' } : s)),
+    )
+  }
+
+  const updateSubmissionField = (
+    id: string,
+    field: 'title' | 'summary' | 'reviewStatus',
+    value: string,
+  ) => {
+    setSubmissions((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, [field]: value } : s)),
+    )
+  }
+
+  const deleteSubmission = (id: string) => {
+    setSubmissions((prev) => prev.filter((s) => s.id !== id))
+  }
+
+  const handleAddProject = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newProjTitle.trim()) return
+    const created: ProjectItem = {
+      id: `proj-${Date.now()}`,
+      title: newProjTitle.trim(),
+      track: newProjTrack.trim() || 'Innovation and Projects',
+      status: newProjStatus,
+      summary: newProjSummary.trim() || 'Community-led build in progress.',
+      repoUrl: newProjRepo.trim() || undefined,
+      contributors: [],
+    }
+    setProjects((prev) => [created, ...prev])
+    setNewProjTitle('')
+    setNewProjSummary('')
+    setNewProjRepo('')
+  }
+
+  const copyJson = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify({ projects, submissions }, null, 2))
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      // ignore
+    }
+  }
+
+  const pendingCount = submissions.filter((s) => s.reviewStatus === 'Pending').length
+
+  return (
+    <Blueprint className="page-title projects-page">
+      {/* Opener matching the requested framed hero */}
+      <section className="projects-opener-wrap">
+        <div className="projects-opener-card">
+          <InfinityArt compact />
+          <div className="projects-opener-copy">
+            <span className="eyebrow">Submit your project</span>
+            <h1>Have something in the works?</h1>
+            <p>Bring your ideas, prototypes and experiments to the INNOVANTA ecosystem.</p>
+            <button
+              type="button"
+              className="solid-button"
+              onClick={() => {
+                setSubmitDone(false)
+                setSubmitOpen(true)
+              }}
+            >
+              Submit your project <ArrowRight size={15} strokeWidth={1.5} />
+            </button>
+            <small>Share your ideas for collaboration, prototypes, or research.</small>
+          </div>
+        </div>
+      </section>
+
+      {/* Projects showcase & team directory */}
+      <div className="page-content projects-content">
+        <div className="events-toolbar">
+          <div className="filter-row">
+            {(['All', 'In progress', 'Prototype', 'Shipped'] as const).map((s) => (
+              <button
+                className={filter === s ? 'active' : ''}
+                onClick={() => setFilter(s)}
+                key={s}
+                type="button"
+              >
+                {filter === s && (
+                  <motion.span
+                    layoutId="projects-filter-pill"
+                    className="filter-pill-bg"
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                )}
+                <span className="filter-label">{s}</span>
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="outline-button admin-trigger"
+            onClick={() => setAdminOpen(true)}
+          >
+            <Settings2 size={15} strokeWidth={1.5} /> Manage projects
+            {isAdmin && pendingCount > 0 ? ` (${pendingCount})` : ''}
+          </button>
+        </div>
+
+        <div className="events-subhead">
+          <div>
+            <span className="eyebrow">Active builds</span>
+            <h2 className="events-block-title">Our projects</h2>
+          </div>
+        </div>
+
+        <div className="projects-grid">
+          {filtered.map((project) => (
+            <article key={project.id} className="project-card">
+              <div className="project-card-top">
+                <div className="event-badges">
+                  <span
+                    className={`status ${
+                      project.status === 'Shipped'
+                        ? 'open'
+                        : project.status === 'Prototype'
+                          ? 'soon'
+                          : ''
+                    }`}
+                  >
+                    {project.status}
+                  </span>
+                  <span className="format-chip">{project.track}</span>
+                </div>
+
+                {project.repoUrl && (
+                  <a
+                    href={project.repoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="project-repo-link"
+                    aria-label={`${project.title} repository`}
+                  >
+                    <FolderGit2 size={15} strokeWidth={1.5} /> Repo
+                    <ExternalLink size={12} strokeWidth={1.5} />
+                  </a>
+                )}
+              </div>
+
+              <h3>{project.title}</h3>
+              <p className="project-summary">{project.summary}</p>
+
+              <div className="project-team">
+                <span className="eyebrow">People working on this</span>
+                {project.contributors.length === 0 ? (
+                  <p className="project-team-empty">Open for collaborators — submit an idea above.</p>
+                ) : (
+                  <div className="contributor-list">
+                    {project.contributors.map((person) => (
+                      <div key={person.id} className="contributor-row">
+                        <div>
+                          <strong>{person.name}</strong>
+                          <small>{person.role}</small>
+                        </div>
+                        <div className="contributor-links">
+                          {person.linkedin && (
+                            <a
+                              href={person.linkedin}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`${person.name} LinkedIn`}
+                              title="LinkedIn"
+                            >
+                              <Globe size={14} strokeWidth={1.5} />
+                              <span>LinkedIn</span>
+                            </a>
+                          )}
+                          {person.github && (
+                            <a
+                              href={person.github}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`${person.name} GitHub`}
+                              title="GitHub"
+                            >
+                              <Code2 size={14} strokeWidth={1.5} />
+                              <span>GitHub</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      {/* Idea / Collaboration Submission Modal */}
+      <AnimatePresence>
+        {submitOpen && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setSubmitOpen(false)}
+          >
+            <motion.div
+              className="event-modal submit-idea-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Submit a project or collaboration idea"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                className="modal-close"
+                type="button"
+                onClick={() => setSubmitOpen(false)}
+                aria-label="Close submission modal"
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+
+              {submitDone ? (
+                <div className="modal-success">
+                  <CheckCircle2 size={32} strokeWidth={1.5} />
+                  <h3>Idea submitted</h3>
+                  <p>
+                    Your project proposal has been recorded for the INNOVANTA admin team to review
+                    and publish.
+                  </p>
+                  <button
+                    type="button"
+                    className="solid-button"
+                    onClick={() => setSubmitOpen(false)}
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <form className="modal-form" onSubmit={handlePublicSubmit}>
+                  <span className="eyebrow">Project and idea intake</span>
+                  <h3>Submit your idea</h3>
+                  <label>
+                    Project or idea title
+                    <input
+                      required
+                      placeholder="What are you building?"
+                      value={subTitle}
+                      onChange={(e) => setSubTitle(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Collaboration type
+                    <select
+                      value={subKind}
+                      onChange={(e) => setSubKind(e.target.value as SubmissionKind)}
+                    >
+                      <option value="Collaboration">Collaboration</option>
+                      <option value="Prototype">Prototype</option>
+                      <option value="Research">Research</option>
+                      <option value="Open source">Open source</option>
+                    </select>
+                  </label>
+                  <label>
+                    Description and what you need
+                    <textarea
+                      required
+                      rows={5}
+                      placeholder="Describe the idea, goals, and collaborators you are looking for."
+                      value={subSummary}
+                      onChange={(e) => setSubSummary(e.target.value)}
+                    />
+                  </label>
+                  <div className="admin-two-col">
+                    <label>
+                      Your name
+                      <input
+                        required
+                        placeholder="Full name"
+                        value={subName}
+                        onChange={(e) => setSubName(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Email
+                      <input
+                        required
+                        type="email"
+                        placeholder="you@domain.com"
+                        value={subEmail}
+                        onChange={(e) => setSubEmail(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" className="solid-button">
+                    Submit idea <ArrowRight size={15} strokeWidth={1.5} />
+                  </button>
+                </form>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Admin Manage Projects & Submissions Drawer */}
+      <AnimatePresence>
+        {adminOpen && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setAdminOpen(false)}
+          >
+            <motion.aside
+              className="admin-drawer"
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="admin-drawer-head">
+                <div>
+                  <span className="eyebrow">Admin workspace</span>
+                  <h3>Manage projects</h3>
+                </div>
+                <button
+                  type="button"
+                  className="modal-close"
+                  onClick={() => setAdminOpen(false)}
+                  aria-label="Close projects manager"
+                >
+                  <X size={16} strokeWidth={1.5} />
+                </button>
+              </div>
+
+              {!isAdmin ? (
+                <form
+                  className="admin-add-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (passcode === ADMIN_PASSCODE) {
+                      setIsAdmin(true)
+                      setAuthError('')
+                      setPasscode('')
+                      try {
+                        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true')
+                      } catch {
+                        // ignore
+                      }
+                    } else {
+                      setAuthError('Incorrect admin passcode.')
+                    }
+                  }}
+                >
+                  <p className="admin-hint">
+                    Admin access is required to review idea submissions, edit projects, and manage
+                    contributors.
+                  </p>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Enter admin passcode"
+                    value={passcode}
+                    onChange={(e) => setPasscode(e.target.value)}
+                  />
+                  {authError && (
+                    <p className="admin-hint" style={{ color: '#b45348' }}>
+                      {authError}
+                    </p>
+                  )}
+                  <button type="submit" className="solid-button">
+                    <Unlock size={14} strokeWidth={1.5} /> Unlock admin mode
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <div className="admin-actions-bar">
+                    <button type="button" className="outline-button" onClick={copyJson}>
+                      <Copy size={14} strokeWidth={1.5} /> {copied ? 'Copied JSON' : 'Copy JSON'}
+                    </button>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        setProjects(defaultProjects)
+                        setSubmissions(defaultSubmissions)
+                      }}
+                    >
+                      <RotateCcw size={14} strokeWidth={1.5} /> Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        setIsAdmin(false)
+                        try {
+                          sessionStorage.removeItem(ADMIN_SESSION_KEY)
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      <Lock size={14} strokeWidth={1.5} /> Lock
+                    </button>
+                  </div>
+
+                  <div className="auth-tabs">
+                    <button
+                      type="button"
+                      className={adminTab === 'submissions' ? 'active' : ''}
+                      onClick={() => setAdminTab('submissions')}
+                    >
+                      Submissions ({submissions.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={adminTab === 'projects' ? 'active' : ''}
+                      onClick={() => setAdminTab('projects')}
+                    >
+                      Projects ({projects.length})
+                    </button>
+                  </div>
+
+                  {adminTab === 'submissions' ? (
+                    <div className="admin-existing-list">
+                      {submissions.length === 0 ? (
+                        <p className="admin-hint">No idea submissions yet.</p>
+                      ) : (
+                        submissions.map((sub) => (
+                          <div key={sub.id} className="admin-submission-card">
+                            <div className="admin-item-top">
+                              <span className="format-chip">{sub.kind}</span>
+                              <span className="status">{sub.reviewStatus}</span>
+                            </div>
+                            <input
+                              value={sub.title}
+                              onChange={(e) =>
+                                updateSubmissionField(sub.id, 'title', e.target.value)
+                              }
+                              aria-label="Edit submission title"
+                            />
+                            <textarea
+                              rows={2}
+                              value={sub.summary}
+                              onChange={(e) =>
+                                updateSubmissionField(sub.id, 'summary', e.target.value)
+                              }
+                              aria-label="Edit submission description"
+                            />
+                            <small className="admin-hint">
+                              By {sub.proposerName} ({sub.proposerEmail})
+                            </small>
+                            <div className="admin-item-controls">
+                              {sub.reviewStatus !== 'Approved' && (
+                                <button
+                                  type="button"
+                                  className="solid-button"
+                                  onClick={() => approveSubmission(sub)}
+                                >
+                                  Publish to projects
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="outline-button"
+                                onClick={() =>
+                                  updateSubmissionField(
+                                    sub.id,
+                                    'reviewStatus',
+                                    sub.reviewStatus === 'Archived' ? 'Pending' : 'Archived',
+                                  )
+                                }
+                              >
+                                {sub.reviewStatus === 'Archived' ? 'Restore' : 'Archive'}
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                onClick={() => deleteSubmission(sub.id)}
+                                aria-label={`Delete ${sub.title}`}
+                              >
+                                <Trash2 size={14} strokeWidth={1.5} />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="admin-existing-list">
+                        {projects.map((p) => (
+                          <div key={p.id} className="admin-submission-card">
+                            <div className="admin-item">
+                              <div>
+                                <strong>{p.title}</strong>
+                                <small>{p.contributors.length} contributors</small>
+                              </div>
+                              <div className="admin-item-controls">
+                                <button
+                                  type="button"
+                                  className="status"
+                                  onClick={() => cycleProjectStatus(p.id)}
+                                  title="Click to cycle status"
+                                >
+                                  {p.status}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  onClick={() =>
+                                    setContribTargetId((cur) => (cur === p.id ? null : p.id))
+                                  }
+                                  title="Add contributor"
+                                  aria-label={`Add contributor to ${p.title}`}
+                                >
+                                  <UserPlus size={14} strokeWidth={1.5} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  onClick={() => deleteProject(p.id)}
+                                  aria-label={`Delete ${p.title}`}
+                                >
+                                  <Trash2 size={14} strokeWidth={1.5} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {p.contributors.length > 0 && (
+                              <div className="admin-contrib-chips">
+                                {p.contributors.map((c) => (
+                                  <span key={c.id} className="meta-tag">
+                                    {c.name}
+                                    <button
+                                      type="button"
+                                      onClick={() => removeContributor(p.id, c.id)}
+                                      aria-label={`Remove ${c.name}`}
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {contribTargetId === p.id && (
+                              <form
+                                className="admin-add-form"
+                                onSubmit={(e) => addContributor(e, p.id)}
+                              >
+                                <div className="admin-two-col">
+                                  <input
+                                    required
+                                    placeholder="Contributor name"
+                                    value={contribName}
+                                    onChange={(e) => setContribName(e.target.value)}
+                                  />
+                                  <input
+                                    placeholder="Role"
+                                    value={contribRole}
+                                    onChange={(e) => setContribRole(e.target.value)}
+                                  />
+                                </div>
+                                <div className="admin-two-col">
+                                  <input
+                                    placeholder="LinkedIn URL"
+                                    value={contribLinkedin}
+                                    onChange={(e) => setContribLinkedin(e.target.value)}
+                                  />
+                                  <input
+                                    placeholder="GitHub URL"
+                                    value={contribGithub}
+                                    onChange={(e) => setContribGithub(e.target.value)}
+                                  />
+                                </div>
+                                <button type="submit" className="outline-button">
+                                  Save contributor
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <form className="admin-add-form" onSubmit={handleAddProject}>
+                        <h4>
+                          <Plus size={14} strokeWidth={1.5} /> Add project
+                        </h4>
+                        <input
+                          required
+                          placeholder="Project title"
+                          value={newProjTitle}
+                          onChange={(e) => setNewProjTitle(e.target.value)}
+                        />
+                        <div className="admin-two-col">
+                          <input
+                            placeholder="Track (e.g. Technology and AI)"
+                            value={newProjTrack}
+                            onChange={(e) => setNewProjTrack(e.target.value)}
+                          />
+                          <select
+                            value={newProjStatus}
+                            onChange={(e) => setNewProjStatus(e.target.value as ProjectStatus)}
+                          >
+                            <option value="In progress">In progress</option>
+                            <option value="Prototype">Prototype</option>
+                            <option value="Shipped">Shipped</option>
+                          </select>
+                        </div>
+                        <input
+                          placeholder="Repository URL (optional)"
+                          value={newProjRepo}
+                          onChange={(e) => setNewProjRepo(e.target.value)}
+                        />
+                        <textarea
+                          rows={2}
+                          placeholder="Short project summary"
+                          value={newProjSummary}
+                          onChange={(e) => setNewProjSummary(e.target.value)}
+                        />
+                        <button type="submit" className="solid-button">
+                          Add project <Plus size={15} strokeWidth={1.5} />
+                        </button>
+                      </form>
+                    </>
+                  )}
+                </>
+              )}
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </Blueprint>
+  )
+}

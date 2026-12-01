@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
 import { EventsPage } from './components/EventsPage'
+import { ProjectsPage } from './components/ProjectsPage'
 import { AuthModal, type AuthUser } from './components/AuthModal'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
@@ -434,25 +435,7 @@ function About() {
 }
 
 function Projects() {
-  const [filter, setFilter] = useState('All')
-  const statuses = ['All', 'In progress', 'Prototype']
-  return <PageTitle eyebrow="PROJECTS / INNOVATIONS" title="FROM QUESTION TO WORKING POSSIBILITY." intro="Explore community projects, prototypes, and collaborative experiments.">
-    <div className="filter-row">
-      {statuses.map(s => (
-        <button className={filter === s ? 'active' : ''} onClick={() => setFilter(s)} key={s} type="button">
-          {filter === s && <motion.span layoutId="projects-filter-pill" className="filter-pill-bg" transition={{ type: 'spring', stiffness: 380, damping: 28 }} />}
-          <span className="filter-label">{s}</span>
-        </button>
-      ))}
-    </div>
-    <motion.div className="empty-state" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-      <motion.div animate={{ rotate: [0, 8, -8, 0] }} transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}>
-        <FlaskConical />
-      </motion.div>
-      <h2>Project showcase coming soon</h2>
-      <p>Verified project details are not yet available. Community submissions and case studies can be featured here.</p>
-    </motion.div>
-  </PageTitle>
+  return <ProjectsPage Blueprint={Blueprint} InfinityArt={InfinityArt} />
 }
 
 function Opportunities() {
