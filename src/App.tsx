@@ -753,6 +753,7 @@ function AppShellContent() {
   const location = useLocation()
   const [introDone, setIntroDone] = useState(false)
   const [eventsGateDismissed, setEventsGateDismissed] = useState(false)
+  const [loginRequested, setLoginRequested] = useState(false)
   const supaAuth = useAuth()
   const [localUser, setLocalUser] = useState<AuthUser | null>(() => {
     try {
@@ -786,6 +787,7 @@ function AppShellContent() {
     const normalized: AuthUser = { ...nextUser, role: normalizeRole(nextUser.role) }
     setLocalUser(normalized)
     setEventsGateDismissed(true)
+    setLoginRequested(false)
     try {
       localStorage.setItem('innovanta-session-v1', JSON.stringify(normalized))
       if (normalized.role === 'admin') {
@@ -817,9 +819,12 @@ function AppShellContent() {
     <>
       <IntroSplash onComplete={() => setIntroDone(true)} />
       <LoginGate
-        open={introDone && !user && isEventsRoute && !eventsGateDismissed}
+        open={introDone && !user && (loginRequested || (isEventsRoute && !eventsGateDismissed))}
         onSuccess={handleAuthSuccess}
-        onSkip={() => setEventsGateDismissed(true)}
+        onSkip={() => {
+          setLoginRequested(false)
+          setEventsGateDismissed(true)
+        }}
       />
       <ScrollProgressBar />
       <ScrollToTop />
@@ -839,7 +844,13 @@ function AppShellContent() {
         )
       })()}
       <RadialNav />
-      <AnimatedRoutes user={user} onOpenLogin={() => setEventsGateDismissed(false)} />
+      <AnimatedRoutes
+        user={user}
+        onOpenLogin={() => {
+          setLoginRequested(true)
+          setEventsGateDismissed(false)
+        }}
+      />
       <Footer />
     </>
   )
