@@ -2,6 +2,24 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import { ValidationError, useForm } from '@formspree/react'
+import { AuthProvider, useAuth } from './auth/AuthProvider'
+import {
+  ForgotPasswordPage,
+  LoginPage,
+  ResetPasswordPage,
+  SignupPage,
+  VerifyEmailPage,
+} from './auth/AuthPages'
+import { ProtectedRoute } from './auth/ProtectedRoute'
+import { AdminDashboard } from './components/admin/AdminDashboard'
+import {
+  createCollaborationEnquiry,
+  createContactEnquiry,
+  fetchPublicOpportunities,
+  fetchPublicProjects,
+} from './lib/publicData'
+import { isSupabaseConfigured } from './lib/supabase'
+import type { Tables, TablesInsert } from './lib/database.types'
 import {
   ArrowRight, Award, BookOpen, CalendarDays, Camera, Code2, Compass, Cpu,
   FlaskConical, GraduationCap, Lightbulb, Moon, Sun, Menu, X, Rocket, Trophy, Users, Briefcase,
@@ -61,26 +79,43 @@ function InfinityArt({ compact = false }: { compact?: boolean }) {
 function Navbar() {
   const [open, setOpen] = useState(false)
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
+  const [logoutError, setLogoutError] = useState('')
+  const { user, profile, signOut } = useAuth()
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     localStorage.setItem('innovanta-theme', dark ? 'dark' : 'light')
   }, [dark])
+  async function logout() {
+    setLogoutError('')
+    try {
+      await signOut()
+      setOpen(false)
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : 'Could not sign out. Please try again.')
+    }
+  }
   return (
     <header className="navbar">
       <Logo />
       <nav className={open ? 'nav-links open' : 'nav-links'} aria-label="Main navigation">
         {nav.map(([label, to]) => <NavLink key={to} to={to} onClick={() => setOpen(false)}>{label}</NavLink>)}
+        {user
+          ? <NavLink className="mobile-auth-link" to={profile?.role === 'admin' ? '/admin' : '/community'} onClick={() => setOpen(false)}>{profile?.role === 'admin' ? 'Admin dashboard' : 'Member account'}</NavLink>
+          : <><NavLink className="mobile-auth-link" to="/login" onClick={() => setOpen(false)}>Log in</NavLink><NavLink className="mobile-auth-link" to="/signup" onClick={() => setOpen(false)}>Sign up</NavLink></>}
+        {user && <button className="mobile-auth-link mobile-logout" type="button" onClick={() => void logout()}>Log out</button>}
       </nav>
       <div className="nav-actions">
         <button className="icon-button theme-toggle" onClick={() => setDark(v => !v)} aria-label="Toggle theme">
           {dark ? <Sun size={17} /> : <Moon size={17} />}
         </button>
-        <Link className="text-button" to="/community">Log in</Link>
-        <Link className="outline-button" to="/community">Sign up</Link>
+        {user
+          ? <><Link className="text-button" to={profile?.role === 'admin' ? '/admin' : '/community'}>{profile?.role === 'admin' ? 'Dashboard' : 'Account'}</Link><button className="text-button nav-logout" type="button" onClick={() => void logout()}>Log out</button></>
+          : <><Link className="text-button" to="/login">Log in</Link><Link className="outline-button" to="/signup">Sign up</Link></>}
         <button className="icon-button menu-button" onClick={() => setOpen(v => !v)} aria-label="Toggle menu">
           {open ? <X /> : <Menu />}
         </button>
       </div>
+      {logoutError && <span className="nav-auth-error" role="alert">{logoutError}</span>}
     </header>
   )
 }
@@ -422,43 +457,69 @@ const communityBuildIcons = {
 }
 
 function Projects() {
+  const [projects, setProjects] = useState<Tables<'projects'>[] | null>(null)
+  const [dataError, setDataError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void fetchPublicProjects()
+      .then((result) => { if (active && result) setProjects(result) })
+      .catch((caught: unknown) => { if (active) setDataError(caught instanceof Error ? `Live projects could not be loaded. Showing the built-in project information instead. ${caught.message}` : 'Live projects could not be loaded. Showing the built-in project information instead.') })
+    return () => { active = false }
+  }, [])
+
+  const featuredProject = projects?.find((project) => project.featured) ?? projects?.[0]
+  const isPlaceholderProject = !featuredProject || featuredProject.title === featuredProjectPlaceholder.title
+
   return <PageTitle eyebrow="IDEAS IN PROGRESS. IMPACT IN MOTION." title="FROM CURIOSITY TO CREATION." intro="Explore ideas, experiments and solutions built by the INNOVANTA community.">
     <div className="projects-page-content">
+      {dataError && <p className="public-data-warning" role="status">{dataError}</p>}
       <AnimatedSection className="projects-section projects-featured">
         <div className="home-section-heading projects-section-heading">
           <SectionHeading eyebrow="FEATURED PROJECTS" title="A place for ideas to take shape." />
           <p>Project details will be featured here when verified community submissions are ready to share.</p>
         </div>
-        <article className="project-featured-card">
-          <div className="project-featured-visual" role="img" aria-label="Branded placeholder visual for the featured project showcase">
-            <span className="project-visual-kicker">INNOVANTA / PROJECT ARCHIVE</span>
-            <div className="project-visual-center" aria-hidden="true">
-              <InfinityArt compact />
-              <span>∞</span>
+        {projects && projects.length === 0 ? (
+          <div className="empty-state"><h2>No published projects yet.</h2><p>Verified community projects will appear here when they are ready to share.</p></div>
+        ) : (
+          <article className="project-featured-card">
+            <div className="project-featured-visual" role="img" aria-label={featuredProject?.title ?? 'Branded placeholder visual for the featured project showcase'}>
+              <span className="project-visual-kicker">INNOVANTA / PROJECT ARCHIVE</span>
+              {featuredProject?.visual_url
+                ? <img className="project-database-visual" src={featuredProject.visual_url} alt="" />
+                : <div className="project-visual-center" aria-hidden="true"><InfinityArt compact /><span>∞</span></div>}
+              <span className="project-visual-placeholder">{isPlaceholderProject ? featuredProjectPlaceholder.visualLabel : featuredProject?.category ?? 'PROJECT / FEATURE'}</span>
+              <span className="project-visual-index">01 / FEATURE</span>
             </div>
-            <span className="project-visual-placeholder">{featuredProjectPlaceholder.visualLabel}</span>
-            <span className="project-visual-index">01 / FEATURE</span>
-          </div>
-          <div className="project-featured-copy">
-            <div className="project-featured-status">
-              <span className="project-status-dot" aria-hidden="true" />
-              {featuredProjectPlaceholder.status}
+            <div className="project-featured-copy">
+              <div className="project-featured-status"><span className="project-status-dot" aria-hidden="true" />{isPlaceholderProject ? featuredProjectPlaceholder.status : featuredProject?.status === 'published' ? 'Published' : featuredProject?.status}</div>
+              <span className="project-card-kicker">{isPlaceholderProject ? 'FEATURED / PLACEHOLDER' : featuredProject?.featured ? 'FEATURED / COMMUNITY BUILD' : 'COMMUNITY PROJECT'}</span>
+              <h3>{featuredProject?.title ?? featuredProjectPlaceholder.title}</h3>
+              <p>{featuredProject?.description ?? featuredProjectPlaceholder.description}</p>
+              <dl className="project-metadata">
+                <div><dt>Category</dt><dd>{featuredProject?.category ?? featuredProjectPlaceholder.category}</dd></div>
+                <div><dt>Technologies</dt><dd>{featuredProject?.technologies || featuredProjectPlaceholder.technologies}</dd></div>
+              </dl>
+              <div className="project-featured-actions">
+                {featuredProject?.project_url
+                  ? <a className="solid-button project-view-button" href={featuredProject.project_url} target="_blank" rel="noopener noreferrer">View Project <ArrowRight size={15} aria-hidden="true" /></a>
+                  : <button className="solid-button project-view-button" type="button" disabled aria-describedby="project-view-note">View Project <ArrowRight size={15} aria-hidden="true" /></button>}
+                <span id="project-view-note">{featuredProject?.project_url ? 'Opens the project link in a new tab.' : 'Available when a verified project is added.'}</span>
+              </div>
             </div>
-            <span className="project-card-kicker">FEATURED / PLACEHOLDER</span>
-            <h3>{featuredProjectPlaceholder.title}</h3>
-            <p>{featuredProjectPlaceholder.description}</p>
-            <dl className="project-metadata">
-              <div><dt>Category</dt><dd>{featuredProjectPlaceholder.category}</dd></div>
-              <div><dt>Technologies</dt><dd>{featuredProjectPlaceholder.technologies}</dd></div>
-            </dl>
-            <div className="project-featured-actions">
-              <button className="solid-button project-view-button" type="button" disabled={!featuredProjectPlaceholder.viewAvailable} aria-describedby="project-view-note">
-                View Project <ArrowRight size={15} aria-hidden="true" />
-              </button>
-              <span id="project-view-note">Available when a verified project is added.</span>
-            </div>
-          </div>
-        </article>
+          </article>
+        )}
+        {projects && projects.length > 1 && <div className="project-record-grid">
+          {projects.filter((project) => project.id !== featuredProject?.id).map((project) => (
+            <article className="project-record-card" key={project.id}>
+              <span className="project-card-kicker">{project.category}</span>
+              <h3>{project.title}</h3>
+              <p>{project.description}</p>
+              {project.technologies && <span className="project-record-tech">{project.technologies}</span>}
+              {project.project_url && <a href={project.project_url} target="_blank" rel="noopener noreferrer">View project <ArrowRight size={14} /></a>}
+            </article>
+          ))}
+        </div>}
       </AnimatedSection>
 
       <AnimatedSection className="projects-section projects-categories">
@@ -538,8 +599,32 @@ function opportunityStatusLabel(status: OpportunityStatus) {
 }
 
 function Opportunities() {
+  const [opportunities, setOpportunities] = useState<Tables<'opportunities'>[] | null>(null)
+  const [dataError, setDataError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void fetchPublicOpportunities()
+      .then((result) => { if (active && result) setOpportunities(result) })
+      .catch((caught: unknown) => { if (active) setDataError(caught instanceof Error ? `Live opportunities could not be loaded. Showing the built-in listings instead. ${caught.message}` : 'Live opportunities could not be loaded. Showing the built-in listings instead.') })
+    return () => { active = false }
+  }, [])
+
+  const opportunityListings = opportunities?.map((opportunity) => ({
+    id: opportunity.id,
+    title: opportunity.title,
+    organization: opportunity.organization,
+    category: opportunity.category,
+    description: opportunity.description,
+    eligibility: opportunity.eligibility,
+    deadline: opportunity.deadline,
+    applicationUrl: opportunity.application_url,
+    status: opportunity.status,
+  })) ?? featuredOpportunities
+
   return <PageTitle eyebrow="YOUR NEXT MOVE STARTS HERE." title="FIND YOUR SPACE TO GROW." intro="Discover opportunities to learn, collaborate, gain experience and turn your ambitions into action.">
     <div className="opportunities-page-content">
+      {dataError && <p className="public-data-warning" role="status">{dataError}</p>}
       <AnimatedSection className="opportunities-section opportunities-category-section">
         <div className="home-section-heading opportunities-section-heading">
           <SectionHeading eyebrow="OPPORTUNITY CATEGORIES" title="Explore what’s possible." />
@@ -563,8 +648,10 @@ function Opportunities() {
           <SectionHeading eyebrow="FEATURED OPPORTUNITIES" title="Your next step, when it’s ready." />
           <p>Listings are shared only when their details can be verified.</p>
         </div>
-        <div className="featured-opportunity-list">
-          {featuredOpportunities.map((opportunity, i) => {
+        {opportunities && opportunities.length === 0 ? (
+          <div className="empty-state"><h2>No published opportunities yet.</h2><p>Verified opportunities will appear here when the details are ready.</p></div>
+        ) : <div className="featured-opportunity-list">
+          {opportunityListings.map((opportunity, i) => {
             const isOpen = opportunity.status === 'open'
             return <motion.article className="featured-opportunity-card" key={opportunity.id} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: .12 }} transition={{ delay: i * .06, duration: .4 }}>
               <div className="featured-opportunity-main">
@@ -592,7 +679,7 @@ function Opportunities() {
               </div>
             </motion.article>
           })}
-        </div>
+        </div>}
       </AnimatedSection>
 
       <AnimatedSection className="opportunities-why-section">
@@ -894,6 +981,24 @@ type CollaborationFormFields = {
   _gotcha: string
 }
 
+type ArchiveState = 'idle' | 'pending' | 'saved' | 'failed'
+
+function ArchiveNotice({ state, configured, error }: { state: ArchiveState; configured: boolean; error: string }) {
+  if (!configured) {
+    return <p className="submission-archive-status" role="status">Your enquiry was sent through Formspree. The admin inbox copy is unavailable until Supabase is configured.</p>
+  }
+  if (state === 'pending') {
+    return <p className="submission-archive-status" role="status">Saving a copy to the INNOVANTA admin inbox…</p>
+  }
+  if (state === 'saved') {
+    return <p className="submission-archive-status" role="status">A copy was also saved to the INNOVANTA admin inbox.</p>
+  }
+  if (state === 'failed') {
+    return <p className="submission-archive-status submission-archive-error" role="alert">Formspree received your enquiry, but its admin inbox copy could not be saved: {error}</p>
+  }
+  return null
+}
+
 function getFormspreeId(value: string | undefined) {
   const configuredValue = value?.trim()
   if (!configuredValue) return undefined
@@ -905,16 +1010,55 @@ function getFormspreeId(value: string | undefined) {
 function CollaborationSubmissionForm({ formId }: { formId: string }) {
   const [state, handleSubmit, reset] = useForm<CollaborationFormFields>(formId)
   const [requestError, setRequestError] = useState('')
+  const [archiveRequest, setArchiveRequest] = useState<Pick<TablesInsert<'collaboration_enquiries'>, 'organization' | 'name' | 'email' | 'collaboration_type' | 'message'> | null>(null)
+  const [archiveState, setArchiveState] = useState<ArchiveState>('idle')
+  const [archiveError, setArchiveError] = useState('')
   const hasFieldError = (field: keyof CollaborationFormFields) => Boolean(state.errors?.getFieldErrors(field).length)
+
+  useEffect(() => {
+    if (!state.succeeded || !archiveRequest || !isSupabaseConfigured()) return
+    let active = true
+    void createCollaborationEnquiry(archiveRequest)
+      .then(() => { if (active) setArchiveState('saved') })
+      .catch((caught: unknown) => {
+        if (!active) return
+        setArchiveError(caught instanceof Error ? caught.message : 'Unknown database error')
+        setArchiveState('failed')
+      })
+    return () => { active = false }
+  }, [archiveRequest, state.succeeded])
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     setRequestError('')
+    const formData = new FormData(event.currentTarget)
+    if (formData.get('_gotcha')) {
+      setArchiveRequest(null)
+    } else {
+      setArchiveRequest({
+        organization: String(formData.get('organization') ?? '').trim(),
+        name: String(formData.get('name') ?? '').trim(),
+        email: String(formData.get('email') ?? '').trim(),
+        collaboration_type: String(formData.get('collaboration_type') ?? ''),
+        message: String(formData.get('message') ?? '').trim(),
+      })
+      setArchiveState('pending')
+      setArchiveError('')
+    }
     try {
       await handleSubmit(event)
     } catch (error) {
       console.error('Formspree collaboration submission failed:', error)
+      setArchiveRequest(null)
+      setArchiveState('idle')
       setRequestError('We couldn’t send your enquiry. Your entries are still here; please try again.')
     }
+  }
+
+  function sendAnotherEnquiry() {
+    setArchiveRequest(null)
+    setArchiveState('idle')
+    setArchiveError('')
+    reset()
   }
 
   if (state.succeeded) {
@@ -923,7 +1067,8 @@ function CollaborationSubmissionForm({ formId }: { formId: string }) {
       <span className="collab-form-label">ENQUIRY RECEIVED</span>
       <h3>Thank you for reaching out.</h3>
       <p>Your collaboration enquiry has been submitted to INNOVANTA.</p>
-      <button className="collab-text-link" type="button" onClick={reset}>Send another enquiry <ArrowRight size={16} aria-hidden="true" /></button>
+      <ArchiveNotice state={archiveState} configured={isSupabaseConfigured()} error={archiveError} />
+      <button className="collab-text-link" type="button" onClick={sendAnotherEnquiry}>Send another enquiry <ArrowRight size={16} aria-hidden="true" /></button>
     </div>
   }
 
@@ -973,7 +1118,7 @@ function CollaborationSubmissionForm({ formId }: { formId: string }) {
     </div> : null}
     {requestError && <p className="collab-submit-error" role="alert">{requestError}</p>}
     <div className="collab-form-submit">
-      <p>We&apos;ll review your note and take it from there.</p>
+      <p>We&apos;ll review your note and take it from there. Your enquiry is sent through Formspree and, when Supabase is configured, a copy is saved in our admin inbox.</p>
       <button className="collab-submit-button" type="submit" disabled={state.submitting}>
         {state.submitting ? <>Sending enquiry <span className="form-spinner" aria-hidden="true" /></> : <>Submit Enquiry <ArrowRight size={16} aria-hidden="true" /></>}
       </button>
@@ -994,14 +1139,46 @@ function ContactFormPage() {
 function ContactSubmissionForm({ formId }: { formId: string }) {
   const [state, handleSubmit, reset] = useForm<ContactFormFields>(formId)
   const [requestError, setRequestError] = useState('')
+  const [archiveRequest, setArchiveRequest] = useState<Pick<TablesInsert<'contact_enquiries'>, 'name' | 'email' | 'phone' | 'subject' | 'message'> | null>(null)
+  const [archiveState, setArchiveState] = useState<ArchiveState>('idle')
+  const [archiveError, setArchiveError] = useState('')
   const hasFieldError = (field: keyof ContactFormFields) => Boolean(state.errors?.getFieldErrors(field).length)
+
+  useEffect(() => {
+    if (!state.succeeded || !archiveRequest || !isSupabaseConfigured()) return
+    let active = true
+    void createContactEnquiry(archiveRequest)
+      .then(() => { if (active) setArchiveState('saved') })
+      .catch((caught: unknown) => {
+        if (!active) return
+        setArchiveError(caught instanceof Error ? caught.message : 'Unknown database error')
+        setArchiveState('failed')
+      })
+    return () => { active = false }
+  }, [archiveRequest, state.succeeded])
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     setRequestError('')
+    const formData = new FormData(event.currentTarget)
+    if (formData.get('_gotcha')) {
+      setArchiveRequest(null)
+    } else {
+      setArchiveRequest({
+        name: String(formData.get('name') ?? '').trim(),
+        email: String(formData.get('email') ?? '').trim(),
+        phone: String(formData.get('phone') ?? '').trim() || null,
+        subject: String(formData.get('subject') ?? ''),
+        message: String(formData.get('message') ?? '').trim(),
+      })
+      setArchiveState('pending')
+      setArchiveError('')
+    }
     try {
       await handleSubmit(event)
     } catch (error) {
       console.error('Formspree contact submission failed:', error)
+      setArchiveRequest(null)
+      setArchiveState('idle')
       reset()
       setRequestError('We couldn’t send your message. Your entries are still here; please try again.')
     }
@@ -1012,7 +1189,8 @@ function ContactSubmissionForm({ formId }: { formId: string }) {
       <CheckCircle2 aria-hidden="true" />
       <h2>Message sent</h2>
       <p>Thank you for contacting INNOVANTA. Your message has been received.</p>
-      <button className="outline-button" type="button" onClick={reset}>Send another response</button>
+      <ArchiveNotice state={archiveState} configured={isSupabaseConfigured()} error={archiveError} />
+      <button className="outline-button" type="button" onClick={() => { setArchiveRequest(null); setArchiveState('idle'); setArchiveError(''); reset() }}>Send another response</button>
     </div>
   }
 
@@ -1056,6 +1234,7 @@ function ContactSubmissionForm({ formId }: { formId: string }) {
     </div> : null}
     {requestError && <p className="contact-submit-error" role="alert">{requestError}</p>}
 
+    <p className="submission-privacy-note">Your enquiry is sent through Formspree and, when Supabase is configured, a copy is saved in our admin inbox. Please do not include sensitive personal information.</p>
     <button className="solid-button full" type="submit" disabled={state.submitting}>
       {state.submitting ? <>Sending… <span className="form-spinner" aria-hidden="true" /></> : <>Send enquiry <ArrowRight size={16} aria-hidden="true" /></>}
     </button>
@@ -1116,19 +1295,27 @@ function ScrollToTop() {
 
 function App() {
   return <BrowserRouter>
-    <ScrollToTop />
-    <Navbar />
-    <AnimatePresence mode="wait"><Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/about" element={<About />} />
-      <Route path="/events" element={<Events />} />
-      <Route path="/projects" element={<Projects />} />
-      <Route path="/opportunities" element={<Opportunities />} />
-      <Route path="/community" element={<Community />} />
-      <Route path="/collaborate" element={<Collaborate />} />
-      <Route path="/contact" element={<ContactFormPage />} />
-    </Routes></AnimatePresence>
-    <Footer />
+    <AuthProvider>
+      <ScrollToTop />
+      <Navbar />
+      <AnimatePresence mode="wait"><Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/events" element={<Events />} />
+        <Route path="/projects" element={<Projects />} />
+        <Route path="/opportunities" element={<Opportunities />} />
+        <Route path="/community" element={<Community />} />
+        <Route path="/collaborate" element={<Collaborate />} />
+        <Route path="/contact" element={<ContactFormPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/admin/*" element={<ProtectedRoute requireAdmin><AdminDashboard /></ProtectedRoute>} />
+      </Routes></AnimatePresence>
+      <Footer />
+    </AuthProvider>
   </BrowserRouter>
 }
 

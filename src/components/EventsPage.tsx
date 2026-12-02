@@ -7,20 +7,15 @@ import {
   Camera,
   CheckCircle2,
   Clock,
-  Copy,
   ExternalLink,
   Film,
   Globe,
-  Lock,
   MapPin,
-  Plus,
-  RotateCcw,
-  Settings2,
-  Trash2,
-  Unlock,
   Users,
   X,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthProvider'
 import {
   defaultPastEvents,
   defaultUpcomingEvents,
@@ -29,13 +24,9 @@ import {
   type RegistrationStatus,
   type UpcomingEvent,
 } from '../data/events'
+import { fetchPublicEvents, saveEventMedia } from '../lib/publicData'
 import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
-
-const STORAGE_KEY = 'innovanta-events-v1'
-const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
-const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
-const ADMIN_PASSCODE = import.meta.env.VITE_ADMIN_PASSCODE || 'innovanta-admin'
 
 type TimelineFilter = 'All' | 'Upcoming' | 'Past'
 type StatusFilter = 'All' | RegistrationStatus
@@ -51,105 +42,30 @@ export function EventsPage({
     children?: React.ReactNode
   }>
 }) {
-  const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved) as UpcomingEvent[]
-        if (Array.isArray(parsed)) {
-          return parsed.map((ev) => ({
-            ...ev,
-            calendarDate:
-              ev.calendarDate ||
-              defaultUpcomingEvents.find((d) => d.id === ev.id)?.calendarDate ||
-              '2026-10-18',
-          }))
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return defaultUpcomingEvents
-  })
-  const [past, setPast] = useState<PastEventHighlight[]>(() => {
-    try {
-      const saved = localStorage.getItem(PAST_STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved) as PastEventHighlight[]
-        if (Array.isArray(parsed)) return parsed
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return defaultPastEvents
-  })
+  const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(defaultUpcomingEvents)
+  const [past, setPast] = useState<PastEventHighlight[]>(defaultPastEvents)
   const [timeline, setTimeline] = useState<TimelineFilter>('All')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
   const [registered, setRegistered] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
-  const [adminOpen, setAdminOpen] = useState(false)
-  const [isAdmin, setIsAdmin] = useState(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
-    } catch {
-      return false
-    }
-  })
-  const [passcode, setPasscode] = useState('')
-  const [authError, setAuthError] = useState('')
-  const [copied, setCopied] = useState(false)
-
-  // Admin form state
-  const [newName, setNewName] = useState('')
-  const [newDate, setNewDate] = useState('')
-  const [newTime, setNewTime] = useState('')
-  const [newFormat, setNewFormat] = useState<'In-Person' | 'Online' | 'Hybrid'>('In-Person')
-  const [newVenue, setNewVenue] = useState('')
-  const [newDeadline, setNewDeadline] = useState('')
-  const [newStatus, setNewStatus] = useState<RegistrationStatus>('OPEN')
-  const [newUrl, setNewUrl] = useState('')
-  const [newDesc, setNewDesc] = useState('')
+  const [dataError, setDataError] = useState('')
+  const { profile } = useAuth()
+  const isAdmin = profile?.role === 'admin'
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(upcoming))
-    } catch {
-      // ignore storage errors
-    }
-  }, [upcoming])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(PAST_STORAGE_KEY, JSON.stringify(past))
-    } catch {
-      // ignore storage errors
-    }
-  }, [past])
-
-  const handleAddMedia = (eventId: string, items: EventMediaItem[]) => {
-    setPast((prev) =>
-      prev.map((p) => (p.id === eventId ? { ...p, media: [...p.media, ...items] } : p)),
-    )
-    setUpcoming((prev) =>
-      prev.map((u) => (u.id === eventId ? { ...u, media: [...(u.media ?? []), ...items] } : u)),
-    )
-  }
-
-  const handleRemoveMedia = (eventId: string, mediaId: string) => {
-    setPast((prev) =>
-      prev.map((p) =>
-        p.id === eventId ? { ...p, media: p.media.filter((m) => m.id !== mediaId) } : p,
-      ),
-    )
-    setUpcoming((prev) =>
-      prev.map((u) =>
-        u.id === eventId
-          ? { ...u, media: (u.media ?? []).filter((m) => m.id !== mediaId) }
-          : u,
-      ),
-    )
-  }
+    let active = true
+    void fetchPublicEvents()
+      .then((catalog) => {
+        if (!active || !catalog) return
+        setUpcoming(catalog.upcoming)
+        setPast(catalog.past)
+      })
+      .catch((caught: unknown) => {
+        if (active) setDataError(caught instanceof Error ? `Live events could not be loaded. Showing the event catalog instead. ${caught.message}` : 'Live events could not be loaded. Showing the event catalog instead.')
+      })
+    return () => { active = false }
+  }, [])
 
   const getMediaForEvent = (eventId: string): EventMediaItem[] => {
     const pastMatch = past.find((p) => p.id === eventId)
@@ -161,58 +77,20 @@ export function EventsPage({
   const filteredUpcoming =
     statusFilter === 'All' ? upcoming : upcoming.filter((e) => e.status === statusFilter)
 
-  const cycleStatus = (id: string) => {
-    const order: RegistrationStatus[] = ['OPEN', 'COMING SOON', 'CLOSED']
-    setUpcoming((prev) =>
-      prev.map((ev) => {
-        if (ev.id !== id) return ev
-        const next = order[(order.indexOf(ev.status) + 1) % order.length]
-        return { ...ev, status: next }
-      }),
-    )
+  const handleAddMedia = async (eventId: string, items: EventMediaItem[]) => {
+    if (!isAdmin) throw new Error('Admin access is required to add event media.')
+    const updated = [...getMediaForEvent(eventId), ...items]
+    await saveEventMedia(eventId, updated)
+    setPast((prev) => prev.map((item) => item.id === eventId ? { ...item, media: updated } : item))
+    setUpcoming((prev) => prev.map((item) => item.id === eventId ? { ...item, media: updated } : item))
   }
 
-  const removeEvent = (id: string) => {
-    setUpcoming((prev) => prev.filter((ev) => ev.id !== id))
-  }
-
-  const addEvent = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newName.trim()) return
-    const created: UpcomingEvent = {
-      id: `${newName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
-      name: newName.trim(),
-      category: 'Community',
-      posterTag: newDate.trim() || 'Upcoming',
-      calendarDate: /^\d{4}-\d{2}-\d{2}$/.test(newDate.trim()) ? newDate.trim() : '2026-10-25',
-      date: newDate.trim() || 'Date to be announced',
-      time: newTime.trim() || 'Time to be announced',
-      format: newFormat,
-      venue: newVenue.trim() || 'Venue to be announced',
-      description: newDesc.trim() || 'Community gathering and collaborative build session.',
-      registrationDeadline: newDeadline.trim() || undefined,
-      status: newStatus,
-      registrationUrl: newUrl.trim() || undefined,
-      registrationPlatform: newUrl.trim() ? 'Official Registration Form' : 'INNOVANTA RSVP',
-    }
-    setUpcoming((prev) => [created, ...prev])
-    setNewName('')
-    setNewDate('')
-    setNewTime('')
-    setNewVenue('')
-    setNewDeadline('')
-    setNewUrl('')
-    setNewDesc('')
-  }
-
-  const copyJson = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(upcoming, null, 2))
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // fallback ignored
-    }
+  const handleRemoveMedia = async (eventId: string, mediaId: string) => {
+    if (!isAdmin) throw new Error('Admin access is required to remove event media.')
+    const updated = getMediaForEvent(eventId).filter((item) => item.id !== mediaId)
+    await saveEventMedia(eventId, updated)
+    setPast((prev) => prev.map((item) => item.id === eventId ? { ...item, media: updated } : item))
+    setUpcoming((prev) => prev.map((item) => item.id === eventId ? { ...item, media: updated } : item))
   }
 
   const statusClass = (status: RegistrationStatus) =>
@@ -231,6 +109,7 @@ export function EventsPage({
       title="Gatherings that move ideas forward"
       intro="Centralized event details, official registrations, and highlights from across the INNOVANTA ecosystem."
     >
+      {dataError && <p className="events-data-warning" role="status">{dataError}</p>}
       <div className="events-toolbar">
         <div className="filter-row">
           {(['All', 'Upcoming', 'Past'] as TimelineFilter[]).map((tab) => (
@@ -252,13 +131,7 @@ export function EventsPage({
           ))}
         </div>
 
-        <button
-          type="button"
-          className="outline-button admin-trigger"
-          onClick={() => setAdminOpen(true)}
-        >
-          <Settings2 size={16} strokeWidth={1.5} /> Manage events
-        </button>
+        {isAdmin && <Link className="outline-button admin-trigger" to="/admin/events">Manage events <ArrowRight size={14} /></Link>}
       </div>
 
       {/* Interactive Event Calendar */}
@@ -592,253 +465,6 @@ export function EventsPage({
         onRemoveMedia={handleRemoveMedia}
       />
 
-      {/* Admin Content Workflow Drawer */}
-      <AnimatePresence>
-        {adminOpen && (
-          <motion.div
-            className="modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={() => setAdminOpen(false)}
-          >
-            <motion.aside
-              className="admin-drawer"
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="admin-drawer-head">
-                <div>
-                  <span className="eyebrow">Content workflow</span>
-                  <h3>Manage events</h3>
-                </div>
-                <button
-                  type="button"
-                  className="modal-close"
-                  onClick={() => setAdminOpen(false)}
-                  aria-label="Close manager"
-                >
-                  <X size={16} strokeWidth={1.5} />
-                </button>
-              </div>
-
-              {!isAdmin ? (
-                <form
-                  className="admin-add-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (passcode === ADMIN_PASSCODE) {
-                      setIsAdmin(true)
-                      setAuthError('')
-                      setPasscode('')
-                      try {
-                        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true')
-                      } catch {
-                        // ignore
-                      }
-                    } else {
-                      setAuthError('Incorrect admin passcode.')
-                    }
-                  }}
-                >
-                  <p className="admin-hint">
-                    Admin access is required to edit events or add and remove event pictures.
-                  </p>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Enter admin passcode"
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                  />
-                  {authError && <p className="admin-hint" style={{ color: '#b45348' }}>{authError}</p>}
-                  <button type="submit" className="solid-button">
-                    <Unlock size={14} strokeWidth={1.5} /> Unlock admin mode
-                  </button>
-                </form>
-              ) : (
-                <>
-                  <p className="admin-hint">
-                    Add events, cycle statuses, or upload pictures to past events. Export JSON to save into{' '}
-                    <code>src/data/events.ts</code>.
-                  </p>
-
-                  <div className="admin-actions-bar">
-                    <button type="button" className="outline-button" onClick={copyJson}>
-                      <Copy size={14} strokeWidth={1.5} /> {copied ? 'Copied JSON' : 'Copy events JSON'}
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => {
-                        setUpcoming(defaultUpcomingEvents)
-                        setPast(defaultPastEvents)
-                      }}
-                    >
-                      <RotateCcw size={14} strokeWidth={1.5} /> Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => {
-                        setIsAdmin(false)
-                        try {
-                          sessionStorage.removeItem(ADMIN_SESSION_KEY)
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                    >
-                      <Lock size={14} strokeWidth={1.5} /> Lock
-                    </button>
-                  </div>
-
-                  <div className="admin-existing-list">
-                    {past.map((pe) => (
-                      <div key={pe.id} className="admin-item">
-                        <div>
-                          <strong>{pe.name}</strong>
-                          <small>{pe.media.length} pictures</small>
-                        </div>
-                        <button
-                          type="button"
-                          className="outline-button"
-                          onClick={() => {
-                            setAdminOpen(false)
-                            setGalleryTarget({
-                              eventId: pe.id,
-                              eventName: pe.name,
-                              eventDate: pe.date,
-                            })
-                          }}
-                        >
-                          <Camera size={14} strokeWidth={1.5} /> Add pictures
-                        </button>
-                      </div>
-                    ))}
-                    {upcoming.map((ev) => (
-                      <div key={ev.id} className="admin-item">
-                        <div>
-                          <strong>{ev.name}</strong>
-                          <small>{ev.date}</small>
-                        </div>
-                        <div className="admin-item-controls">
-                          {ev.status === 'CLOSED' && (
-                            <button
-                              type="button"
-                              className="icon-button"
-                              title="Add pictures"
-                              aria-label={`Add pictures to ${ev.name}`}
-                              onClick={() => {
-                                setAdminOpen(false)
-                                setGalleryTarget({
-                                  eventId: ev.id,
-                                  eventName: ev.name,
-                                  eventDate: ev.date,
-                                })
-                              }}
-                            >
-                              <Camera size={14} strokeWidth={1.5} />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className={`status ${statusClass(ev.status)}`}
-                            onClick={() => cycleStatus(ev.id)}
-                            title="Click to cycle status"
-                          >
-                            {formatStatusLabel(ev.status)}
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => removeEvent(ev.id)}
-                            aria-label={`Remove ${ev.name}`}
-                          >
-                            <Trash2 size={14} strokeWidth={1.5} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <form className="admin-add-form" onSubmit={addEvent}>
-                    <h4>
-                      <Plus size={14} strokeWidth={1.5} /> Add upcoming event
-                    </h4>
-                    <input
-                      required
-                      placeholder="Event name"
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                    />
-                    <div className="admin-two-col">
-                      <input
-                        placeholder="Date (YYYY-MM-DD)"
-                        value={newDate}
-                        onChange={(e) => setNewDate(e.target.value)}
-                      />
-                      <input
-                        placeholder="Time (e.g. 5:00 PM IST)"
-                        value={newTime}
-                        onChange={(e) => setNewTime(e.target.value)}
-                      />
-                    </div>
-                    <div className="admin-two-col">
-                      <select
-                        value={newFormat}
-                        onChange={(e) =>
-                          setNewFormat(e.target.value as 'In-Person' | 'Online' | 'Hybrid')
-                        }
-                      >
-                        <option value="In-Person">In-Person</option>
-                        <option value="Online">Online</option>
-                        <option value="Hybrid">Hybrid</option>
-                      </select>
-                      <select
-                        value={newStatus}
-                        onChange={(e) => setNewStatus(e.target.value as RegistrationStatus)}
-                      >
-                        <option value="OPEN">Open</option>
-                        <option value="COMING SOON">Coming soon</option>
-                        <option value="CLOSED">Closed</option>
-                      </select>
-                    </div>
-                    <input
-                      placeholder="Venue or platform"
-                      value={newVenue}
-                      onChange={(e) => setNewVenue(e.target.value)}
-                    />
-                    <input
-                      placeholder="Registration deadline (optional)"
-                      value={newDeadline}
-                      onChange={(e) => setNewDeadline(e.target.value)}
-                    />
-                    <input
-                      placeholder="Official registration URL (https://...)"
-                      value={newUrl}
-                      onChange={(e) => setNewUrl(e.target.value)}
-                    />
-                    <textarea
-                      rows={2}
-                      placeholder="Short event description"
-                      value={newDesc}
-                      onChange={(e) => setNewDesc(e.target.value)}
-                    />
-                    <button type="submit" className="solid-button">
-                      Add event <Plus size={15} strokeWidth={1.5} />
-                    </button>
-                  </form>
-                </>
-              )}
-            </motion.aside>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </PageTitle>
   )
 }
