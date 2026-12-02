@@ -143,6 +143,18 @@ export function EventsPage({
       setIsAdmin(false)
     }
   }, [userRole])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (galleryTarget) setGalleryTarget(null)
+      else if (checkInOpen) setCheckInOpen(false)
+      else if (selectedEvent) setSelectedEvent(null)
+      else if (adminOpen) setAdminOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [galleryTarget, checkInOpen, selectedEvent, adminOpen])
   const [passcode, setPasscode] = useState('')
   const [authError, setAuthError] = useState('')
   const [copied, setCopied] = useState(false)
@@ -568,7 +580,26 @@ export function EventsPage({
           </div>
 
           <div className="event-list">
-            {filteredUpcoming.map((event, i) => (
+            {filteredUpcoming.length === 0 ? (
+              <div className="empty-state">
+                <CalendarDays size={32} strokeWidth={1.5} />
+                <h2>No events match this filter</h2>
+                <p>No upcoming gatherings currently have status “{formatStatusLabel(statusFilter as RegistrationStatus)}”.</p>
+                <button
+                  type="button"
+                  className="outline-button"
+                  onClick={() => setStatusFilter('All')}
+                >
+                  Show all events
+                </button>
+              </div>
+            ) : filteredUpcoming.map((event, i) => {
+              const existingPass = attendees.find(
+                (a) =>
+                  a.eventId === event.id &&
+                  !defaultAttendees.some((d) => d.id === a.id),
+              )
+              return (
               <article
                 className="event-row"
                 key={event.id}
@@ -658,12 +689,25 @@ export function EventsPage({
                       {event.status === 'CLOSED' ? 'Registration closed' : 'Coming soon'}
                     </button>
                   )}
+                  {existingPass && (
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        setIssuedPass(existingPass)
+                        setSelectedEvent(event)
+                      }}
+                    >
+                      <QrCode size={14} strokeWidth={1.5} /> View my pass
+                    </button>
+                  )}
                   {event.registrationPlatform && (
                     <span className="platform-note">via {event.registrationPlatform}</span>
                   )}
                 </div>
               </article>
-            ))}
+              )
+            })}
           </div>
         </section>
       )}
@@ -933,7 +977,7 @@ export function EventsPage({
                     value={passcode}
                     onChange={(e) => setPasscode(e.target.value)}
                   />
-                  {authError && <p className="admin-hint" style={{ color: '#b45348' }}>{authError}</p>}
+                  {authError && <p className="admin-hint form-error">{authError}</p>}
                   <button type="submit" className="solid-button">
                     <Unlock size={14} strokeWidth={1.5} /> Unlock admin mode
                   </button>
@@ -963,6 +1007,7 @@ export function EventsPage({
                       type="button"
                       className="outline-button"
                       onClick={() => {
+                        if (!window.confirm('Reset all local event edits to the default catalog?')) return
                         setUpcoming(defaultUpcomingEvents)
                         setPast(defaultPastEvents)
                       }}

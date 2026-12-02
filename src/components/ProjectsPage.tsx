@@ -96,6 +96,16 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
       setIsAdmin(false)
     }
   }, [userRole])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (submitOpen) setSubmitOpen(false)
+      else if (adminOpen) setAdminOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [submitOpen, adminOpen])
   const [passcode, setPasscode] = useState('')
   const [authError, setAuthError] = useState('')
   const [copied, setCopied] = useState(false)
@@ -330,6 +340,20 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
           </div>
         </div>
 
+        {filtered.length === 0 ? (
+          <div className="empty-state">
+            <FolderGit2 size={32} strokeWidth={1.5} />
+            <h2>No projects in “{filter}”</h2>
+            <p>There are currently no listed projects with this status. Check back soon or explore all active builds.</p>
+            <button
+              type="button"
+              className="outline-button"
+              onClick={() => setFilter('All')}
+            >
+              Show all projects
+            </button>
+          </div>
+        ) : (
         <div className="projects-grid">
           {filtered.map((project) => (
             <article key={project.id} className="project-card">
@@ -341,12 +365,12 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
                         ? 'open'
                         : project.status === 'Prototype'
                           ? 'soon'
-                          : ''
+                          : 'progress'
                     }`}
                   >
                     {project.status}
                   </span>
-                  <span className="format-chip">{project.track}</span>
+                  {project.track && <span className="format-chip">{project.track}</span>}
                 </div>
 
                 {project.repoUrl && (
@@ -412,6 +436,7 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
             </article>
           ))}
         </div>
+        )}
       </div>
 
       {/* Idea / Collaboration Submission Modal */}
@@ -592,7 +617,7 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
                     onChange={(e) => setPasscode(e.target.value)}
                   />
                   {authError && (
-                    <p className="admin-hint" style={{ color: '#b45348' }}>
+                    <p className="admin-hint form-error">
                       {authError}
                     </p>
                   )}
@@ -610,6 +635,7 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
                       type="button"
                       className="outline-button"
                       onClick={() => {
+                        if (!window.confirm('Reset all local project edits and submissions to defaults?')) return
                         setProjects(defaultProjects)
                         setSubmissions(defaultSubmissions)
                       }}

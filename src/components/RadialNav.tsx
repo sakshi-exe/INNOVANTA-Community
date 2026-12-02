@@ -39,7 +39,7 @@ export function RadialNav() {
   useEffect(() => {
     const checkOverlay = () => {
       const hasOverlay = Boolean(
-        document.querySelector('.modal-backdrop, .admin-drawer, .login-gate-backdrop'),
+        document.querySelector('.modal-backdrop, .admin-drawer, .login-gate-backdrop, .intro-splash'),
       )
       setModalOpen(hasOverlay)
       if (hasOverlay) setOpen(false)

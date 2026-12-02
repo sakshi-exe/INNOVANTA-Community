@@ -22,6 +22,7 @@ import {
 import { AdminDashboard } from './components/admin/AdminDashboard'
 import { isSupabaseConfigured } from './lib/supabase'
 import { communityDepartments } from './data/communityDepartments'
+import { defaultUpcomingEvents } from './data/events'
 import { featuredOpportunities, opportunityCategories } from './data/opportunities'
 import { recruitmentStatus } from './data/recruitmentStatus'
 import {
@@ -224,9 +225,13 @@ function Navbar({
 }
 
 const pillars = [
-  [Cpu, 'Technology & AI'], [Rocket, 'Innovation & Projects'], [FlaskConical, 'Research & Knowledge'],
-  [Briefcase, 'Entrepreneurship'], [Users, 'Events & Community'], [GraduationCap, 'Partnerships & Outreach'],
-]
+  [Cpu, 'Technology & AI', '/projects'],
+  [Rocket, 'Innovation & Projects', '/projects'],
+  [FlaskConical, 'Research & Knowledge', '/about'],
+  [Briefcase, 'Entrepreneurship', '/opportunities'],
+  [Users, 'Events & Community', '/events'],
+  [GraduationCap, 'Partnerships & Outreach', '/collaborate'],
+] as const
 
 function SectionHeading({ eyebrow, title, script }: { eyebrow: string; title: string; script?: string }) {
   return (
@@ -292,21 +297,23 @@ function Home() {
       <section className="section">
         <SectionHeading eyebrow="The six pillars" title="Built around every way ideas grow" />
         <div className="pillar-grid">
-          {pillars.map(([Icon, title], i) => {
-            const IconComponent = Icon as typeof Cpu
+          {pillars.map(([Icon, title, to], i) => {
+            const IconComponent = Icon
             return (
-              <TiltCard className="pillar-card" key={title as string} delay={i * 0.06}>
-                <span className="card-index">0{i + 1}</span>
-                <motion.div
-                  className="pillar-icon-wrap"
-                  whileHover={{ rotate: 12, scale: 1.15 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 16 }}
-                >
-                  <IconComponent size={24} strokeWidth={1.5} />
-                </motion.div>
-                <h3>{title as string}</h3>
-                <ArrowRight className="card-arrow" size={18} />
-              </TiltCard>
+              <Link className="pillar-card" key={title} to={to}>
+                <TiltCard delay={i * 0.06}>
+                  <span className="card-index">0{i + 1}</span>
+                  <motion.div
+                    className="pillar-icon-wrap"
+                    whileHover={{ rotate: 12, scale: 1.15 }}
+                    transition={{ type: 'spring', stiffness: 300, damping: 16 }}
+                  >
+                    <IconComponent size={24} strokeWidth={1.5} />
+                  </motion.div>
+                  <h3>{title}</h3>
+                  <ArrowRight className="card-arrow" size={18} />
+                </TiltCard>
+              </Link>
             )
           })}
         </div>
@@ -323,9 +330,8 @@ function Home() {
                 whileInView={{ opacity: 1, x: 0 }}
                 viewport={{ once: true, amount: 0.2 }}
                 transition={{ delay: i * 0.06, duration: 0.45 }}
-                whileHover={{ x: 10 }}
               >
-                <span>0{i + 1}</span>{item}<ArrowRight size={15} />
+                <span>0{i + 1}</span>{item}
               </motion.div>
             ))}
           </div>
@@ -344,33 +350,39 @@ function Home() {
 
       <section className="section">
         <SectionHeading eyebrow="Featured events" script="Moments and memories" title="Gather, exchange, build" />
-        <motion.div
-          className="event-preview"
-          initial={{ opacity: 0, y: 24 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.65 }}
-        >
-          <article className="poster-card brew">
+        {(() => {
+          const featuredEvent =
+            defaultUpcomingEvents.find((e) => e.status === 'OPEN') ?? defaultUpcomingEvents[0]
+          return (
             <motion.div
-              className="poster-orb"
-              animate={{ scale: [1, 1.18, 1], rotate: [0, 90, 0] }}
-              transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-            />
-            <span>an innovanta gathering</span>
-            <h3>BREW <b>&amp;</b> BUILD</h3>
-            <small>18.10.26</small>
-          </article>
-          <div className="event-detail">
-            <span className="status open"><i className="pulse-dot" />OPEN</span>
-            <span className="eyebrow">UPCOMING GATHERING</span>
-            <h3>Brew &amp; Build</h3>
-            <p>An evening of bold ideas, real-world experiences, and conversations around building what comes next.</p>
-            <div className="detail-row"><CalendarDays size={17} /> Date to be announced</div>
-            <div className="detail-row"><MapPin size={17} /> Venue to be announced</div>
-            <Link className="outline-button" to="/events">Explore events <ArrowRight size={16} /></Link>
-          </div>
-        </motion.div>
+              className="event-preview"
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.65 }}
+            >
+              <article className="poster-card brew">
+                <motion.div
+                  className="poster-orb"
+                  animate={{ scale: [1, 1.18, 1], rotate: [0, 90, 0] }}
+                  transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
+                />
+                <span>an innovanta gathering</span>
+                <h3>BREW <b>&amp;</b> BUILD</h3>
+                <small>{featuredEvent.posterTag}</small>
+              </article>
+              <div className="event-detail">
+                <span className="status open"><i className="pulse-dot" />{featuredEvent.status}</span>
+                <span className="eyebrow">UPCOMING GATHERING</span>
+                <h3>{featuredEvent.name}</h3>
+                <p>{featuredEvent.description}</p>
+                <div className="detail-row"><CalendarDays size={17} /> {featuredEvent.date} · {featuredEvent.time}</div>
+                <div className="detail-row"><MapPin size={17} /> {featuredEvent.format} · {featuredEvent.venue}</div>
+                <Link className="outline-button" to="/events">Explore events <ArrowRight size={16} /></Link>
+              </div>
+            </motion.div>
+          )
+        })()}
       </section>
 
       <section className="join-banner">

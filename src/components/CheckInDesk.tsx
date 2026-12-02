@@ -217,7 +217,11 @@ export function CheckInDesk({
                     value={addEmail}
                     onChange={(e) => setAddEmail(e.target.value)}
                   />
-                  <select value={addEventId} onChange={(e) => setAddEventId(e.target.value)}>
+                  <select
+                    aria-label="Select event for new pass"
+                    value={addEventId}
+                    onChange={(e) => setAddEventId(e.target.value)}
+                  >
                     {events.map((ev) => (
                       <option key={ev.id} value={ev.id}>
                         {ev.name}
@@ -235,6 +239,7 @@ export function CheckInDesk({
                 <form className="checkin-scan-form" onSubmit={handleScanSubmit}>
                   <QrCode size={16} strokeWidth={1.5} />
                   <input
+                    aria-label="Enter Ticket ID"
                     placeholder="Enter Ticket ID (e.g. INV-BB-2089)"
                     value={ticketInput}
                     onChange={(e) => setTicketInput(e.target.value)}
@@ -247,6 +252,7 @@ export function CheckInDesk({
                 <div className="checkin-search-box">
                   <Search size={15} strokeWidth={1.5} />
                   <input
+                    aria-label="Search attendees by name, email, or ticket ID"
                     placeholder="Search name, email, or ticket ID"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
