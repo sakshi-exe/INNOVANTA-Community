@@ -19,12 +19,16 @@ import {
   SignupPage,
   VerifyEmailPage,
 } from './auth/AuthPages'
-import { AdminDashboard } from './components/admin/AdminDashboard'
+import { AdminCommandCenter } from './components/admin/AdminCommandCenter'
+import {
+  loadClubBroadcast,
+  loadOpportunities,
+  loadRecruitmentConfig,
+  loadUpcomingEvents,
+} from './lib/clubStore'
 import { isSupabaseConfigured } from './lib/supabase'
 import { communityDepartments } from './data/communityDepartments'
-import { defaultUpcomingEvents } from './data/events'
-import { featuredOpportunities, opportunityCategories } from './data/opportunities'
-import { recruitmentStatus } from './data/recruitmentStatus'
+import { opportunityCategories } from './data/opportunities'
 import {
   AuthModal,
   formatRoleLabel,
@@ -187,11 +191,6 @@ function Navbar({
           </motion.button>
           {user ? (
             <>
-              {normalizeRole(user.role) === 'admin' && (
-                <Link className="text-button" to="/admin">
-                  Admin
-                </Link>
-              )}
               <span className="user-pill" title={`${user.email} (${formatRoleLabel(normalizeRole(user.role))})`}>
                 <span>{user.name}</span>
                 <em className={`role-tag role-${normalizeRole(user.role)}`}>
@@ -351,8 +350,9 @@ function Home() {
       <section className="section">
         <SectionHeading eyebrow="Featured events" script="Moments and memories" title="Gather, exchange, build" />
         {(() => {
+          const upcoming = loadUpcomingEvents()
           const featuredEvent =
-            defaultUpcomingEvents.find((e) => e.status === 'OPEN') ?? defaultUpcomingEvents[0]
+            upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
           return (
             <motion.div
               className="event-preview"
@@ -497,7 +497,7 @@ function Opportunities() {
       </div>
 
       <div className="opp-featured-wrap">
-        {featuredOpportunities.map((item) => (
+        {loadOpportunities().map((item) => (
           <article key={item.id} className="past-event-card">
             <div className="past-header">
               <div>
@@ -532,6 +532,7 @@ function Opportunities() {
 function Community() {
   const communitySignupUrl =
     'https://docs.google.com/forms/d/e/1FAIpQLSczCWey4lBtcnEA6KGtdr54m03EU6zxE84C6eJOOj3pQwy7nQ/viewform?usp=header'
+  const recruitment = loadRecruitmentConfig()
 
   return (
     <PageTitle
@@ -541,28 +542,34 @@ function Community() {
       intro="Join the wider ecosystem or explore departments and team roles across INNOVANTA."
     >
       <section className="pillar-grid">
-        {communityDepartments.map(({ icon: Icon, title, description }, i) => (
-          <TiltCard key={title} className="pillar-card" delay={i * 0.04}>
-            <span className="card-index">0{i + 1}</span>
-            <div className="pillar-icon-wrap">
-              <Icon size={22} strokeWidth={1.5} />
-            </div>
-            <h3>{title}</h3>
-            <p className="opp-card-desc">{description}</p>
-          </TiltCard>
-        ))}
+        {communityDepartments.map(({ icon: Icon, title, description }, i) => {
+          const isOpen = recruitment.openDepartments.includes(title)
+          return (
+            <TiltCard key={title} className="pillar-card" delay={i * 0.04}>
+              <span className="card-index">0{i + 1}</span>
+              <div className="pillar-icon-wrap">
+                <Icon size={22} strokeWidth={1.5} />
+              </div>
+              <h3>{title}</h3>
+              <p className="opp-card-desc">{description}</p>
+              <span className={`status ${isOpen && recruitment.state === 'open' ? 'open' : 'soon'}`} style={{ marginTop: 14 }}>
+                {isOpen && recruitment.state === 'open' ? 'Recruiting' : 'Paused'}
+              </span>
+            </TiltCard>
+          )
+        })}
       </section>
 
       <div className="recruit-banner">
         <div>
-          <span className={`status ${recruitmentStatus.state === 'open' ? 'open' : recruitmentStatus.state === 'closed' ? 'closed' : 'soon'}`}>
-            {recruitmentStatus.state === 'open'
+          <span className={`status ${recruitment.state === 'open' ? 'open' : recruitment.state === 'closed' ? 'closed' : 'soon'}`}>
+            {recruitment.state === 'open'
               ? 'Recruitment open'
-              : recruitmentStatus.state === 'closed'
+              : recruitment.state === 'closed'
                 ? 'Recruitment closed'
                 : 'To be announced'}
           </span>
-          <h2 className="recruit-title">Team recruitment</h2>
+          <h2 className="recruit-title">Team recruitment · {recruitment.cohortLabel}</h2>
           <p className="past-description">
             We are looking for curious minds across engineering, design, research, and community
             operations who want to build and create impact.
@@ -581,42 +588,8 @@ function Community() {
   )
 }
 
-function AdminHub() {
-  if (isSupabaseConfigured()) {
-    return <AdminDashboard />
-  }
-  return (
-    <PageTitle
-      eyebrow="Admin workspace"
-      title="Admin control hub"
-      intro="Manage events, door check-in passes, project submissions, or connect Supabase for multi-device sync."
-    >
-      <div className="admin-hub-grid">
-        <article className="project-card">
-          <span className="eyebrow">Events and check-in</span>
-          <h3>Events, gallery and passes</h3>
-          <p className="project-summary">
-            Manage upcoming events, upload uncropped banners and event photos, and run the live QR
-            check-in desk.
-          </p>
-          <Link className="solid-button" to="/events">
-            Open events manager <ArrowRight size={15} strokeWidth={1.5} />
-          </Link>
-        </article>
-        <article className="project-card">
-          <span className="eyebrow">Projects and ideas</span>
-          <h3>Project submissions</h3>
-          <p className="project-summary">
-            Review community collaboration proposals, edit project statuses, and manage contributor
-            LinkedIn/GitHub profiles.
-          </p>
-          <Link className="solid-button" to="/projects">
-            Open projects manager <ArrowRight size={15} strokeWidth={1.5} />
-          </Link>
-        </article>
-      </div>
-    </PageTitle>
-  )
+function AdminHub({ user }: { user: AuthUser | null }) {
+  return <AdminCommandCenter adminName={user?.name} adminEmail={user?.email} />
 }
 
 function FormPage({ type }: { type: 'collaboration' | 'contact' }) {
@@ -788,7 +761,7 @@ function AnimatedRoutes({
             path="/admin"
             element={
               <ProtectedRoute user={user} allowedRoles={['admin']} onOpenLogin={onOpenLogin}>
-                <AdminHub />
+                <AdminHub user={user} />
               </ProtectedRoute>
             }
           />
@@ -870,6 +843,20 @@ function AppShell() {
       <ScrollProgressBar />
       <ScrollToTop />
       <Navbar user={user} onAuthSuccess={handleAuthSuccess} onLogout={handleLogout} />
+      {(() => {
+        const broadcast = loadClubBroadcast()
+        if (!broadcast.active) return null
+        return (
+          <div className="club-broadcast-bar" role="region" aria-label="Club announcement">
+            <span className="ticket-pill">{broadcast.tag}</span>
+            <strong>{broadcast.headline}</strong>
+            <span>{broadcast.message}</span>
+            <Link to={broadcast.ctaPath}>
+              {broadcast.ctaLabel} <ArrowRight size={13} />
+            </Link>
+          </div>
+        )
+      })()}
       <RadialNav />
       <AnimatedRoutes user={user} onOpenLogin={() => setGateDismissed(false)} />
       <Footer />

@@ -8,6 +8,7 @@ import {
   Home,
   Info,
   Rocket,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react'
@@ -20,10 +21,11 @@ const iconMap = {
   '/projects': Rocket,
   '/opportunities': Briefcase,
   '/community': Users,
+  '/admin': ShieldCheck,
 } as const
 
-const ARC_RADIUS = 136
-const STEP_DEG = 18
+const ARC_RADIUS = 144
+const STEP_DEG = 15
 
 export function RadialNav() {
   const [open, setOpen] = useState(false)

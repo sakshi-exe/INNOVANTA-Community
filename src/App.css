@@ -954,6 +954,27 @@ html.theme-transitioning .pillar-card {
   .admin-hub-grid { grid-template-columns: 1fr; }
 }
 
+.club-broadcast-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 4.2%;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font: 400 13px var(--heading);
+}
+.club-broadcast-bar > span { color: var(--muted); }
+.club-broadcast-bar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 600 12px var(--heading);
+  color: var(--gold);
+}
+
 @media print {
   body * { visibility: hidden !important; }
   .digital-pass, .digital-pass * { visibility: visible !important; }

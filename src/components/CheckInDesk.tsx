@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Award,
   CheckCircle2,
   Download,
   QrCode,
@@ -43,7 +44,34 @@ export function CheckInDesk({
   const [ticketInput, setTicketInput] = useState('')
   const [scanFeedback, setScanFeedback] = useState<{ ok: boolean; text: string } | null>(null)
   const [inspectPass, setInspectPass] = useState<Attendee | null>(null)
+  const [certAttendee, setCertAttendee] = useState<Attendee | null>(null)
   const [showAdd, setShowAdd] = useState(false)
+
+  const downloadCertificate = (att: Attendee) => {
+    const safeName = att.name.replace(/[<>&"]/g, '')
+    const safeEvent = att.eventName.replace(/[<>&"]/g, '')
+    const safeDate = att.eventDate.replace(/[<>&"]/g, '')
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+  <rect width="1200" height="800" fill="#1d1816"/>
+  <rect x="36" y="36" width="1128" height="728" fill="none" stroke="#d9a34e" stroke-width="2"/>
+  <rect x="52" y="52" width="1096" height="696" fill="none" stroke="#544638" stroke-width="1"/>
+  <text x="100" y="130" fill="#d9a34e" font-family="monospace" font-size="18" letter-spacing="4">INNOVANTA · ATTENDANCE PROOF</text>
+  <text x="100" y="230" fill="#f3eadc" font-family="Georgia, serif" font-size="52">Certificate of Participation</text>
+  <text x="100" y="310" fill="#bba895" font-family="sans-serif" font-size="22">This verifies that</text>
+  <text x="100" y="390" fill="#ffffff" font-family="sans-serif" font-size="54" font-weight="700">${safeName}</text>
+  <text x="100" y="460" fill="#bba895" font-family="sans-serif" font-size="22">attended and checked into</text>
+  <text x="100" y="520" fill="#d9a34e" font-family="sans-serif" font-size="34" font-weight="600">${safeEvent}</text>
+  <text x="100" y="620" fill="#bba895" font-family="monospace" font-size="18">DATE: ${safeDate}   ·   TICKET: ${att.ticketCode}</text>
+  <text x="100" y="675" fill="#bba895" font-family="monospace" font-size="16">MANIFEST · BUILD · IMPACT</text>
+</svg>`
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `innovanta-certificate-${att.ticketCode}.svg`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
   const [addName, setAddName] = useState('')
   const [addEmail, setAddEmail] = useState('')
   const [addEventId, setAddEventId] = useState(events[0]?.id ?? 'brew-and-build')
@@ -161,7 +189,32 @@ export function CheckInDesk({
             </div>
           </div>
 
-          {inspectPass ? (
+          {certAttendee ? (
+            <div className="checkin-pass-inspect">
+              <div className="digital-pass" style={{ marginBottom: 16 }}>
+                <div className="pass-top">
+                  <span>INNOVANTA · ATTENDANCE PROOF</span>
+                  <span className="pass-status checked">VERIFIED ATTENDEE</span>
+                </div>
+                <div className="pass-details">
+                  <span className="pass-label">Awarded to</span>
+                  <strong>{certAttendee.name}</strong>
+                  <small>{certAttendee.email}</small>
+                  <span className="pass-label" style={{ marginTop: 8 }}>Event</span>
+                  <strong>{certAttendee.eventName}</strong>
+                  <small>{certAttendee.eventDate} · Ticket {certAttendee.ticketCode}</small>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button type="button" className="outline-button" onClick={() => setCertAttendee(null)}>
+                  Back to roster
+                </button>
+                <button type="button" className="solid-button" onClick={() => downloadCertificate(certAttendee)}>
+                  <Download size={14} strokeWidth={1.5} /> Download certificate (.svg)
+                </button>
+              </div>
+            </div>
+          ) : inspectPass ? (
             <div className="checkin-pass-inspect">
               <DigitalPassCard attendee={inspectPass} onDone={() => setInspectPass(null)} />
             </div>
@@ -292,6 +345,15 @@ export function CheckInDesk({
                       </div>
 
                       <div className="checkin-row-actions">
+                        {att.status === 'CHECKED_IN' && (
+                          <button
+                            type="button"
+                            className="outline-button"
+                            onClick={() => setCertAttendee(att)}
+                          >
+                            <Award size={14} strokeWidth={1.5} /> Certificate
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="outline-button"

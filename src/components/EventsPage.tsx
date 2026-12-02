@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
@@ -525,23 +526,21 @@ export function EventsPage({
         </div>
 
         <div className="events-toolbar-actions">
-          {isAdmin && (
-            <button
-              type="button"
-              className="outline-button admin-trigger"
-              onClick={() => setCheckInOpen(true)}
-            >
-              <QrCode size={16} strokeWidth={1.5} /> Check-in desk (
-              {attendees.filter((a) => a.status === 'CHECKED_IN').length}/{attendees.length})
-            </button>
+          {userRole === 'admin' && (
+            <>
+              <button
+                type="button"
+                className="outline-button admin-trigger"
+                onClick={() => setCheckInOpen(true)}
+              >
+                <QrCode size={16} strokeWidth={1.5} /> Check-in desk (
+                {attendees.filter((a) => a.status === 'CHECKED_IN').length}/{attendees.length})
+              </button>
+              <Link className="outline-button admin-trigger" to="/admin">
+                <Settings2 size={16} strokeWidth={1.5} /> Admin Studio
+              </Link>
+            </>
           )}
-          <button
-            type="button"
-            className="outline-button admin-trigger"
-            onClick={() => setAdminOpen(true)}
-          >
-            <Settings2 size={16} strokeWidth={1.5} /> Manage events
-          </button>
         </div>
       </div>
 

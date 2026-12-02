@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { dispatchClubWebhook, loadWebhookConfig } from '../lib/clubStore'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -155,6 +157,11 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
       reviewStatus: 'Pending',
     }
     setSubmissions((prev) => [item, ...prev])
+    if (loadWebhookConfig().notifyOnProposal) {
+      void dispatchClubWebhook(
+        `🚀 **New INNOVANTA Project Proposal:** "${item.title}" (${item.kind}) by ${item.proposerName}`,
+      )
+    }
     setSubmitDone(true)
     setSubTitle('')
     setSubSummary('')
@@ -323,14 +330,12 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
             ))}
           </div>
 
-          <button
-            type="button"
-            className="outline-button admin-trigger"
-            onClick={() => setAdminOpen(true)}
-          >
-            <Settings2 size={15} strokeWidth={1.5} /> Manage projects
-            {isAdmin && pendingCount > 0 ? ` (${pendingCount})` : ''}
-          </button>
+          {userRole === 'admin' && (
+            <Link className="outline-button admin-trigger" to="/admin">
+              <Settings2 size={15} strokeWidth={1.5} /> Admin Studio
+              {pendingCount > 0 ? ` (${pendingCount})` : ''}
+            </Link>
+          )}
         </div>
 
         <div className="events-subhead">
