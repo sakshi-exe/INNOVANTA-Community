@@ -740,38 +740,10 @@ function AnimatedRoutes({
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/projects"
-            element={
-              <ProtectedRoute user={user} onOpenLogin={onOpenLogin}>
-                <Projects userRole={role} />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/opportunities"
-            element={
-              <ProtectedRoute user={user} onOpenLogin={onOpenLogin}>
-                <Opportunities />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/community"
-            element={
-              <ProtectedRoute user={user} onOpenLogin={onOpenLogin}>
-                <Community />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/collaborate"
-            element={
-              <ProtectedRoute user={user} onOpenLogin={onOpenLogin}>
-                <FormPage type="collaboration" />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/projects" element={<Projects userRole={role} />} />
+          <Route path="/opportunities" element={<Opportunities />} />
+          <Route path="/community" element={<Community />} />
+          <Route path="/collaborate" element={<FormPage type="collaboration" />} />
           <Route
             path="/admin"
             element={
@@ -792,9 +764,10 @@ function AnimatedRoutes({
   )
 }
 
-function AppShell() {
+function AppShellContent() {
+  const location = useLocation()
   const [introDone, setIntroDone] = useState(false)
-  const [gateDismissed, setGateDismissed] = useState(false)
+  const [eventsGateDismissed, setEventsGateDismissed] = useState(false)
   const supaAuth = useAuth()
   const [localUser, setLocalUser] = useState<AuthUser | null>(() => {
     try {
@@ -804,6 +777,12 @@ function AppShell() {
       return null
     }
   })
+
+  useEffect(() => {
+    if (location.pathname !== '/events') {
+      setEventsGateDismissed(false)
+    }
+  }, [location.pathname])
 
   const user: AuthUser | null =
     isSupabaseConfigured() && supaAuth.user
@@ -821,7 +800,7 @@ function AppShell() {
   const handleAuthSuccess = (nextUser: AuthUser) => {
     const normalized: AuthUser = { ...nextUser, role: normalizeRole(nextUser.role) }
     setLocalUser(normalized)
-    setGateDismissed(true)
+    setEventsGateDismissed(true)
     try {
       localStorage.setItem('innovanta-session-v1', JSON.stringify(normalized))
       if (normalized.role === 'admin') {
@@ -847,20 +826,30 @@ function AppShell() {
     }
   }
 
+  const isEventsRoute = location.pathname === '/events'
+
   return (
-    <BrowserRouter>
+    <>
       <IntroSplash onComplete={() => setIntroDone(true)} />
       <LoginGate
-        open={introDone && !user && !gateDismissed}
+        open={introDone && !user && isEventsRoute && !eventsGateDismissed}
         onSuccess={handleAuthSuccess}
-        onSkip={() => setGateDismissed(true)}
+        onSkip={() => setEventsGateDismissed(true)}
       />
       <ScrollProgressBar />
       <ScrollToTop />
       <Navbar user={user} onAuthSuccess={handleAuthSuccess} onLogout={handleLogout} />
       <RadialNav />
-      <AnimatedRoutes user={user} onOpenLogin={() => setGateDismissed(false)} />
+      <AnimatedRoutes user={user} onOpenLogin={() => setEventsGateDismissed(false)} />
       <Footer />
+    </>
+  )
+}
+
+function AppShell() {
+  return (
+    <BrowserRouter>
+      <AppShellContent />
     </BrowserRouter>
   )
 }

@@ -484,7 +484,8 @@ footer { background:#111827; --border:#544638; }.footer-brand img { width:clamp(
 .gallery-caption-actions { display:flex; align-items:center; gap:8px; flex-shrink:0; }
 .gallery-counter { font:500 11px var(--mono); color:var(--muted); padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:var(--card); white-space:nowrap; }
 
-.gallery-thumbs { display:flex; align-items:center; gap:8px; overflow-x:auto; overflow-y:hidden; flex-shrink:0; padding:2px 2px 4px; max-width:100%; }
+.gallery-thumbs { display:flex; align-items:center; gap:8px; overflow-x:auto; overflow-y:hidden; flex-shrink:0; padding:2px 2px 4px; max-width:100%; scrollbar-width:none; -ms-overflow-style:none; }
+.gallery-thumbs::-webkit-scrollbar { display:none; width:0; height:0; }
 .gallery-thumb { width:72px; height:52px; flex:0 0 72px; border-radius:8px; border:1px solid var(--border); background:#181412; color:var(--muted); display:grid; place-items:center; overflow:hidden; padding:0; cursor:pointer; transition:border-color .18s ease; }
 .gallery-thumb.active { border:2px solid var(--gold); box-shadow:0 0 0 2px color-mix(in srgb, var(--gold) 24%, transparent); }
 .gallery-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
@@ -541,7 +542,7 @@ footer { background:#111827; --border:#544638; }.footer-brand img { width:clamp(
 .text-button { border:0; background:transparent; color:var(--text); cursor:pointer; padding:4px 6px; }
 .text-button:hover { color:var(--gold); }
 .user-pill { font:500 11px var(--mono); color:var(--text); background:var(--card); border:1px solid var(--border); border-radius:8px; padding:6px 12px; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.auth-modal { border-radius:16px; }
+.auth-modal { border-radius:16px; background:color-mix(in srgb, var(--card) 82%, transparent); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); border-color:color-mix(in srgb, var(--gold) 22%, var(--border)); }
 .auth-tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; border-radius:10px; background:var(--bg); border:1px solid var(--border); margin-bottom:4px; }
 .auth-tabs button { border:0; background:transparent; color:var(--muted); border-radius:7px; padding:8px 12px; font:500 12px var(--heading); cursor:pointer; transition:background-color .18s ease, color .18s ease; }
 .auth-tabs button.active { background:var(--text); color:var(--bg); }
@@ -720,8 +721,9 @@ html.theme-transitioning .pillar-card {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(12, 10, 14, 0.72);
-  backdrop-filter: blur(10px);
+  background: rgba(12, 10, 14, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -729,9 +731,12 @@ html.theme-transitioning .pillar-card {
 .login-gate-card {
   position: relative;
   width: min(460px, 100%);
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--gold) 22%, var(--border));
+  box-shadow: 0 24px 60px rgba(10, 8, 7, 0.42);
   border-radius: 16px;
   padding: 32px;
   display: flex;
