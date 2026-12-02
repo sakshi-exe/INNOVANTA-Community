@@ -459,6 +459,8 @@ const communityBuildIcons = {
 function Projects() {
   const [projects, setProjects] = useState<Tables<'projects'>[] | null>(null)
   const [dataError, setDataError] = useState('')
+  const [projectCategory, setProjectCategory] = useState<string | null>(null)
+  const reduceMotion = useReducedMotion()
 
   useEffect(() => {
     let active = true
@@ -470,6 +472,11 @@ function Projects() {
 
   const featuredProject = projects?.find((project) => project.featured) ?? projects?.[0]
   const isPlaceholderProject = !featuredProject || featuredProject.title === featuredProjectPlaceholder.title
+  const otherProjects = projects?.filter((project) => project.id !== featuredProject?.id) ?? []
+  const projectFilters = [...new Set(otherProjects.map((project) => project.category))].sort()
+  const visibleProjects = projectCategory === null
+    ? otherProjects
+    : otherProjects.filter((project) => project.category === projectCategory)
 
   return <PageTitle eyebrow="IDEAS IN PROGRESS. IMPACT IN MOTION." title="FROM CURIOSITY TO CREATION." intro="Explore ideas, experiments and solutions built by the INNOVANTA community.">
     <div className="projects-page-content">
@@ -509,16 +516,56 @@ function Projects() {
             </div>
           </article>
         )}
-        {projects && projects.length > 1 && <div className="project-record-grid">
-          {projects.filter((project) => project.id !== featuredProject?.id).map((project) => (
-            <article className="project-record-card" key={project.id}>
-              <span className="project-card-kicker">{project.category}</span>
-              <h3>{project.title}</h3>
-              <p>{project.description}</p>
-              {project.technologies && <span className="project-record-tech">{project.technologies}</span>}
-              {project.project_url && <a href={project.project_url} target="_blank" rel="noopener noreferrer">View project <ArrowRight size={14} /></a>}
-            </article>
-          ))}
+        {otherProjects.length > 0 && <div className="project-record-catalog">
+          <div className="project-record-toolbar">
+            <div>
+              <span className="eyebrow">COMMUNITY PROJECTS</span>
+              <h2>More ideas in motion.</h2>
+            </div>
+            <span>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'}</span>
+          </div>
+          {projectFilters.length > 1 && <div className="filter-row project-category-filters" role="group" aria-label="Filter community projects by category">
+            {[null, ...projectFilters].map((category) => (
+              <button
+                key={category ?? 'all'}
+                type="button"
+                className={projectCategory === category ? 'active' : ''}
+                aria-pressed={projectCategory === category}
+                onClick={() => setProjectCategory(category)}
+              >
+                {projectCategory === category && (
+                  <motion.span
+                    layoutId="project-category-filter-pill"
+                    className="filter-pill-bg"
+                    transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                )}
+                <span className="filter-label">{category === null ? 'All projects' : category}</span>
+              </button>
+            ))}
+          </div>}
+          <motion.div
+            className="project-record-grid"
+            layout
+            transition={{ layout: { duration: reduceMotion ? 0 : 0.28 } }}
+          >
+            {visibleProjects.map((project, i) => (
+              <motion.article
+                className="project-record-card"
+                key={project.id}
+                layout
+                initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: reduceMotion ? 0 : 0.28, delay: reduceMotion ? 0 : i * 0.04 }}
+              >
+                <span className="project-card-kicker">{project.category}</span>
+                <h3>{project.title}</h3>
+                <p>{project.description}</p>
+                {project.technologies && <span className="project-record-tech">{project.technologies}</span>}
+                {project.project_url && <a href={project.project_url} target="_blank" rel="noopener noreferrer">View project <ArrowRight size={14} /></a>}
+              </motion.article>
+            ))}
+          </motion.div>
         </div>}
       </AnimatedSection>
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
   Award,
@@ -52,6 +52,7 @@ export function EventsPage({
   const [dataError, setDataError] = useState('')
   const { profile } = useAuth()
   const isAdmin = profile?.role === 'admin'
+  const reduceMotion = useReducedMotion()
 
   useEffect(() => {
     let active = true
@@ -170,7 +171,14 @@ export function EventsPage({
 
           <div className="event-list">
             {filteredUpcoming.map((event, i) => (
-              <article className="event-row" key={event.id}>
+              <motion.article
+                className="event-row"
+                key={event.id}
+                initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.08 }}
+                transition={{ duration: reduceMotion ? 0 : 0.32, delay: reduceMotion ? 0 : Math.min(i * 0.04, 0.16) }}
+              >
                 <div className={`poster-card small poster-${i % 2}`}>
                   <span className="poster-format-badge">{event.format}</span>
                   <Camera size={22} strokeWidth={1.5} />
@@ -252,7 +260,7 @@ export function EventsPage({
                     <span className="platform-note">via {event.registrationPlatform}</span>
                   )}
                 </div>
-              </article>
+              </motion.article>
             ))}
           </div>
         </section>
@@ -269,8 +277,15 @@ export function EventsPage({
           </div>
 
           <div className="past-events-list">
-            {past.map((item) => (
-              <article key={item.id} className="past-event-card">
+            {past.map((item, i) => (
+              <motion.article
+                key={item.id}
+                className="past-event-card"
+                initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.08 }}
+                transition={{ duration: reduceMotion ? 0 : 0.32, delay: reduceMotion ? 0 : Math.min(i * 0.04, 0.16) }}
+              >
                 <div className="past-header">
                   <div>
                     <span className="eyebrow">
@@ -366,7 +381,7 @@ export function EventsPage({
                     </ul>
                   </div>
                 </div>
-              </article>
+              </motion.article>
             ))}
           </div>
         </section>
