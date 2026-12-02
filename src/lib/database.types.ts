@@ -1,0 +1,333 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type AppRole = 'member' | 'admin'
+export type ContentStatus = 'draft' | 'published' | 'archived'
+export type EventRegistrationStatus = 'open' | 'closed' | 'coming_soon' | 'completed'
+export type ApplicationStatus =
+  | 'submitted'
+  | 'under_review'
+  | 'accepted'
+  | 'rejected'
+  | 'withdrawn'
+export type EnquiryStatus = 'new' | 'in_progress' | 'resolved' | 'archived'
+
+type Table<Row, Insert, Update> = {
+  Row: Row
+  Insert: Insert
+  Update: Update
+  Relationships: []
+}
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: Table<
+        {
+          id: string
+          email: string
+          full_name: string | null
+          role: AppRole
+          created_at: string
+          updated_at: string
+        },
+        {
+          id: string
+          email: string
+          full_name?: string | null
+          role?: AppRole
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          email?: string
+          full_name?: string | null
+          role?: AppRole
+          updated_at?: string
+        }
+      >
+      events: Table<
+        {
+          id: string
+          name: string
+          category: string
+          description: string
+          calendar_date: string
+          date_label: string
+          start_time: string
+          format: 'In-Person' | 'Online' | 'Hybrid'
+          venue: string
+          content_status: ContentStatus
+          registration_status: EventRegistrationStatus
+          registration_deadline: string | null
+          registration_url: string | null
+          registration_platform: string | null
+          poster_tag: string | null
+          poster_image: string | null
+          media: Json
+          highlights: string[]
+          speakers: string[]
+          collaborators: string[]
+          communities: string[]
+          outcomes: string[]
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        },
+        {
+          id?: string
+          name: string
+          category?: string
+          description: string
+          calendar_date: string
+          date_label: string
+          start_time?: string
+          format?: 'In-Person' | 'Online' | 'Hybrid'
+          venue?: string
+          content_status?: ContentStatus
+          registration_status?: EventRegistrationStatus
+          registration_deadline?: string | null
+          registration_url?: string | null
+          registration_platform?: string | null
+          poster_tag?: string | null
+          poster_image?: string | null
+          media?: Json
+          highlights?: string[]
+          speakers?: string[]
+          collaborators?: string[]
+          communities?: string[]
+          outcomes?: string[]
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          name?: string
+          category?: string
+          description?: string
+          calendar_date?: string
+          date_label?: string
+          start_time?: string
+          format?: 'In-Person' | 'Online' | 'Hybrid'
+          venue?: string
+          content_status?: ContentStatus
+          registration_status?: EventRegistrationStatus
+          registration_deadline?: string | null
+          registration_url?: string | null
+          registration_platform?: string | null
+          poster_tag?: string | null
+          poster_image?: string | null
+          media?: Json
+          highlights?: string[]
+          speakers?: string[]
+          collaborators?: string[]
+          communities?: string[]
+          outcomes?: string[]
+          updated_at?: string
+        }
+      >
+      projects: Table<
+        {
+          id: string
+          title: string
+          description: string
+          category: string
+          technologies: string
+          project_url: string | null
+          visual_url: string | null
+          featured: boolean
+          status: ContentStatus
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        },
+        {
+          id?: string
+          title: string
+          description: string
+          category?: string
+          technologies?: string
+          project_url?: string | null
+          visual_url?: string | null
+          featured?: boolean
+          status?: ContentStatus
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          title?: string
+          description?: string
+          category?: string
+          technologies?: string
+          project_url?: string | null
+          visual_url?: string | null
+          featured?: boolean
+          status?: ContentStatus
+          updated_at?: string
+        }
+      >
+      opportunities: Table<
+        {
+          id: string
+          title: string
+          organization: string
+          category: string
+          description: string
+          eligibility: string
+          deadline: string
+          application_url: string | null
+          status: 'pending' | 'open' | 'closed'
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        },
+        {
+          id?: string
+          title: string
+          organization?: string
+          category?: string
+          description: string
+          eligibility?: string
+          deadline?: string
+          application_url?: string | null
+          status?: 'pending' | 'open' | 'closed'
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          title?: string
+          organization?: string
+          category?: string
+          description?: string
+          eligibility?: string
+          deadline?: string
+          application_url?: string | null
+          status?: 'pending' | 'open' | 'closed'
+          updated_at?: string
+        }
+      >
+      applications: Table<
+        {
+          id: string
+          applicant_id: string
+          opportunity_id: string
+          status: ApplicationStatus
+          answers: Json
+          admin_notes: string | null
+          created_at: string
+          updated_at: string
+        },
+        {
+          id?: string
+          applicant_id: string
+          opportunity_id: string
+          status?: ApplicationStatus
+          answers?: Json
+          admin_notes?: string | null
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          status?: ApplicationStatus
+          answers?: Json
+          admin_notes?: string | null
+          updated_at?: string
+        }
+      >
+      contact_enquiries: Table<
+        {
+          id: string
+          name: string
+          email: string
+          phone: string | null
+          subject: string
+          message: string
+          status: EnquiryStatus
+          created_at: string
+          updated_at: string
+        },
+        {
+          id?: string
+          name: string
+          email: string
+          phone?: string | null
+          subject: string
+          message: string
+          status?: EnquiryStatus
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          name?: string
+          email?: string
+          phone?: string | null
+          subject?: string
+          message?: string
+          status?: EnquiryStatus
+          updated_at?: string
+        }
+      >
+      collaboration_enquiries: Table<
+        {
+          id: string
+          organization: string
+          name: string
+          email: string
+          collaboration_type: string
+          message: string
+          status: EnquiryStatus
+          created_at: string
+          updated_at: string
+        },
+        {
+          id?: string
+          organization: string
+          name: string
+          email: string
+          collaboration_type: string
+          message: string
+          status?: EnquiryStatus
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          organization?: string
+          name?: string
+          email?: string
+          collaboration_type?: string
+          message?: string
+          status?: EnquiryStatus
+          updated_at?: string
+        }
+      >
+    }
+    Views: Record<string, never>
+    Functions: {
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+    }
+    Enums: {
+      app_role: AppRole
+      content_status: ContentStatus
+      event_registration_status: EventRegistrationStatus
+      application_status: ApplicationStatus
+      enquiry_status: EnquiryStatus
+    }
+    CompositeTypes: Record<string, never>
+  }
+}
+
+export type Tables<T extends keyof Database['public']['Tables']> =
+  Database['public']['Tables'][T]['Row']
+
+export type TablesInsert<T extends keyof Database['public']['Tables']> =
+  Database['public']['Tables'][T]['Insert']
+
+export type TablesUpdate<T extends keyof Database['public']['Tables']> =
+  Database['public']['Tables'][T]['Update']

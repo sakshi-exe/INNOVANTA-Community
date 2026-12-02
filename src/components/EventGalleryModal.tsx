@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Camera, ChevronLeft, ChevronRight, Film, ImagePlus, Plus, Trash2, X } from 'lucide-react'
 import type { EventMediaItem } from '../data/events'
+import { getSupabaseClient } from '../lib/supabase'
 
 export interface GalleryTarget {
   eventId: string
@@ -15,8 +16,8 @@ interface EventGalleryModalProps {
   media: EventMediaItem[]
   isAdmin?: boolean
   onClose: () => void
-  onAddMedia: (eventId: string, items: EventMediaItem[]) => void
-  onRemoveMedia: (eventId: string, mediaId: string) => void
+  onAddMedia: (eventId: string, items: EventMediaItem[]) => void | Promise<void>
+  onRemoveMedia: (eventId: string, mediaId: string) => void | Promise<void>
 }
 
 export function EventGalleryModal({
@@ -32,6 +33,8 @@ export function EventGalleryModal({
   const [photoTitle, setPhotoTitle] = useState('')
   const [photoCaption, setPhotoCaption] = useState('')
   const [photoUrl, setPhotoUrl] = useState('')
+  const [requestError, setRequestError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (target) {
@@ -50,52 +53,103 @@ export function EventGalleryModal({
 
   const current = media[index]
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
     if (files.length === 0) return
 
-    Promise.all(
-      files.map(
-        (file) =>
-          new Promise<EventMediaItem>((resolve) => {
-            const reader = new FileReader()
-            reader.onload = () => {
-              resolve({
-                id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                type: 'photo',
-                title: photoTitle.trim() || file.name.replace(/\.[^.]+$/, ''),
-                caption: photoCaption.trim() || `${target.eventName} · ${target.eventDate}`,
-                url: typeof reader.result === 'string' ? reader.result : undefined,
-              })
-            }
-            reader.readAsDataURL(file)
-          }),
-      ),
-    ).then((newItems) => {
-      onAddMedia(target.eventId, newItems)
+    setSaving(true)
+    setRequestError('')
+    const uploadedPaths: string[] = []
+    try {
+      const supabase = getSupabaseClient()
+      const newItems: EventMediaItem[] = []
+      for (const file of files) {
+        const extensionByType: Record<string, string> = {
+          'image/jpeg': 'jpg',
+          'image/png': 'png',
+          'image/webp': 'webp',
+        }
+        const extension = extensionByType[file.type]
+        if (!extension) throw new Error('Choose JPG, PNG, or WebP images.')
+        if (file.size > 5 * 1024 * 1024) throw new Error('Each image must be 5 MB or smaller.')
+
+        const path = `${target.eventId}/${crypto.randomUUID()}.${extension}`
+        const { error } = await supabase.storage.from('event-media').upload(path, file, {
+          cacheControl: '3600',
+          contentType: file.type,
+          upsert: false,
+        })
+        if (error) throw new Error(error.message)
+        uploadedPaths.push(path)
+        const { data } = supabase.storage.from('event-media').getPublicUrl(path)
+        newItems.push({
+          id: path,
+          type: 'photo',
+          title: photoTitle.trim() || file.name.replace(/\.[^.]+$/, ''),
+          caption: photoCaption.trim() || `${target.eventName} · ${target.eventDate}`,
+          url: data.publicUrl,
+        })
+      }
+
+      await onAddMedia(target.eventId, newItems)
       setIndex(media.length)
       setPhotoTitle('')
       setPhotoCaption('')
       setAdding(false)
-    })
+    } catch (caught) {
+      let message = caught instanceof Error ? caught.message : 'The images could not be uploaded.'
+      if (uploadedPaths.length > 0) {
+        const { error } = await getSupabaseClient().storage.from('event-media').remove(uploadedPaths)
+        if (error) message = `${message} Uploaded files could not be cleaned up: ${error.message}`
+      }
+      setRequestError(message)
+    } finally {
+      setSaving(false)
+      e.target.value = ''
+    }
   }
 
-  const handleUrlSubmit = (e: React.FormEvent) => {
+  const handleUrlSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!photoUrl.trim()) return
+    setSaving(true)
+    setRequestError('')
     const item: EventMediaItem = {
-      id: `photo-${Date.now()}`,
+      id: `external-${crypto.randomUUID()}`,
       type: 'photo',
       title: photoTitle.trim() || 'Event photo',
       caption: photoCaption.trim() || `${target.eventName} · ${target.eventDate}`,
       url: photoUrl.trim(),
     }
-    onAddMedia(target.eventId, [item])
-    setIndex(media.length)
-    setPhotoUrl('')
-    setPhotoTitle('')
-    setPhotoCaption('')
-    setAdding(false)
+    try {
+      await onAddMedia(target.eventId, [item])
+      setIndex(media.length)
+      setPhotoUrl('')
+      setPhotoTitle('')
+      setPhotoCaption('')
+      setAdding(false)
+    } catch (caught) {
+      setRequestError(caught instanceof Error ? caught.message : 'The image URL could not be saved.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleRemove = async (item: EventMediaItem) => {
+    if (!window.confirm(`Remove "${item.title}" from this event gallery?`)) return
+    setSaving(true)
+    setRequestError('')
+    try {
+      await onRemoveMedia(target.eventId, item.id)
+      if (item.id.startsWith(`${target.eventId}/`)) {
+        const { error } = await getSupabaseClient().storage.from('event-media').remove([item.id])
+        if (error) throw new Error(`The item was removed from the gallery, but its stored image could not be deleted: ${error.message}`)
+      }
+    } catch (caught) {
+      setRequestError(caught instanceof Error ? caught.message : 'The image could not be removed.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -132,6 +186,7 @@ export function EventGalleryModal({
                   type="button"
                   className="outline-button"
                   onClick={() => setAdding((v) => !v)}
+                  disabled={saving}
                 >
                   <ImagePlus size={15} strokeWidth={1.5} />
                   {adding ? 'Back to gallery' : 'Add pictures'}
@@ -148,6 +203,7 @@ export function EventGalleryModal({
             </div>
           </div>
 
+          {requestError && <p className="gallery-request-error" role="alert">{requestError}</p>}
           {isAdmin && adding ? (
             <div className="gallery-add-panel">
               <div className="gallery-upload-dropzone">
@@ -155,13 +211,14 @@ export function EventGalleryModal({
                 <strong>Upload pictures from your device</strong>
                 <span>Select one or multiple JPG, PNG, or WebP images</span>
                 <label className="solid-button upload-label">
-                  Choose images
+                  {saving ? 'Uploading…' : 'Choose images'}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     multiple
                     onChange={handleFileUpload}
                     hidden
+                    disabled={saving}
                   />
                 </label>
               </div>
@@ -174,6 +231,7 @@ export function EventGalleryModal({
                   placeholder="https://example.com/event-photo.jpg"
                   value={photoUrl}
                   onChange={(e) => setPhotoUrl(e.target.value)}
+                  disabled={saving}
                 />
                 <div className="admin-two-col">
                   <input
@@ -187,8 +245,8 @@ export function EventGalleryModal({
                     onChange={(e) => setPhotoCaption(e.target.value)}
                   />
                 </div>
-                <button type="submit" className="solid-button">
-                  Add picture <Plus size={15} strokeWidth={1.5} />
+                <button type="submit" className="solid-button" disabled={saving}>
+                  {saving ? 'Saving…' : 'Add picture'} <Plus size={15} strokeWidth={1.5} />
                 </button>
               </form>
             </div>
@@ -242,7 +300,8 @@ export function EventGalleryModal({
                     className="icon-button"
                     title="Remove picture"
                     aria-label="Remove picture"
-                    onClick={() => onRemoveMedia(target.eventId, current.id)}
+                    onClick={() => void handleRemove(current)}
+                    disabled={saving}
                   >
                     <Trash2 size={15} strokeWidth={1.5} />
                   </button>
