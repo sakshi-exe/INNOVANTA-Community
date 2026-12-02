@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  AlertCircle,
   ArrowRight,
   Award,
   CalendarDays,
@@ -9,7 +10,9 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  ImageOff,
   ImagePlus,
+  Loader2,
   Lock,
   MapPin,
   Plus,
@@ -35,10 +38,14 @@ import {
   type RegistrationStatus,
   type UpcomingEvent,
 } from '../data/events'
+import { isValidImageUrl, probeImageLoad, uploadEventImage } from '../lib/imageUpload'
+import { fetchPublicEvents, saveEventMedia, saveEventPoster } from '../lib/publicData'
+import { isSupabaseConfigured } from '../lib/supabase'
 import { CheckInDesk } from './CheckInDesk'
 import { DigitalPassCard } from './DigitalPassCard'
 import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
+import { EventPosterVisual } from './EventPosterVisual'
 import type { UserRole } from './AuthModal'
 
 const STORAGE_KEY = 'innovanta-events-v1'
@@ -62,7 +69,9 @@ export function EventsPage({
   }>
   userRole?: UserRole
 }) {
+  const supabaseEnabled = isSupabaseConfigured()
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
+    if (supabaseEnabled) return defaultUpcomingEvents
     try {
       const saved = localStorage.getItem(STORAGE_KEY)
       if (saved) {
@@ -84,6 +93,7 @@ export function EventsPage({
     return defaultUpcomingEvents
   })
   const [past, setPast] = useState<PastEventHighlight[]>(() => {
+    if (supabaseEnabled) return defaultPastEvents
     try {
       const saved = localStorage.getItem(PAST_STORAGE_KEY)
       if (saved) {
@@ -137,7 +147,7 @@ export function EventsPage({
   const [authError, setAuthError] = useState('')
   const [copied, setCopied] = useState(false)
 
-  // Admin form state
+  // Admin form & image upload state
   const [newName, setNewName] = useState('')
   const [newDate, setNewDate] = useState('')
   const [newTime, setNewTime] = useState('')
@@ -147,23 +157,75 @@ export function EventsPage({
   const [newStatus, setNewStatus] = useState<RegistrationStatus>('OPEN')
   const [newUrl, setNewUrl] = useState('')
   const [newPosterImage, setNewPosterImage] = useState('')
+  const [newPosterPreviewStatus, setNewPosterPreviewStatus] = useState<
+    'idle' | 'loading' | 'loaded' | 'error'
+  >('idle')
+  const [newPosterUploading, setNewPosterUploading] = useState(false)
+  const [uploadingPosterId, setUploadingPosterId] = useState<string | null>(null)
+  const [posterError, setPosterError] = useState('')
   const [newDesc, setNewDesc] = useState('')
 
   useEffect(() => {
+    if (!supabaseEnabled) return
+    let active = true
+    void fetchPublicEvents()
+      .then((catalog) => {
+        if (!active || !catalog) return
+        setUpcoming(catalog.upcoming)
+        setPast(catalog.past)
+      })
+      .catch((caught: unknown) => {
+        if (!active) return
+        setPosterError(
+          caught instanceof Error ? caught.message : 'Could not load events from Supabase.',
+        )
+      })
+    return () => {
+      active = false
+    }
+  }, [supabaseEnabled])
+
+  useEffect(() => {
+    const trimmed = newPosterImage.trim()
+    if (!trimmed || !isValidImageUrl(trimmed)) {
+      setNewPosterPreviewStatus('idle')
+      return
+    }
+    let cancelled = false
+    setNewPosterPreviewStatus('loading')
+    probeImageLoad(trimmed, 7000)
+      .then(() => {
+        if (!cancelled) setNewPosterPreviewStatus('loaded')
+      })
+      .catch(() => {
+        if (!cancelled) setNewPosterPreviewStatus('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [newPosterImage])
+
+  useEffect(() => {
+    if (supabaseEnabled) return
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(upcoming))
     } catch {
-      // ignore storage errors
+      setPosterError(
+        'Browser storage is full. Remove an older image or use smaller files so changes persist across reloads.',
+      )
     }
-  }, [upcoming])
+  }, [upcoming, supabaseEnabled])
 
   useEffect(() => {
+    if (supabaseEnabled) return
     try {
       localStorage.setItem(PAST_STORAGE_KEY, JSON.stringify(past))
     } catch {
-      // ignore storage errors
+      setPosterError(
+        'Browser storage is full. Remove an older image or use smaller files so changes persist across reloads.',
+      )
     }
-  }, [past])
+  }, [past, supabaseEnabled])
 
   useEffect(() => {
     try {
@@ -230,7 +292,21 @@ export function EventsPage({
     )
   }
 
-  const handleAddMedia = (eventId: string, items: EventMediaItem[]) => {
+  const getMediaForEvent = (eventId: string): EventMediaItem[] => {
+    const pastMatch = past.find((p) => p.id === eventId)
+    if (pastMatch) return pastMatch.media
+    const upMatch = upcoming.find((u) => u.id === eventId)
+    return upMatch?.media ?? []
+  }
+
+  const handleAddMedia = async (eventId: string, items: EventMediaItem[]) => {
+    const existing = getMediaForEvent(eventId)
+    const nextMedia = [...existing, ...items]
+
+    if (supabaseEnabled) {
+      await saveEventMedia(eventId, nextMedia)
+    }
+
     setPast((prev) =>
       prev.map((p) => (p.id === eventId ? { ...p, media: [...p.media, ...items] } : p)),
     )
@@ -239,7 +315,14 @@ export function EventsPage({
     )
   }
 
-  const handleRemoveMedia = (eventId: string, mediaId: string) => {
+  const handleRemoveMedia = async (eventId: string, mediaId: string) => {
+    const existing = getMediaForEvent(eventId)
+    const nextMedia = existing.filter((m) => m.id !== mediaId)
+
+    if (supabaseEnabled) {
+      await saveEventMedia(eventId, nextMedia)
+    }
+
     setPast((prev) =>
       prev.map((p) =>
         p.id === eventId ? { ...p, media: p.media.filter((m) => m.id !== mediaId) } : p,
@@ -252,13 +335,6 @@ export function EventsPage({
           : u,
       ),
     )
-  }
-
-  const getMediaForEvent = (eventId: string): EventMediaItem[] => {
-    const pastMatch = past.find((p) => p.id === eventId)
-    if (pastMatch) return pastMatch.media
-    const upMatch = upcoming.find((u) => u.id === eventId)
-    return upMatch?.media ?? []
   }
 
   const filteredUpcoming =
@@ -279,30 +355,94 @@ export function EventsPage({
     setUpcoming((prev) => prev.filter((ev) => ev.id !== id))
   }
 
-  const updateEventPoster = (id: string, posterImage?: string) => {
-    setUpcoming((prev) =>
-      prev.map((ev) => (ev.id === id ? { ...ev, posterImage } : ev)),
-    )
+  const updateEventPoster = async (id: string, posterImage?: string) => {
+    setPosterError('')
+    try {
+      if (supabaseEnabled) {
+        await saveEventPoster(id, posterImage ?? null)
+      }
+      setUpcoming((prev) =>
+        prev.map((ev) => (ev.id === id ? { ...ev, posterImage } : ev)),
+      )
+    } catch (caught) {
+      setPosterError(
+        caught instanceof Error
+          ? caught.message
+          : 'Could not update the event banner. Please try again.',
+      )
+    }
   }
 
-  const handlePosterFile = (file: File | undefined, onLoaded: (dataUrl: string) => void) => {
+  const handleExistingPosterUpload = async (
+    eventId: string,
+    input: HTMLInputElement,
+  ) => {
+    const file = input.files?.[0]
+    input.value = ''
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') onLoaded(reader.result)
+
+    setPosterError('')
+    setUploadingPosterId(eventId)
+    try {
+      const uploadedUrl = await uploadEventImage(file, {
+        eventId,
+        folder: 'posters',
+      })
+      await updateEventPoster(eventId, uploadedUrl)
+    } catch (caught) {
+      setPosterError(
+        caught instanceof Error
+          ? caught.message
+          : 'Could not upload the banner image. Please try again.',
+      )
+    } finally {
+      setUploadingPosterId(null)
     }
-    reader.readAsDataURL(file)
+  }
+
+  const handleNewPosterUpload = async (input: HTMLInputElement) => {
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+
+    setPosterError('')
+    setNewPosterUploading(true)
+    try {
+      const uploadedUrl = await uploadEventImage(file, {
+        eventId: newName.trim() || 'upcoming-event',
+        folder: 'posters',
+      })
+      setNewPosterImage(uploadedUrl)
+    } catch (caught) {
+      setPosterError(
+        caught instanceof Error
+          ? caught.message
+          : 'Could not upload the banner image. Please try again.',
+      )
+    } finally {
+      setNewPosterUploading(false)
+    }
   }
 
   const addEvent = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newName.trim()) return
+    const trimmedPoster = newPosterImage.trim()
+    if (trimmedPoster && !isValidImageUrl(trimmedPoster)) {
+      setPosterError('Enter a valid banner image URL (https://... or /assets/...) or upload a file.')
+      return
+    }
+    if (trimmedPoster && newPosterPreviewStatus === 'error') {
+      setPosterError('The banner image URL could not be loaded. Fix the URL or clear it.')
+      return
+    }
+    setPosterError('')
     const created: UpcomingEvent = {
       id: `${newName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
       name: newName.trim(),
       category: 'Community',
       posterTag: newDate.trim() || 'Upcoming',
-      posterImage: newPosterImage.trim() || undefined,
+      posterImage: trimmedPoster || undefined,
       calendarDate: /^\d{4}-\d{2}-\d{2}$/.test(newDate.trim()) ? newDate.trim() : '2026-10-25',
       date: newDate.trim() || 'Date to be announced',
       time: newTime.trim() || 'Time to be announced',
@@ -430,25 +570,17 @@ export function EventsPage({
           <div className="event-list">
             {filteredUpcoming.map((event, i) => (
               <article
-                className={`event-row ${event.posterImage ? 'has-banner' : ''}`}
+                className="event-row"
                 key={event.id}
               >
-                <div className={`poster-card small poster-${i % 2} ${event.posterImage ? 'has-banner' : ''}`}>
-                  <span className="poster-format-badge">{event.format}</span>
-                  {event.posterImage ? (
-                    <img
-                      src={event.posterImage}
-                      alt={`${event.name} banner`}
-                      className="poster-banner-img"
-                    />
-                  ) : (
-                    <>
-                      <Camera size={22} strokeWidth={1.5} />
-                      <span>{event.name}</span>
-                      <small>{event.posterTag}</small>
-                    </>
-                  )}
-                </div>
+                <EventPosterVisual
+                  name={event.name}
+                  category={event.category}
+                  format={event.format}
+                  posterTag={event.posterTag}
+                  posterImage={event.posterImage}
+                  variantIndex={i}
+                />
 
                 <div className="event-row-info">
                   <div className="event-badges">
@@ -853,6 +985,13 @@ export function EventsPage({
                     </button>
                   </div>
 
+                  {posterError && (
+                    <div className="upload-feedback error" role="alert">
+                      <AlertCircle size={15} strokeWidth={1.6} />
+                      <span>{posterError}</span>
+                    </div>
+                  )}
+
                   <div className="admin-existing-list">
                     {past.map((pe) => (
                       <div key={pe.id} className="admin-item">
@@ -878,35 +1017,59 @@ export function EventsPage({
                     ))}
                     {upcoming.map((ev) => (
                       <div key={ev.id} className="admin-item">
-                        <div>
-                          <strong>{ev.name}</strong>
-                          <small>{ev.date}{ev.posterImage ? ' · Banner set' : ''}</small>
+                        <div className="admin-item-lead">
+                          <div className="admin-poster-thumb">
+                            {ev.posterImage ? (
+                              <img
+                                src={ev.posterImage}
+                                alt={`${ev.name} banner`}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none'
+                                }}
+                              />
+                            ) : (
+                              <ImagePlus size={14} strokeWidth={1.5} />
+                            )}
+                          </div>
+                          <div>
+                            <strong>{ev.name}</strong>
+                            <small>
+                              {ev.date}
+                              {uploadingPosterId === ev.id
+                                ? ' · Uploading…'
+                                : ev.posterImage
+                                  ? ' · Banner set'
+                                  : ''}
+                            </small>
+                          </div>
                         </div>
                         <div className="admin-item-controls">
                           <label
-                            className="icon-button admin-upload-btn"
+                            className={`icon-button admin-upload-btn ${uploadingPosterId === ev.id ? 'is-busy' : ''}`}
                             title={ev.posterImage ? 'Change banner image' : 'Upload banner image'}
                             aria-label={`Upload banner for ${ev.name}`}
                           >
-                            <Camera size={14} strokeWidth={1.5} />
+                            {uploadingPosterId === ev.id ? (
+                              <Loader2 size={14} className="spin-icon" />
+                            ) : (
+                              <Camera size={14} strokeWidth={1.5} />
+                            )}
                             <input
                               type="file"
-                              accept="image/*"
+                              accept="image/jpeg,image/png,image/webp"
+                              disabled={uploadingPosterId === ev.id}
                               hidden
-                              onChange={(e) =>
-                                handlePosterFile(e.target.files?.[0], (url) =>
-                                  updateEventPoster(ev.id, url),
-                                )
-                              }
+                              onChange={(e) => void handleExistingPosterUpload(ev.id, e.currentTarget)}
                             />
                           </label>
                           {ev.posterImage && (
                             <button
                               type="button"
                               className="icon-button"
+                              disabled={uploadingPosterId === ev.id}
                               title="Remove banner image"
                               aria-label={`Remove banner for ${ev.name}`}
-                              onClick={() => updateEventPoster(ev.id, undefined)}
+                              onClick={() => void updateEventPoster(ev.id, undefined)}
                             >
                               <X size={14} strokeWidth={1.5} />
                             </button>
@@ -1009,21 +1172,57 @@ export function EventsPage({
                       <input
                         placeholder="Banner image URL (optional)"
                         value={newPosterImage}
-                        onChange={(e) => setNewPosterImage(e.target.value)}
+                        onChange={(e) => {
+                          setPosterError('')
+                          setNewPosterImage(e.target.value)
+                        }}
                       />
                       <label className="outline-button upload-label">
-                        <Camera size={14} strokeWidth={1.5} />{' '}
-                        {newPosterImage ? 'Banner ready' : 'Upload banner'}
+                        {newPosterUploading ? (
+                          <Loader2 size={14} className="spin-icon" />
+                        ) : (
+                          <Camera size={14} strokeWidth={1.5} />
+                        )}{' '}
+                        {newPosterUploading
+                          ? 'Uploading…'
+                          : newPosterImage
+                            ? 'Replace banner'
+                            : 'Upload banner'}
                         <input
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={newPosterUploading}
                           hidden
-                          onChange={(e) =>
-                            handlePosterFile(e.target.files?.[0], (url) => setNewPosterImage(url))
-                          }
+                          onChange={(e) => void handleNewPosterUpload(e.currentTarget)}
                         />
                       </label>
                     </div>
+                    {newPosterImage.trim() && (
+                      <div className="admin-poster-preview-box">
+                        {!isValidImageUrl(newPosterImage) || newPosterPreviewStatus === 'error' ? (
+                          <div className="admin-poster-preview-status is-error">
+                            <ImageOff size={15} />
+                            <span>Could not load banner preview</span>
+                          </div>
+                        ) : newPosterPreviewStatus === 'loading' ? (
+                          <div className="admin-poster-preview-status">
+                            <Loader2 size={15} className="spin-icon" />
+                            <span>Loading preview…</span>
+                          </div>
+                        ) : (
+                          <img src={newPosterImage.trim()} alt="New event banner preview" />
+                        )}
+                        <button
+                          type="button"
+                          className="admin-poster-clear"
+                          onClick={() => setNewPosterImage('')}
+                          aria-label="Clear banner image"
+                          title="Clear banner image"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    )}
                     <textarea
                       rows={2}
                       placeholder="Short event description"

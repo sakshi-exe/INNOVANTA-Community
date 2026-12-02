@@ -108,6 +108,7 @@ export async function fetchPublicOpportunities() {
 }
 
 export async function saveEventMedia(eventId: string, media: EventMediaItem[]) {
+  if (!isSupabaseConfigured()) return
   const jsonMedia: Json[] = media.map((item) => ({
     id: item.id,
     type: item.type,
@@ -118,6 +119,15 @@ export async function saveEventMedia(eventId: string, media: EventMediaItem[]) {
   const { error } = await getSupabaseClient()
     .from('events')
     .update({ media: jsonMedia })
+    .eq('id', eventId)
+  if (error) throw new Error(error.message)
+}
+
+export async function saveEventPoster(eventId: string, posterImage?: string | null) {
+  if (!isSupabaseConfigured()) return
+  const { error } = await getSupabaseClient()
+    .from('events')
+    .update({ poster_image: posterImage ?? null })
     .eq('id', eventId)
   if (error) throw new Error(error.message)
 }

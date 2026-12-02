@@ -10,7 +10,10 @@ import {
   ChevronRight,
   FileText,
   Handshake,
+  ImageOff,
+  ImagePlus,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Mail,
   Menu,
@@ -24,6 +27,7 @@ import {
 } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
+import { isValidImageUrl, probeImageLoad, uploadEventImage } from '../../lib/imageUpload'
 import {
   adminResources,
   deleteAdminRecord,
@@ -360,12 +364,32 @@ function ResourcePanel({ resource }: { resource: Exclude<AdminResource, 'overvie
   )
 }
 
+const IMAGE_URL_FIELD_KEYS = new Set(['poster_image', 'visual_url'])
+
 function DetailsDialog({ row, onClose, onEdit }: { row: AdminRow; onClose: () => void; onEdit?: () => void }) {
   const detailEntries = useMemo(() => Object.entries(row).filter(([key]) => key !== 'id'), [row])
   return (
     <Dialog onClose={onClose} label="Record details">
       <div className="admin-dialog-heading"><span className="eyebrow">RECORD / DETAILS</span><h2>{String(row.name ?? row.title ?? row.organization ?? 'Details')}</h2></div>
-      <dl className="admin-detail-list">{detailEntries.map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{displayValue(value, key)}</dd></div>)}</dl>
+      <dl className="admin-detail-list">
+        {detailEntries.map(([key, value]) => {
+          const strVal = typeof value === 'string' ? value.trim() : ''
+          const showImgPreview = IMAGE_URL_FIELD_KEYS.has(key) && isValidImageUrl(strVal)
+          return (
+            <div key={key} className={showImgPreview ? 'admin-detail-wide' : undefined}>
+              <dt>{key.replaceAll('_', ' ')}</dt>
+              <dd>
+                {displayValue(value, key)}
+                {showImgPreview && (
+                  <div className="admin-detail-img-preview">
+                    <img src={strVal} alt={key.replaceAll('_', ' ')} />
+                  </div>
+                )}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
       <div className="admin-dialog-actions">
         {onEdit && <button type="button" className="solid-button" onClick={onEdit}><Pencil size={14} /> Edit record</button>}
         <button type="button" className="outline-button" onClick={onClose}>Close</button>
@@ -410,6 +434,9 @@ function EditorDialog({
 
 function EditorInput({ field, value }: { field: AdminField; value: string | number | boolean | null | undefined }) {
   const textValue = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)
+  if (IMAGE_URL_FIELD_KEYS.has(field.key)) {
+    return <ImageFieldInput field={field} initialValue={textValue} />
+  }
   if (field.kind === 'checkbox') {
     return <label className="admin-checkbox-field"><input name={field.key} type="checkbox" defaultChecked={value === true || value === 'true'} /><span>{field.label}</span></label>
   }
@@ -438,6 +465,109 @@ function EditorInput({ field, value }: { field: AdminField; value: string | numb
   return <label className="admin-editor-field">{field.label}
     <input name={field.key} type={field.kind} defaultValue={textValue} required={field.required} />
   </label>
+}
+
+function ImageFieldInput({ field, initialValue }: { field: AdminField; initialValue: string }) {
+  const [urlValue, setUrlValue] = useState(initialValue)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const [previewState, setPreviewState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
+
+  useEffect(() => {
+    setUrlValue(initialValue)
+  }, [initialValue])
+
+  useEffect(() => {
+    const trimmed = urlValue.trim()
+    if (!trimmed || !isValidImageUrl(trimmed)) {
+      setPreviewState('idle')
+      return
+    }
+    let cancelled = false
+    setPreviewState('loading')
+    probeImageLoad(trimmed, 7000)
+      .then(() => { if (!cancelled) setPreviewState('loaded') })
+      .catch(() => { if (!cancelled) setPreviewState('error') })
+    return () => { cancelled = true }
+  }, [urlValue])
+
+  const handleFile = async (input: HTMLInputElement) => {
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    setUploadError('')
+    setUploading(true)
+    try {
+      const publicUrl = await uploadEventImage(file, {
+        folder: field.key === 'visual_url' ? 'projects' : 'posters',
+      })
+      setUrlValue(publicUrl)
+    } catch (caught) {
+      setUploadError(caught instanceof Error ? caught.message : 'Image upload failed.')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="admin-editor-field admin-editor-wide">
+      <span>{field.label}</span>
+      <div className="admin-image-input-row">
+        <input
+          name={field.key}
+          type="url"
+          value={urlValue}
+          required={field.required}
+          placeholder="https://... or upload an image file"
+          onChange={(e) => {
+            setUploadError('')
+            setUrlValue(e.target.value)
+          }}
+        />
+        <label className="outline-button admin-image-upload-btn">
+          {uploading ? <Loader2 size={14} className="spin-icon" /> : <ImagePlus size={14} />}
+          <span>{uploading ? 'Uploading…' : 'Upload'}</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={uploading}
+            hidden
+            onChange={(e) => void handleFile(e.currentTarget)}
+          />
+        </label>
+        {urlValue && (
+          <button
+            type="button"
+            className="outline-button admin-image-clear-btn"
+            onClick={() => {
+              setUploadError('')
+              setUrlValue('')
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      {uploadError && <span className="admin-inline-error">{uploadError}</span>}
+      {urlValue.trim() && (
+        <div className="admin-editor-img-preview">
+          {!isValidImageUrl(urlValue) || previewState === 'error' ? (
+            <div className="admin-editor-img-status is-error">
+              <ImageOff size={15} />
+              <span>Could not load image preview</span>
+            </div>
+          ) : previewState === 'loading' ? (
+            <div className="admin-editor-img-status">
+              <Loader2 size={15} className="spin-icon" />
+              <span>Loading preview…</span>
+            </div>
+          ) : (
+            <img src={urlValue.trim()} alt={field.label} />
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function Dialog({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
