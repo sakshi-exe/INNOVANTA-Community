@@ -1,0 +1,314 @@
+import { useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  CheckCircle2,
+  Download,
+  QrCode,
+  Search,
+  Ticket,
+  UserCheck,
+  UserPlus,
+  X,
+} from 'lucide-react'
+import type { Attendee } from '../data/attendees'
+import type { UpcomingEvent } from '../data/events'
+import { DigitalPassCard } from './DigitalPassCard'
+
+interface CheckInDeskProps {
+  open: boolean
+  events: UpcomingEvent[]
+  attendees: Attendee[]
+  onClose: () => void
+  onCheckInByCode: (code: string) => { ok: boolean; message: string }
+  onToggleCheckIn: (id: string) => void
+  onAddAttendee: (payload: {
+    eventId: string
+    name: string
+    email: string
+    interest?: string
+  }) => Attendee
+}
+
+export function CheckInDesk({
+  open,
+  events,
+  attendees,
+  onClose,
+  onCheckInByCode,
+  onToggleCheckIn,
+  onAddAttendee,
+}: CheckInDeskProps) {
+  const [selectedEventId, setSelectedEventId] = useState<string>('all')
+  const [search, setSearch] = useState('')
+  const [ticketInput, setTicketInput] = useState('')
+  const [scanFeedback, setScanFeedback] = useState<{ ok: boolean; text: string } | null>(null)
+  const [inspectPass, setInspectPass] = useState<Attendee | null>(null)
+  const [showAdd, setShowAdd] = useState(false)
+  const [addName, setAddName] = useState('')
+  const [addEmail, setAddEmail] = useState('')
+  const [addEventId, setAddEventId] = useState(events[0]?.id ?? 'brew-and-build')
+
+  const scoped = useMemo(() => {
+    return selectedEventId === 'all'
+      ? attendees
+      : attendees.filter((a) => a.eventId === selectedEventId)
+  }, [attendees, selectedEventId])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return scoped
+    return scoped.filter(
+      (a) =>
+        a.name.toLowerCase().includes(q) ||
+        a.email.toLowerCase().includes(q) ||
+        a.ticketCode.toLowerCase().includes(q),
+    )
+  }, [scoped, search])
+
+  const activeTotal = scoped.filter((a) => a.status !== 'CANCELLED').length
+  const checkedInCount = scoped.filter((a) => a.status === 'CHECKED_IN').length
+  const pct = activeTotal > 0 ? Math.round((checkedInCount / activeTotal) * 100) : 0
+
+  const handleScanSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!ticketInput.trim()) return
+    const res = onCheckInByCode(ticketInput.trim())
+    setScanFeedback({ ok: res.ok, text: res.message })
+    if (res.ok) setTicketInput('')
+  }
+
+  const exportCsv = () => {
+    const headers = ['Ticket Code', 'Event', 'Name', 'Email', 'Interest', 'Status', 'Registered At', 'Checked In At']
+    const rows = scoped.map((a) => [
+      a.ticketCode,
+      a.eventName,
+      a.name,
+      a.email,
+      a.interest ?? '',
+      a.status,
+      a.registeredAt,
+      a.checkedInAt ?? '',
+    ])
+    const csv = [headers, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `innovanta-attendees-${selectedEventId}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleQuickAdd = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!addName.trim() || !addEmail.trim()) return
+    const created = onAddAttendee({
+      eventId: addEventId,
+      name: addName.trim(),
+      email: addEmail.trim(),
+    })
+    setAddName('')
+    setAddEmail('')
+    setShowAdd(false)
+    setInspectPass(created)
+  }
+
+  if (!open) return null
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        className="modal-backdrop"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2 }}
+        onClick={onClose}
+      >
+        <motion.div
+          className="event-modal checkin-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Door Check-in Desk"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 8 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="checkin-head">
+            <div>
+              <span className="eyebrow">Admin door check-in desk</span>
+              <h3>Attendee pass &amp; check-in</h3>
+            </div>
+            <div className="checkin-head-actions">
+              <button type="button" className="outline-button" onClick={() => setShowAdd((v) => !v)}>
+                <UserPlus size={14} strokeWidth={1.5} /> {showAdd ? 'Close form' : 'Add attendee'}
+              </button>
+              <button type="button" className="outline-button" onClick={exportCsv}>
+                <Download size={14} strokeWidth={1.5} /> Export CSV
+              </button>
+              <button
+                type="button"
+                className="modal-close inline"
+                onClick={onClose}
+                aria-label="Close check-in desk"
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+            </div>
+          </div>
+
+          {inspectPass ? (
+            <div className="checkin-pass-inspect">
+              <DigitalPassCard attendee={inspectPass} onDone={() => setInspectPass(null)} />
+            </div>
+          ) : (
+            <>
+              {/* Live Attendance Counter */}
+              <div className="checkin-stats-bar">
+                <div className="checkin-stat-card">
+                  <span>Checked in</span>
+                  <strong>
+                    {checkedInCount} / {activeTotal}
+                  </strong>
+                  <div className="checkin-progress-track">
+                    <div className="checkin-progress-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+
+                <div className="checkin-stat-card">
+                  <span>Attendance rate</span>
+                  <strong>{pct}%</strong>
+                  <small>{activeTotal - checkedInCount} pending arrival</small>
+                </div>
+
+                <div className="checkin-stat-card">
+                  <span>Event filter</span>
+                  <select
+                    value={selectedEventId}
+                    onChange={(e) => setSelectedEventId(e.target.value)}
+                    aria-label="Filter attendees by event"
+                  >
+                    <option value="all">All events ({attendees.length})</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {showAdd && (
+                <form className="checkin-add-row" onSubmit={handleQuickAdd}>
+                  <input
+                    required
+                    placeholder="Attendee name"
+                    value={addName}
+                    onChange={(e) => setAddName(e.target.value)}
+                  />
+                  <input
+                    required
+                    type="email"
+                    placeholder="Email address"
+                    value={addEmail}
+                    onChange={(e) => setAddEmail(e.target.value)}
+                  />
+                  <select value={addEventId} onChange={(e) => setAddEventId(e.target.value)}>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="submit" className="solid-button">
+                    Issue pass
+                  </button>
+                </form>
+              )}
+
+              {/* Quick Ticket ID Check-in + Search */}
+              <div className="checkin-controls-grid">
+                <form className="checkin-scan-form" onSubmit={handleScanSubmit}>
+                  <QrCode size={16} strokeWidth={1.5} />
+                  <input
+                    placeholder="Enter Ticket ID (e.g. INV-BB-2089)"
+                    value={ticketInput}
+                    onChange={(e) => setTicketInput(e.target.value)}
+                  />
+                  <button type="submit" className="solid-button">
+                    <UserCheck size={14} strokeWidth={1.5} /> Check in
+                  </button>
+                </form>
+
+                <div className="checkin-search-box">
+                  <Search size={15} strokeWidth={1.5} />
+                  <input
+                    placeholder="Search name, email, or ticket ID"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {scanFeedback && (
+                <div className={`checkin-feedback ${scanFeedback.ok ? 'ok' : 'err'}`}>
+                  <CheckCircle2 size={15} strokeWidth={1.5} />
+                  <span>{scanFeedback.text}</span>
+                </div>
+              )}
+
+              {/* Attendee List */}
+              <div className="checkin-list">
+                {filtered.length === 0 ? (
+                  <div className="checkin-empty">No attendees match this filter.</div>
+                ) : (
+                  filtered.map((att) => (
+                    <div key={att.id} className="checkin-row">
+                      <div className="checkin-row-main">
+                        <div className="checkin-row-title">
+                          <strong>{att.name}</strong>
+                          <span className="ticket-pill">{att.ticketCode}</span>
+                          <span
+                            className={`status ${
+                              att.status === 'CHECKED_IN' ? 'open' : 'soon'
+                            }`}
+                          >
+                            {att.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'}
+                          </span>
+                        </div>
+                        <small>
+                          {att.email} · {att.eventName}
+                        </small>
+                      </div>
+
+                      <div className="checkin-row-actions">
+                        <button
+                          type="button"
+                          className="outline-button"
+                          onClick={() => setInspectPass(att)}
+                        >
+                          <Ticket size={14} strokeWidth={1.5} /> Pass
+                        </button>
+                        <button
+                          type="button"
+                          className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
+                          onClick={() => onToggleCheckIn(att.id)}
+                        >
+                          {att.status === 'CHECKED_IN' ? 'Undo' : 'Check in'}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  )
+}

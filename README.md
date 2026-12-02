@@ -1,51 +1,32 @@
-# INNOVANTA
+# React + TypeScript + Vite
 
-**Manifest. Build. Impact.**
+This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
-A student-led open innovation community built around creativity, collaboration, learning and innovation.
+Currently, two official plugins are available:
 
-## About
+- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
+- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
 
-INNOVANTA is a space for curious minds to explore ideas, connect with people, learn new skills and build meaningful projects together.
+## React Compiler
 
-## What We Do
+The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
 
-- Innovation & Technology
-- Projects & Research
-- Learning & Development
-- Events & Community
-- Entrepreneurship
-- Collaboration
+## Expanding the Oxlint configuration
 
-## Website
+If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
 
-[Visit INNOVANTA](https://innovanta-community.vercel.app/)
-
-## Tech Stack
-
-- React
-- TypeScript
-- Vite
-- CSS
-- Framer Motion
-
-## Getting Started
-
-```bash
-git clone https://github.com/sakshi-exe/INNOVANTA-Community.git
-cd INNOVANTA-Community
-npm install
-npm run dev
+```json
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc"],
+  "options": {
+    "typeAware": true
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+  }
+}
 ```
 
-## Build
-
-```bash
-npm run build
-```
-
----
-
-*Ideas bring us together. Innovation moves us forward.*
-
-© 2026 INNOVANTA
+See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.

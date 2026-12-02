@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -26,6 +26,15 @@ interface EventCalendarProps {
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const FULL_WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+]
 const MONTHS = [
   'January',
   'February',
@@ -54,6 +63,56 @@ function toDateKey(year: number, monthIndex: number, day: number) {
   return `${year}-${m}-${d}`
 }
 
+interface TodaySnapshot {
+  year: number
+  month: number
+  day: number
+  weekday: string
+  dateKey: string
+  formattedDate: string
+}
+
+function getTodaySnapshot(date = new Date()): TodaySnapshot {
+  const year = date.getFullYear()
+  const month = date.getMonth()
+  const day = date.getDate()
+  const weekday = FULL_WEEKDAYS[date.getDay()]
+  return {
+    year,
+    month,
+    day,
+    weekday,
+    dateKey: toDateKey(year, month, day),
+    formattedDate: `${weekday}, ${SHORT_MONTHS[month]} ${String(day).padStart(2, '0')}, ${year}`,
+  }
+}
+
+function LiveClockReadout({ dateLabel }: { dateLabel: string }) {
+  const [timeText, setTimeText] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+  )
+
+  useEffect(() => {
+    const updateClock = () => {
+      setTimeText(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      )
+    }
+    updateClock()
+    const id = window.setInterval(updateClock, 1000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  return (
+    <div className="calendar-live-badge" aria-live="polite">
+      <span className="calendar-live-dot" aria-hidden="true" />
+      <span className="calendar-live-date">{dateLabel}</span>
+      <span className="calendar-live-sep" aria-hidden="true">·</span>
+      <span className="calendar-live-time">{timeText}</span>
+    </div>
+  )
+}
+
 const monthSlideVariants = {
   enter: (dir: number) => ({
     x: dir > 0 ? 24 : -24,
@@ -72,6 +131,9 @@ const monthSlideVariants = {
 }
 
 export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: EventCalendarProps) {
+  const [today, setToday] = useState<TodaySnapshot>(() => getTodaySnapshot())
+  const prevTodayRef = useRef<TodaySnapshot>(today)
+
   const entries = useMemo<CalendarEntry[]>(() => {
     const up = upcoming.map((e) => ({
       kind: 'upcoming' as const,
@@ -88,12 +150,74 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
 
   const defaultEntry =
     entries.find((e) => e.kind === 'upcoming' && e.event.status === 'OPEN') ?? entries[0]
-  const initialDate = parseDateKey(defaultEntry?.dateKey)
 
-  const [viewYear, setViewYear] = useState(initialDate.year)
-  const [viewMonth, setViewMonth] = useState(initialDate.month)
+  const [viewYear, setViewYear] = useState(today.year)
+  const [viewMonth, setViewMonth] = useState(today.month)
   const [direction, setDirection] = useState(1)
-  const [selectedKey, setSelectedKey] = useState<string>(defaultEntry?.dateKey ?? '2026-10-18')
+  const [selectedKey, setSelectedKey] = useState<string>(today.dateKey)
+
+  useEffect(() => {
+    let midnightTimer: number | undefined
+
+    const syncToday = () => {
+      const next = getTodaySnapshot()
+      setToday((prev) => (prev.dateKey === next.dateKey ? prev : next))
+    }
+
+    const scheduleMidnightRollover = () => {
+      const now = new Date()
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        0,
+        50,
+      )
+      const msUntilMidnight = Math.max(250, nextMidnight.getTime() - now.getTime())
+      midnightTimer = window.setTimeout(() => {
+        syncToday()
+        scheduleMidnightRollover()
+      }, msUntilMidnight)
+    }
+
+    scheduleMidnightRollover()
+
+    // Fallback check catches manual clock/timezone changes or wake-from-sleep transitions.
+    const intervalId = window.setInterval(syncToday, 15000)
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') syncToday()
+    }
+
+    window.addEventListener('focus', onVisibilityOrFocus)
+    document.addEventListener('visibilitychange', onVisibilityOrFocus)
+
+    return () => {
+      if (midnightTimer !== undefined) window.clearTimeout(midnightTimer)
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', onVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus)
+    }
+  }, [])
+
+  useEffect(() => {
+    const prev = prevTodayRef.current
+    if (prev.dateKey === today.dateKey) return
+    prevTodayRef.current = today
+
+    setSelectedKey((currentSelected) =>
+      currentSelected === prev.dateKey ? today.dateKey : currentSelected,
+    )
+
+    if (viewYear === prev.year && viewMonth === prev.month) {
+      const prevTotal = prev.year * 12 + prev.month
+      const nextTotal = today.year * 12 + today.month
+      setDirection(nextTotal >= prevTotal ? 1 : -1)
+      setViewYear(today.year)
+      setViewMonth(today.month)
+    }
+  }, [today, viewYear, viewMonth])
 
   const entriesByDate = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>()
@@ -144,6 +268,19 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
     setSelectedKey(entry.dateKey)
   }
 
+  const jumpToToday = () => {
+    const currentTotal = viewYear * 12 + viewMonth
+    const targetTotal = today.year * 12 + today.month
+    setDirection(targetTotal >= currentTotal ? 1 : -1)
+    setViewYear(today.year)
+    setViewMonth(today.month)
+    setSelectedKey(today.dateKey)
+  }
+
+  const isViewingToday =
+    viewYear === today.year && viewMonth === today.month && selectedKey === today.dateKey
+  const isSelectedToday = selectedKey === today.dateKey
+
   const selectedEntries = entriesByDate.get(selectedKey) ?? []
   const selectedParsed = parseDateKey(selectedKey)
 
@@ -162,9 +299,12 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
   return (
     <section className="events-section-block calendar-section" aria-label="Event calendar">
       <div className="calendar-top-bar">
-        <div>
-          <span className="eyebrow">2026 season</span>
-          <h2 className="events-block-title">Event calendar</h2>
+        <div className="calendar-top-header">
+          <div>
+            <span className="eyebrow">{today.year} season</span>
+            <h2 className="events-block-title">Event calendar</h2>
+          </div>
+          <LiveClockReadout dateLabel={today.formattedDate} />
         </div>
 
         <div className="calendar-quick-jumps">
@@ -220,6 +360,13 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
             </div>
 
             <div className="calendar-nav-group">
+              <button
+                type="button"
+                className={`jump-next-btn jump-today-btn ${isViewingToday ? 'is-active' : ''}`}
+                onClick={jumpToToday}
+              >
+                Today
+              </button>
               {defaultEntry && (
                 <button
                   type="button"
@@ -274,6 +421,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                   const key = toDateKey(viewYear, viewMonth, day)
                   const dayEntries = entriesByDate.get(key) ?? []
                   const isSelected = selectedKey === key
+                  const isToday = key === today.dateKey
                   const hasEvents = dayEntries.length > 0
                   const primaryTone = dayEntries[0]
                     ? getBadgeTone(dayEntries[0]).toLowerCase().replace(/\s+/g, '-')
@@ -283,11 +431,12 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                     <div
                       key={key}
                       className={`calendar-cell ${hasEvents ? `has-events tone-${primaryTone}` : ''} ${
-                        isSelected ? 'selected' : ''
-                      }`}
+                        isToday ? 'is-today' : ''
+                      } ${isSelected ? 'selected' : ''}`}
                       onClick={() => setSelectedKey(key)}
                       role="button"
                       tabIndex={0}
+                      aria-current={isToday ? 'date' : undefined}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault()
@@ -305,7 +454,10 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
 
                       <div className="cell-top-row">
                         <span className="cell-day-num">{day}</span>
-                        {hasEvents && <span className={`cell-status-dot tone-${primaryTone}`} />}
+                        <div className="cell-indicators">
+                          {isToday && <span className="cell-today-pill">Today</span>}
+                          {hasEvents && <span className={`cell-status-dot tone-${primaryTone}`} />}
+                        </div>
                       </div>
 
                       {hasEvents && (
@@ -328,6 +480,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
           </div>
 
           <div className="calendar-legend">
+            <span><i className="chip-dot tone-today" /> Today</span>
             <span><i className="chip-dot tone-open" /> Open</span>
             <span><i className="chip-dot tone-coming-soon" /> Coming soon</span>
             <span><i className="chip-dot tone-closed" /> Closed</span>
@@ -342,7 +495,15 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
               {SHORT_MONTHS[selectedParsed.month]} {String(selectedParsed.day).padStart(2, '0')},{' '}
               {selectedParsed.year}
             </span>
-            <span className="spotlight-live-pill">Event details</span>
+            <span className={`spotlight-live-pill ${isSelectedToday ? 'is-today' : ''}`}>
+              {isSelectedToday ? (
+                <>
+                  <i className="calendar-live-dot" aria-hidden="true" /> Today
+                </>
+              ) : (
+                'Event details'
+              )}
+            </span>
           </div>
 
           <AnimatePresence mode="wait">
@@ -459,32 +620,6 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                           <span>{pe.venue}</span>
                         </div>
                       </div>
-                      {pe.media.length > 0 && (
-                        <div className="spotlight-photo-strip">
-                          {pe.media.slice(0, 3).map((m, idx) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              className="spotlight-photo-thumb"
-                              onClick={() =>
-                                onOpenGallery({
-                                  eventId: pe.id,
-                                  eventName: pe.name,
-                                  eventDate: pe.date,
-                                  initialIndex: idx,
-                                })
-                              }
-                              title={m.title}
-                            >
-                              {m.url ? (
-                                <img src={m.url} alt={m.title} />
-                              ) : (
-                                <Camera size={14} strokeWidth={1.5} />
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      )}
                       <div className="spotlight-actions">
                         <button
                           type="button"
@@ -517,7 +652,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                 <div className="spotlight-empty-icon">
                   <CalendarDays size={22} strokeWidth={1.5} />
                 </div>
-                <h4>No event scheduled</h4>
+                <h4>{isSelectedToday ? 'No event scheduled today' : 'No event scheduled'}</h4>
                 <p>
                   Select a highlighted date on the calendar or pick an event from the season bar
                   above to view details and register.

@@ -1,60 +1,122 @@
-export const featuredProjectPlaceholder = {
-  status: 'Awaiting submissions',
-  title: 'Featured project spotlight',
-  description: 'A verified project description will appear here when a community submission is ready to share.',
-  category: 'To be confirmed',
-  technologies: 'To be confirmed',
-  visualLabel: 'PROJECT VISUAL PLACEHOLDER',
-  viewAvailable: false,
+export type ProjectStatus = 'In progress' | 'Prototype' | 'Shipped'
+export type SubmissionKind = 'Collaboration' | 'Prototype' | 'Research' | 'Open source'
+
+export interface ProjectContributor {
+  id: string
+  name: string
+  role: string
+  linkedin?: string
+  github?: string
 }
 
-export const projectCategories = [
-  {
-    title: 'Artificial Intelligence & Machine Learning',
-    description: 'Ideas and explorations involving artificial intelligence and machine learning.',
-    icon: 'ai',
-  },
-  {
-    title: 'Web & App Development',
-    description: 'Websites, applications and digital experiences.',
-    icon: 'development',
-  },
-  {
-    title: 'Research & Innovation',
-    description: 'Questions, investigations and innovation-led inquiry.',
-    icon: 'research',
-  },
-  {
-    title: 'Social Impact',
-    description: 'Ideas focused on community and societal needs.',
-    icon: 'social',
-  },
-  {
-    title: 'Entrepreneurship',
-    description: 'Business ideas, venture concepts and startup exploration.',
-    icon: 'entrepreneurship',
-  },
-] as const
+export interface ProjectItem {
+  id: string
+  title: string
+  track: string
+  status: ProjectStatus
+  summary: string
+  contributors: ProjectContributor[]
+  repoUrl?: string
+}
 
-export const communityBuilds = [
+export interface ProjectSubmission {
+  id: string
+  title: string
+  kind: SubmissionKind
+  summary: string
+  proposerName: string
+  proposerEmail: string
+  linkedin?: string
+  github?: string
+  submittedAt: string
+  reviewStatus: 'Pending' | 'Approved' | 'Archived'
+}
+
+export const PROJECTS_STORAGE_KEY = 'innovanta-projects-v1'
+export const SUBMISSIONS_STORAGE_KEY = 'innovanta-project-submissions-v1'
+
+export const defaultProjects: ProjectItem[] = [
   {
-    title: 'Collaborative projects',
-    description: 'Shared ideas shaped through different perspectives and skills.',
-    icon: 'collaboration',
+    id: 'campus-pulse-ai',
+    title: 'Campus Pulse AI',
+    track: 'Technology and AI',
+    status: 'In progress',
+    summary:
+      'An open-source campus knowledge assistant indexing student research notes, lab schedules, and community announcements.',
+    repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
+    contributors: [
+      {
+        id: 'c-1',
+        name: 'Sakshi',
+        role: 'Ecosystem & Product Lead',
+        linkedin: 'https://www.linkedin.com/',
+        github: 'https://github.com/sakshi-exe',
+      },
+      {
+        id: 'c-2',
+        name: 'Aarav Mehta',
+        role: 'ML & Retrieval Engineer',
+        linkedin: 'https://www.linkedin.com/',
+        github: 'https://github.com/',
+      },
+    ],
   },
   {
-    title: 'Experiments',
-    description: 'Questions and concepts explored through practical trials.',
-    icon: 'experiment',
+    id: 'open-hardware-bench',
+    title: 'Open Hardware Bench',
+    track: 'Innovation and Projects',
+    status: 'Prototype',
+    summary:
+      'Modular low-cost sensor node kit for student IoT workshops, complete with open schematics and browser telemetry.',
+    contributors: [
+      {
+        id: 'c-3',
+        name: 'Rohan Nair',
+        role: 'Embedded Systems',
+        linkedin: 'https://www.linkedin.com/',
+        github: 'https://github.com/',
+      },
+      {
+        id: 'c-4',
+        name: 'Diya Kulkarni',
+        role: 'Industrial & UI Design',
+        linkedin: 'https://www.linkedin.com/',
+        github: 'https://github.com/',
+      },
+    ],
   },
   {
-    title: 'Prototypes',
-    description: 'Early versions made to test and refine an idea.',
-    icon: 'prototype',
+    id: 'innovanta-events-portal',
+    title: 'INNOVANTA Events & Pass Engine',
+    track: 'Events and Community',
+    status: 'Shipped',
+    summary:
+      'Community event hub featuring an interactive schedule calendar, digital QR event passes, and door check-in workflow.',
+    repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
+    contributors: [
+      {
+        id: 'c-5',
+        name: 'Monish Oswal',
+        role: 'Frontend & Systems',
+        linkedin: 'https://www.linkedin.com/',
+        github: 'https://github.com/',
+      },
+    ],
   },
+]
+
+export const defaultSubmissions: ProjectSubmission[] = [
   {
-    title: 'Student-led initiatives',
-    description: 'Ideas that students can bring forward and develop together.',
-    icon: 'initiative',
+    id: 'sub-1',
+    title: 'Peer Research Matcher',
+    kind: 'Collaboration',
+    summary:
+      'Match students working on adjacent thesis or side-project topics for weekly critique circles.',
+    proposerName: 'Kiran Rao',
+    proposerEmail: 'kiran@example.com',
+    linkedin: 'https://www.linkedin.com/',
+    github: 'https://github.com/',
+    submittedAt: '2026-11-28T10:00:00Z',
+    reviewStatus: 'Pending',
   },
-] as const
+]
