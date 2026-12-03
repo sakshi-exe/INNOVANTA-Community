@@ -534,37 +534,31 @@ export function AdminCommandCenter({
     notify(`Removed "${title}"`, 'Opportunities', `Deleted opportunity: ${title}`)
   }
 
-  const handleCheckInByCode = (code: string) => {
+  const handleCheckInByCode = async (code: string): Promise<Attendee> => {
     const clean = code.trim().toUpperCase()
     const match = attendees.find((a) => a.ticketCode.toUpperCase() === clean)
-    if (!match) return { ok: false, message: `No pass found for ${clean}` }
-    if (match.status === 'CHECKED_IN') {
-      return { ok: true, message: `${match.name} is already checked in`, attendee: match }
-    }
+    if (!match) throw new Error(`No pass found for ${clean}`)
+    if (match.status === 'CHECKED_IN') return match
+    const updated = { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
     const next = attendees.map((a) =>
-      a.id === match.id
-        ? { ...a, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
-        : a,
+      a.id === match.id ? updated : a,
     )
     setAttendees(next)
     saveAttendees(next)
     notify(`Checked in ${match.name}`, 'Check-In', `QR check-in: ${match.name} (${match.ticketCode})`)
-    return {
-      ok: true,
-      message: `Checked in ${match.name}`,
-      attendee: { ...match, status: 'CHECKED_IN' as const },
-    }
+    return updated
   }
 
-  const handleToggleCheckIn = (attendeeId: string) => {
+  const handleToggleCheckIn = async (attendeeId: string, checkedIn: boolean): Promise<Attendee> => {
+    const currentAttendee = attendees.find((attendee) => attendee.id === attendeeId)
+    if (!currentAttendee) throw new Error('Attendee record was not found.')
+    const updated = {
+      ...currentAttendee,
+      status: (checkedIn ? 'CHECKED_IN' : 'CONFIRMED') as Attendee['status'],
+      checkedInAt: checkedIn ? new Date().toISOString() : undefined,
+    }
     const next = attendees.map((a) =>
-      a.id === attendeeId
-        ? {
-            ...a,
-            status: (a.status === 'CHECKED_IN' ? 'CONFIRMED' : 'CHECKED_IN') as Attendee['status'],
-            checkedInAt: a.status === 'CHECKED_IN' ? undefined : new Date().toISOString(),
-          }
-        : a,
+      a.id === attendeeId ? updated : a,
     )
     setAttendees(next)
     saveAttendees(next)
@@ -576,6 +570,7 @@ export function AdminCommandCenter({
         `Toggled check-in for ${target.name} (${target.ticketCode})`,
       )
     }
+    return updated
   }
 
   const handleAddAttendee = (payload: {
@@ -583,7 +578,7 @@ export function AdminCommandCenter({
     name: string
     email: string
     interest?: string
-  }): Attendee => {
+  }): Promise<Attendee> => {
     const ev = upcoming.find((e) => e.id === payload.eventId)
     const eventName = ev?.name ?? 'INNOVANTA Event'
     const created: Attendee = {
@@ -603,7 +598,7 @@ export function AdminCommandCenter({
     setAttendees(next)
     saveAttendees(next)
     notify(`Issued pass ${created.ticketCode}`, 'Check-In', `Issued pass for ${created.name}`)
-    return created
+    return Promise.resolve(created)
   }
 
   const handleAddTeamMember = (e: FormEvent) => {
@@ -1326,7 +1321,7 @@ export function AdminCommandCenter({
                       <button
                         type="button"
                         className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                        onClick={() => handleToggleCheckIn(att.id)}
+                        onClick={() => void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN')}
                       >
                         {att.status === 'CHECKED_IN' ? 'Checked in (Undo)' : 'Check in'}
                       </button>
@@ -1338,7 +1333,12 @@ export function AdminCommandCenter({
                 open={checkInModalOpen}
                 onClose={() => setCheckInModalOpen(false)}
                 attendees={attendees}
-                events={upcoming}
+                events={upcoming.map((event) => ({
+                  id: event.id,
+                  name: event.name,
+                  date: event.date,
+                  venue: event.venue,
+                }))}
                 onToggleCheckIn={handleToggleCheckIn}
                 onCheckInByCode={handleCheckInByCode}
                 onAddAttendee={handleAddAttendee}

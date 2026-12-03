@@ -10,14 +10,16 @@ interface DigitalPassCardProps {
 
 export function DigitalPassCard({ attendee, onDone }: DigitalPassCardProps) {
   const [copied, setCopied] = useState(false)
+  const [copyError, setCopyError] = useState('')
 
   const copyTicket = async () => {
+    setCopyError('')
     try {
       await navigator.clipboard.writeText(attendee.ticketCode)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      // ignore clipboard errors
+    } catch (caught) {
+      setCopyError(caught instanceof Error ? caught.message : 'Ticket ID could not be copied.')
     }
   }
 
@@ -30,7 +32,11 @@ export function DigitalPassCard({ attendee, onDone }: DigitalPassCardProps) {
             <h4>{attendee.eventName}</h4>
           </div>
           <span className={`pass-status ${attendee.status === 'CHECKED_IN' ? 'checked' : ''}`}>
-            {attendee.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'}
+            {attendee.status === 'CHECKED_IN'
+              ? 'Checked in'
+              : attendee.status === 'CANCELLED'
+                ? 'Cancelled'
+                : 'Confirmed'}
           </span>
         </div>
 
@@ -53,6 +59,7 @@ export function DigitalPassCard({ attendee, onDone }: DigitalPassCardProps) {
                 <MapPin size={13} strokeWidth={1.5} /> {attendee.eventVenue}
               </span>
             </div>
+            {copyError && <p className="pass-copy-error" role="alert">{copyError}</p>}
           </div>
 
           <div className="pass-qr-box">
