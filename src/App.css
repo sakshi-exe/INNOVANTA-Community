@@ -20,70 +20,61 @@ body { background: var(--bg); color: var(--text); transition: background .25s, c
 a { color: inherit; text-decoration: none; }
 .form-error { color: var(--danger); font: 500 12px var(--heading); margin: 0; }
 
-/* Intro Splash: Black screen + INNOVANTA front + Purple & White Infinity behind */
+/* Intro Splash: Full-screen black preloader with centered brand MP4 video */
 .intro-splash {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: #050507;
+  background: #000000;
   display: grid;
   place-items: center;
   overflow: hidden;
-  color: #ffffff;
+  contain: layout style paint;
+  will-change: opacity;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.splash-infinity {
-  position: absolute;
-  width: min(820px, 92vw);
-  z-index: 1;
+
+.intro-splash--fading {
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
-.splash-infinity svg {
-  width: 100%;
-  height: auto;
+
+.intro-splash__video {
   display: block;
+  width: auto;
+  height: auto;
+  max-width: min(92vw, 960px);
+  max-height: 85dvh;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
-.splash-foreground {
-  position: relative;
-  z-index: 2;
-  text-align: center;
-  padding: 0 24px;
+
+.intro-splash__fallback {
+  display: block;
+  width: min(260px, 64vw);
+  height: auto;
+  object-fit: contain;
+  opacity: 0;
+  animation: intro-fallback-fade 0.5s ease forwards;
 }
-.splash-eyebrow {
-  font: 500 11px var(--mono);
-  letter-spacing: 0.14em;
-  color: #d8b4fe;
-  margin-bottom: 12px;
-}
-.splash-title {
-  margin: 0;
-  font: 600 clamp(36px, 7.5vw, 84px)/1 var(--heading);
-  letter-spacing: 0.16em;
-  color: #ffffff;
-}
-.splash-tagline {
-  margin-top: 16px;
-  font: 500 12px var(--mono);
-  letter-spacing: 0.18em;
-  color: rgba(255, 255, 255, 0.72);
-}
-.splash-skip {
-  position: absolute;
-  bottom: 24px;
-  right: 24px;
-  z-index: 3;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.78);
-  padding: 8px 16px;
-  border-radius: 8px;
-  font: 500 11px var(--mono);
-  cursor: pointer;
-  transition: background-color .2s ease, border-color .2s ease, color .2s ease;
-}
-.splash-skip:hover {
-  border-color: rgba(255, 255, 255, 0.4);
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+
+@keyframes intro-fallback-fade {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 /* Scroll Progress Bar */
