@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -1229,6 +1229,10 @@ function AppShellContent() {
     }
   }
 
+  const handleIntroComplete = useCallback(() => {
+    setIntroDone(true)
+  }, [])
+
   const isEventsRoute = location.pathname === '/events'
 
   return (
@@ -1237,7 +1241,7 @@ function AppShellContent() {
         Skip to main content
       </a>
       <RouteMetaAndAnalytics />
-      <IntroSplash onComplete={() => setIntroDone(true)} />
+      <IntroSplash onComplete={handleIntroComplete} />
       <LoginGate
         open={introDone && !user && (loginRequested || (isEventsRoute && !eventsGateDismissed))}
         onSuccess={handleAuthSuccess}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 
 interface IntroSplashProps {
   onComplete?: () => void
@@ -23,7 +23,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function IntroSplash({ onComplete }: IntroSplashProps) {
+export const IntroSplash = memo(function IntroSplash({ onComplete }: IntroSplashProps) {
   const shouldSkipImmediately = hasPlayedIntro || prefersReducedMotion()
   const [phase, setPhase] = useState<IntroPhase>(shouldSkipImmediately ? 'done' : 'playing')
   const [videoFailed, setVideoFailed] = useState(false)
@@ -140,6 +140,7 @@ export function IntroSplash({ onComplete }: IntroSplashProps) {
     >
       {!videoFailed ? (
         <video
+          key="intro-video"
           ref={videoRef}
           className="intro-splash__video"
           src={INTRO_VIDEO_SRC}
@@ -172,4 +173,4 @@ export function IntroSplash({ onComplete }: IntroSplashProps) {
       )}
     </div>
   )
-}
+})

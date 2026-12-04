@@ -90,8 +90,8 @@ a { color: inherit; text-decoration: none; }
 }
 
 .navbar { height: 64px; padding: 0 4.2%; display: grid; grid-template-columns: auto 1fr auto; gap: 24px; align-items: center; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
-.logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; overflow: hidden; border-radius: 8px; }
-.logo img { width: 46px; height: 46px; padding: 4px; object-fit: contain; display: block; border-radius: 8px; background:#1d1816; border:1px solid var(--border); }
+.logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; }
+.logo img { width: 48px; height: 48px; object-fit: contain; display: block; background: transparent; border: none; clip-path: inset(18% 0 28% 0); }
 .nav-links { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
 .nav-link {
   position: relative;
@@ -277,7 +277,7 @@ a { color: inherit; text-decoration: none; }
 .infinity-art svg { width:100%; animation:breathe 12s ease-in-out infinite alternate; }
 @keyframes breathe { from { transform:scale(.98) rotate(-1deg) } to { transform:scale(1.03) rotate(1deg) } }
 .hero-copy { position:relative; z-index:2; text-align:center; width:min(900px,88vw); margin-top:-12px; }
-.hero-official-logo { display:block; width:min(190px,42vw); height:auto; aspect-ratio:898 / 768; margin:0 auto 18px; padding:8px; border-radius:10px; background:#1d1816; border:1px solid rgba(217,163,78,.28); object-fit:contain; box-shadow:0 10px 30px rgba(48,32,25,.09); }
+.hero-official-logo { display:block; width:min(220px,52vw); height:auto; aspect-ratio:898 / 768; margin:0 auto 12px; object-fit:contain; background:transparent; }
 .eyebrow { display:block; font:500 12px var(--mono); color:var(--muted); margin-bottom:16px; }
 .hero h1 { font:600 clamp(40px,6vw,80px)/.96 var(--heading); letter-spacing:-0.02em; margin:20px 0 24px; }
 .hero h1 em {
@@ -432,7 +432,7 @@ footer { position:relative; z-index:2; border-top: 1px solid #352b25; padding: 3
   .footer-links { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width:600px) {
-  .navbar { height:60px; padding:0 14px; gap:8px; }.nav-drawer-backdrop { inset:60px 0 0 0; }.nav-drawer { top:60px; padding:10px 14px 16px; }.logo img { width:38px; height:38px; }.nav-actions { gap:6px; min-width:0; }.nav-actions .outline-button, .nav-actions .solid-button { padding:0 10px; min-height:34px; font-size:12px; }.nav-user-pill { max-width:128px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.theme-toggle { width:32px; flex-shrink:0; }
+  .navbar { height:60px; padding:0 14px; gap:8px; }.nav-drawer-backdrop { inset:60px 0 0 0; }.nav-drawer { top:60px; padding:10px 14px 16px; }.logo img { width:42px; height:42px; }.nav-actions { gap:6px; min-width:0; }.nav-actions .outline-button, .nav-actions .solid-button { padding:0 10px; min-height:34px; font-size:12px; }.nav-user-pill { max-width:128px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.theme-toggle { width:32px; flex-shrink:0; }
   .hero { min-height:560px; }.hero h1 { font-size:39px; line-height:.95; }.hero h1 em { display:block; }.hero-copy > p { font-size:14px; }.hero-actions { flex-direction:column; gap:16px; }.manifest { letter-spacing:3px; }
   .section { padding:75px 18px; }.section-heading h2 { font-size:38px; }.intro { gap:30px; }.pillar-grid { grid-template-columns:1fr; }.pillar-card { min-height:170px; }.pillar-card h3 { margin-top:45px; }.feature-section { gap:30px; }.orbital-card { height:330px; }.event-preview { margin-top:32px; }.poster-card { min-height:300px; }.event-detail { padding:28px 22px; }.join-banner { margin:0 18px 70px; }.join-banner .blueprint, .home-join-frame { height:380px; }.join-banner .infinity-art { width:420px; }.join-banner h2 { font-size:40px; }
   .page-title-inner { padding:85px 18px 70px; }.page-title-inner h1 { font-size:43px; }.page-content { padding:0 18px; margin-top:-35px; }.event-row { grid-template-columns:1fr; padding:18px; gap:20px; }.event-row .poster-card { min-height:0; aspect-ratio:16 / 10; }.event-row button { grid-column:1; }.contact-form { grid-template-columns:1fr; padding:24px 18px; }.contact-form .full { grid-column:1; }.benefit-grid { margin-bottom:60px; }.recruit-title { font-size:34px; }.about-card { min-height:230px; }footer { padding:32px 18px 80px; }
