@@ -1,3 +1,5 @@
+import type { EventRegistrationRecord } from '../lib/database.types'
+
 export type AttendeeStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED'
 
 export interface Attendee {
@@ -13,6 +15,35 @@ export interface Attendee {
   registeredAt: string
   status: AttendeeStatus
   checkedInAt?: string
+}
+
+export interface AttendeeEvent {
+  id: string
+  name: string
+  date: string
+  venue: string
+}
+
+export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent): Attendee {
+  return {
+    id: row.id,
+    ticketCode: row.ticket_code,
+    eventId: row.event_id,
+    eventName: event?.name ?? 'Event details unavailable',
+    eventDate: event?.date ?? '',
+    eventVenue: event?.venue ?? '',
+    name: row.attendee_name,
+    email: row.attendee_email,
+    ...(row.interest ? { interest: row.interest } : {}),
+    registeredAt: row.registered_at,
+    status:
+      row.status === 'checked_in'
+        ? 'CHECKED_IN'
+        : row.status === 'cancelled'
+          ? 'CANCELLED'
+          : 'CONFIRMED',
+    ...(row.checked_in_at ? { checkedInAt: row.checked_in_at } : {}),
+  }
 }
 
 export const ATTENDEES_STORAGE_KEY = 'innovanta-attendees-v1'

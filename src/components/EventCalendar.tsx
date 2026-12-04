@@ -619,6 +619,32 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                           <span>{pe.venue}</span>
                         </div>
                       </div>
+                      {pe.media.length > 0 && (
+                        <div className="spotlight-photo-strip">
+                          {pe.media.slice(0, 3).map((media, index) => (
+                            <button
+                              key={media.id}
+                              type="button"
+                              className="spotlight-photo-thumb"
+                              onClick={() =>
+                                onOpenGallery({
+                                  eventId: pe.id,
+                                  eventName: pe.name,
+                                  eventDate: pe.date,
+                                  initialIndex: index,
+                                })
+                              }
+                              title={media.title}
+                            >
+                              {media.url ? (
+                                <img src={media.url} alt={media.title} />
+                              ) : (
+                                <Camera size={14} strokeWidth={1.5} />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <div className="spotlight-actions">
                         <button
                           type="button"

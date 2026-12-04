@@ -11,29 +11,29 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import type { Attendee } from '../data/attendees'
-import type { UpcomingEvent } from '../data/events'
+import type { Attendee, AttendeeEvent } from '../data/attendees'
 import { DigitalPassCard } from './DigitalPassCard'
 
 interface CheckInDeskProps {
   open: boolean
-  events: UpcomingEvent[]
+  events: AttendeeEvent[]
   attendees: Attendee[]
+  loadError?: string
   onClose: () => void
-  onCheckInByCode: (code: string) => { ok: boolean; message: string }
-  onToggleCheckIn: (id: string) => void
+  onCheckInByCode: (code: string) => Promise<Attendee>
+  onToggleCheckIn: (id: string, checkedIn: boolean) => Promise<Attendee>
   onAddAttendee: (payload: {
     eventId: string
     name: string
     email: string
-    interest?: string
-  }) => Attendee
+  }) => Promise<Attendee>
 }
 
 export function CheckInDesk({
   open,
   events,
   attendees,
+  loadError = '',
   onClose,
   onCheckInByCode,
   onToggleCheckIn,
@@ -46,6 +46,7 @@ export function CheckInDesk({
   const [inspectPass, setInspectPass] = useState<Attendee | null>(null)
   const [certAttendee, setCertAttendee] = useState<Attendee | null>(null)
   const [showAdd, setShowAdd] = useState(false)
+  const [busyAction, setBusyAction] = useState('')
 
   const downloadCertificate = (att: Attendee) => {
     const safeName = att.name.replace(/[<>&"]/g, '')
@@ -74,7 +75,10 @@ export function CheckInDesk({
   }
   const [addName, setAddName] = useState('')
   const [addEmail, setAddEmail] = useState('')
-  const [addEventId, setAddEventId] = useState(events[0]?.id ?? 'brew-and-build')
+  const [addEventId, setAddEventId] = useState(events[0]?.id ?? '')
+  const resolvedAddEventId = events.some((event) => event.id === addEventId)
+    ? addEventId
+    : events[0]?.id ?? ''
 
   const scoped = useMemo(() => {
     return selectedEventId === 'all'
@@ -97,12 +101,25 @@ export function CheckInDesk({
   const checkedInCount = scoped.filter((a) => a.status === 'CHECKED_IN').length
   const pct = activeTotal > 0 ? Math.round((checkedInCount / activeTotal) * 100) : 0
 
-  const handleScanSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!ticketInput.trim()) return
-    const res = onCheckInByCode(ticketInput.trim())
-    setScanFeedback({ ok: res.ok, text: res.message })
-    if (res.ok) setTicketInput('')
+  const handleScanSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const code = ticketInput.trim()
+    if (!code) return
+
+    setBusyAction('scan')
+    setScanFeedback(null)
+    try {
+      const attendee = await onCheckInByCode(code)
+      setScanFeedback({ ok: true, text: `${attendee.name} checked in for ${attendee.eventName}.` })
+      setTicketInput('')
+    } catch (caught) {
+      setScanFeedback({
+        ok: false,
+        text: caught instanceof Error ? caught.message : 'The ticket could not be checked in.',
+      })
+    } finally {
+      setBusyAction('')
+    }
   }
 
   const exportCsv = () => {
@@ -117,8 +134,12 @@ export function CheckInDesk({
       a.registeredAt,
       a.checkedInAt ?? '',
     ])
+    const escapeCell = (value: string) => {
+      const safeValue = /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value
+      return `"${safeValue.replace(/"/g, '""')}"`
+    }
     const csv = [headers, ...rows]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .map((row) => row.map(escapeCell).join(','))
       .join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -129,18 +150,45 @@ export function CheckInDesk({
     URL.revokeObjectURL(url)
   }
 
-  const handleQuickAdd = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!addName.trim() || !addEmail.trim()) return
-    const created = onAddAttendee({
-      eventId: addEventId,
-      name: addName.trim(),
-      email: addEmail.trim(),
-    })
-    setAddName('')
-    setAddEmail('')
-    setShowAdd(false)
-    setInspectPass(created)
+  const handleQuickAdd = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!addName.trim() || !addEmail.trim() || !resolvedAddEventId) return
+
+    setBusyAction('add')
+    setScanFeedback(null)
+    try {
+      const created = await onAddAttendee({
+        eventId: resolvedAddEventId,
+        name: addName.trim(),
+        email: addEmail.trim(),
+      })
+      setAddName('')
+      setAddEmail('')
+      setShowAdd(false)
+      setInspectPass(created)
+    } catch (caught) {
+      setScanFeedback({
+        ok: false,
+        text: caught instanceof Error ? caught.message : 'The attendee could not be added.',
+      })
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const toggleAttendee = async (attendee: Attendee) => {
+    setBusyAction(attendee.id)
+    setScanFeedback(null)
+    try {
+      await onToggleCheckIn(attendee.id, attendee.status !== 'CHECKED_IN')
+    } catch (caught) {
+      setScanFeedback({
+        ok: false,
+        text: caught instanceof Error ? caught.message : 'The attendee status could not be updated.',
+      })
+    } finally {
+      setBusyAction('')
+    }
   }
 
   if (!open) return null
@@ -172,10 +220,20 @@ export function CheckInDesk({
               <h3>Attendee pass &amp; check-in</h3>
             </div>
             <div className="checkin-head-actions">
-              <button type="button" className="outline-button" onClick={() => setShowAdd((v) => !v)}>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => setShowAdd((value) => !value)}
+                disabled={Boolean(busyAction) || events.length === 0}
+              >
                 <UserPlus size={14} strokeWidth={1.5} /> {showAdd ? 'Close form' : 'Add attendee'}
               </button>
-              <button type="button" className="outline-button" onClick={exportCsv}>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={exportCsv}
+                disabled={attendees.length === 0}
+              >
                 <Download size={14} strokeWidth={1.5} /> Export CSV
               </button>
               <button
@@ -255,16 +313,20 @@ export function CheckInDesk({
                 </div>
               </div>
 
+              {loadError && <p className="checkin-error" role="alert">{loadError}</p>}
+
               {showAdd && (
                 <form className="checkin-add-row" onSubmit={handleQuickAdd}>
                   <input
                     required
+                    maxLength={120}
                     placeholder="Attendee name"
                     value={addName}
                     onChange={(e) => setAddName(e.target.value)}
                   />
                   <input
                     required
+                    maxLength={254}
                     type="email"
                     placeholder="Email address"
                     value={addEmail}
@@ -272,7 +334,7 @@ export function CheckInDesk({
                   />
                   <select
                     aria-label="Select event for new pass"
-                    value={addEventId}
+                    value={resolvedAddEventId}
                     onChange={(e) => setAddEventId(e.target.value)}
                   >
                     {events.map((ev) => (
@@ -281,8 +343,8 @@ export function CheckInDesk({
                       </option>
                     ))}
                   </select>
-                  <button type="submit" className="solid-button">
-                    Issue pass
+                  <button type="submit" className="solid-button" disabled={busyAction === 'add' || !resolvedAddEventId}>
+                    {busyAction === 'add' ? 'Saving…' : 'Issue pass'}
                   </button>
                 </form>
               )}
@@ -297,8 +359,8 @@ export function CheckInDesk({
                     value={ticketInput}
                     onChange={(e) => setTicketInput(e.target.value)}
                   />
-                  <button type="submit" className="solid-button">
-                    <UserCheck size={14} strokeWidth={1.5} /> Check in
+                  <button type="submit" className="solid-button" disabled={busyAction === 'scan'}>
+                    <UserCheck size={14} strokeWidth={1.5} /> {busyAction === 'scan' ? 'Checking…' : 'Check in'}
                   </button>
                 </form>
 
@@ -314,7 +376,7 @@ export function CheckInDesk({
               </div>
 
               {scanFeedback && (
-                <div className={`checkin-feedback ${scanFeedback.ok ? 'ok' : 'err'}`}>
+                <div className={`checkin-feedback ${scanFeedback.ok ? 'ok' : 'err'}`} role={scanFeedback.ok ? 'status' : 'alert'}>
                   <CheckCircle2 size={15} strokeWidth={1.5} />
                   <span>{scanFeedback.text}</span>
                 </div>
@@ -323,7 +385,9 @@ export function CheckInDesk({
               {/* Attendee List */}
               <div className="checkin-list">
                 {filtered.length === 0 ? (
-                  <div className="checkin-empty">No attendees match this filter.</div>
+                  <div className="checkin-empty">
+                    {loadError ? 'Attendee records could not be loaded.' : 'No attendees match this filter.'}
+                  </div>
                 ) : (
                   filtered.map((att) => (
                     <div key={att.id} className="checkin-row">
@@ -364,7 +428,8 @@ export function CheckInDesk({
                         <button
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                          onClick={() => onToggleCheckIn(att.id)}
+                          onClick={() => void toggleAttendee(att)}
+                          disabled={busyAction === att.id}
                         >
                           {att.status === 'CHECKED_IN' ? 'Undo' : 'Check in'}
                         </button>

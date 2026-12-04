@@ -29,6 +29,8 @@ import {
   ATTENDEES_STORAGE_KEY,
   defaultAttendees,
   generateTicketCode,
+  toAttendee,
+  type AttendeeEvent,
   type Attendee,
 } from '../data/attendees'
 import {
@@ -40,13 +42,26 @@ import {
   type UpcomingEvent,
 } from '../data/events'
 import { isValidImageUrl, probeImageLoad, uploadEventImage } from '../lib/imageUpload'
-import { fetchPublicEvents, saveEventMedia, saveEventPoster } from '../lib/publicData'
+import {
+  checkInEventAttendee,
+  createAdminEventRegistration,
+  fetchEventRegistrations,
+  fetchPublicEvents,
+  registerEventAttendee,
+  saveEventMedia,
+  saveEventPoster,
+  setEventAttendeeCheckIn,
+} from '../lib/publicData'
+import { fetchAdminEvents } from '../lib/adminData'
 import { isSupabaseConfigured } from '../lib/supabase'
+import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
 import { DigitalPassCard } from './DigitalPassCard'
+import { EventAdminDrawer } from './EventAdminDrawer'
 import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 import { EventPosterVisual } from './EventPosterVisual'
+import { TurnstileChallenge } from './TurnstileChallenge'
 import type { UserRole } from './AuthModal'
 
 const STORAGE_KEY = 'innovanta-events-v1'
@@ -71,6 +86,7 @@ export function EventsPage({
   userRole?: UserRole
 }) {
   const supabaseEnabled = isSupabaseConfigured()
+  const { profile, user } = useAuth()
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
     if (supabaseEnabled) return defaultUpcomingEvents
     try {
@@ -113,7 +129,14 @@ export function EventsPage({
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regInterest, setRegInterest] = useState('')
+  const [registrationError, setRegistrationError] = useState('')
+  const [registering, setRegistering] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileError, setTurnstileError] = useState('')
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0)
+  const [dataError, setDataError] = useState('')
   const [attendees, setAttendees] = useState<Attendee[]>(() => {
+    if (supabaseEnabled) return []
     try {
       const saved = localStorage.getItem(ATTENDEES_STORAGE_KEY)
       if (saved) {
@@ -126,10 +149,16 @@ export function EventsPage({
     return defaultAttendees
   })
   const [checkInOpen, setCheckInOpen] = useState(false)
+  const [attendeesError, setAttendeesError] = useState('')
+  const [adminEvents, setAdminEvents] = useState<Awaited<ReturnType<typeof fetchAdminEvents>>>([])
+  const [adminEventsError, setAdminEventsError] = useState('')
+  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
   const [isAdmin, setIsAdmin] = useState(() => {
+    if (profile?.role === 'admin') return true
     if (userRole === 'admin') return true
+    if (supabaseEnabled) return false
     try {
       return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
     } catch {
@@ -138,12 +167,16 @@ export function EventsPage({
   })
 
   useEffect(() => {
-    if (userRole === 'admin') {
+    if (supabaseEnabled) {
+      setIsAdmin(profile?.role === 'admin' || userRole === 'admin')
+      return
+    }
+    if (profile?.role === 'admin' || userRole === 'admin') {
       setIsAdmin(true)
-    } else if (userRole) {
+    } else if (profile || userRole) {
       setIsAdmin(false)
     }
-  }, [userRole])
+  }, [profile, supabaseEnabled, userRole])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -151,11 +184,12 @@ export function EventsPage({
       if (galleryTarget) setGalleryTarget(null)
       else if (checkInOpen) setCheckInOpen(false)
       else if (selectedEvent) setSelectedEvent(null)
+      else if (adminDrawerOpen) setAdminDrawerOpen(false)
       else if (adminOpen) setAdminOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [galleryTarget, checkInOpen, selectedEvent, adminOpen])
+  }, [galleryTarget, checkInOpen, selectedEvent, adminDrawerOpen, adminOpen])
   const [passcode, setPasscode] = useState('')
   const [authError, setAuthError] = useState('')
   const [copied, setCopied] = useState(false)
@@ -186,12 +220,13 @@ export function EventsPage({
         if (!active || !catalog) return
         setUpcoming(catalog.upcoming)
         setPast(catalog.past)
+        setDataError('')
       })
       .catch((caught: unknown) => {
         if (!active) return
-        setPosterError(
-          caught instanceof Error ? caught.message : 'Could not load events from Supabase.',
-        )
+        const message = caught instanceof Error ? caught.message : 'Could not load events from Supabase.'
+        setDataError(message)
+        setPosterError(message)
       })
     return () => {
       active = false
@@ -241,12 +276,13 @@ export function EventsPage({
   }, [past, supabaseEnabled])
 
   useEffect(() => {
+    if (supabaseEnabled) return
     try {
       localStorage.setItem(ATTENDEES_STORAGE_KEY, JSON.stringify(attendees))
     } catch {
       // ignore storage errors
     }
-  }, [attendees])
+  }, [attendees, supabaseEnabled])
 
   const registerAttendee = (payload: {
     eventId: string
@@ -272,37 +308,186 @@ export function EventsPage({
     return created
   }
 
-  const handleCheckInByCode = (code: string) => {
-    const normalized = code.trim().toUpperCase()
-    const match = attendees.find((a) => a.ticketCode.toUpperCase() === normalized)
-    if (!match) {
-      return { ok: false, message: `No pass found for ticket ${normalized}.` }
-    }
-    if (match.status === 'CHECKED_IN') {
-      return { ok: true, message: `${match.name} (${match.ticketCode}) is already checked in.` }
-    }
-    setAttendees((prev) =>
-      prev.map((a) =>
-        a.id === match.id
-          ? { ...a, status: 'CHECKED_IN', checkedInAt: new Date().toISOString() }
-          : a,
-      ),
-    )
-    return { ok: true, message: `Checked in ${match.name} (${match.ticketCode}).` }
+  const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() ?? ''
+
+  const closeRegistration = () => {
+    setSelectedEvent(null)
+    setIssuedPass(null)
+    setRegistrationError('')
+    setTurnstileToken('')
+    setTurnstileError('')
+    setTurnstileResetKey((current) => current + 1)
   }
 
-  const handleToggleCheckIn = (id: string) => {
+  const handleRegistration = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedEvent) return
+
+    if (supabaseEnabled && !turnstileToken) {
+      setTurnstileError('Complete the security verification before registering.')
+      return
+    }
+
+    setRegistering(true)
+    setRegistrationError('')
+    setTurnstileError('')
+    try {
+      if (supabaseEnabled) {
+        const record = await registerEventAttendee({
+          eventId: selectedEvent.id,
+          name: regName.trim(),
+          email: regEmail.trim(),
+          interest: regInterest.trim(),
+          turnstileToken,
+        })
+        setIssuedPass(toAttendee(record, {
+          id: selectedEvent.id,
+          name: selectedEvent.name,
+          date: selectedEvent.date,
+          venue: selectedEvent.venue,
+        }))
+      } else {
+        setIssuedPass(registerAttendee({
+          eventId: selectedEvent.id,
+          name: regName.trim(),
+          email: regEmail.trim(),
+          interest: regInterest.trim() || undefined,
+        }))
+      }
+      setRegName('')
+      setRegEmail('')
+      setRegInterest('')
+    } catch (caught) {
+      setRegistrationError(
+        caught instanceof Error
+          ? caught.message
+          : 'Registration could not be saved. Please try again later.',
+      )
+      setTurnstileToken('')
+      setTurnstileResetKey((current) => current + 1)
+    } finally {
+      setRegistering(false)
+    }
+  }
+
+  const eventDetails = (eventId: string): AttendeeEvent | undefined => {
+    const record = adminEvents.find((event) => event.id === eventId)
+    if (record) {
+      return {
+        id: record.id,
+        name: record.name,
+        date: record.date_label,
+        venue: record.venue,
+      }
+    }
+    const event = [...upcoming, ...past].find((item) => item.id === eventId)
+    return event
+      ? { id: event.id, name: event.name, date: event.date, venue: event.venue }
+      : undefined
+  }
+
+  const openCheckInDesk = async () => {
+    if (!isAdmin) return
+    setAdminOpen(false)
+    setAdminDrawerOpen(false)
+    setCheckInOpen(true)
+    setAttendeesError('')
+    if (!supabaseEnabled) return
+
+    try {
+      const currentEvents = adminEvents.length > 0 ? adminEvents : await fetchAdminEvents()
+      setAdminEvents(currentEvents)
+      const records = await fetchEventRegistrations()
+      const detailsById = new Map<string, AttendeeEvent>(
+        currentEvents.map((event) => [event.id, {
+          id: event.id,
+          name: event.name,
+          date: event.date_label,
+          venue: event.venue,
+        }]),
+      )
+      setAttendees(records.map((record) => toAttendee(record, detailsById.get(record.event_id))))
+    } catch (caught) {
+      setAttendees([])
+      setAttendeesError(
+        caught instanceof Error
+          ? caught.message
+          : 'Attendee records could not be loaded from Supabase.',
+      )
+    }
+  }
+
+  const handleCheckInByCode = async (code: string): Promise<Attendee> => {
+    if (supabaseEnabled) {
+      if (!isAdmin) throw new Error('Admin access is required to check in attendees.')
+      const record = await checkInEventAttendee(code)
+      const attendee = toAttendee(record, eventDetails(record.event_id))
+      setAttendees((current) => current.map((item) => item.id === attendee.id ? attendee : item))
+      return attendee
+    }
+    const normalized = code.trim().toUpperCase()
+    const match = attendees.find((a) => a.ticketCode.toUpperCase() === normalized)
+    if (!match) throw new Error(`No pass found for ticket ${normalized}.`)
+    const updated = match.status === 'CHECKED_IN'
+      ? match
+      : { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
+    setAttendees((prev) => prev.map((attendee) => attendee.id === match.id ? updated : attendee))
+    return updated
+  }
+
+  const handleToggleCheckIn = async (id: string, checkedIn: boolean): Promise<Attendee> => {
+    if (supabaseEnabled) {
+      if (!isAdmin) throw new Error('Admin access is required to update attendee check-in.')
+      const record = await setEventAttendeeCheckIn(id, checkedIn)
+      const attendee = toAttendee(record, eventDetails(record.event_id))
+      setAttendees((current) => current.map((item) => item.id === attendee.id ? attendee : item))
+      return attendee
+    }
+    const currentAttendee = attendees.find((attendee) => attendee.id === id)
+    if (!currentAttendee) throw new Error('Attendee record was not found.')
+    const updated = {
+      ...currentAttendee,
+      status: checkedIn ? 'CHECKED_IN' as const : 'CONFIRMED' as const,
+      checkedInAt: checkedIn ? new Date().toISOString() : undefined,
+    }
     setAttendees((prev) =>
-      prev.map((a) =>
-        a.id === id
-          ? {
-              ...a,
-              status: a.status === 'CHECKED_IN' ? 'CONFIRMED' : 'CHECKED_IN',
-              checkedInAt: a.status === 'CHECKED_IN' ? undefined : new Date().toISOString(),
-            }
-          : a,
-      ),
+      prev.map((attendee) => attendee.id === id ? updated : attendee),
     )
+    return updated
+  }
+
+  const addAdminAttendee = async (payload: { eventId: string; name: string; email: string }) => {
+    if (!isAdmin) throw new Error('Admin access is required to issue attendee passes.')
+    if (!supabaseEnabled) return registerAttendee(payload)
+    const record = await createAdminEventRegistration(payload)
+    const attendee = toAttendee(record, eventDetails(record.event_id))
+    setAttendees((current) => [attendee, ...current])
+    return attendee
+  }
+
+  const openAdminManager = async () => {
+    if (!isAdmin) return
+    if (!supabaseEnabled) {
+      setAdminOpen(true)
+      return
+    }
+    setAdminDrawerOpen(true)
+    setAdminEventsError('')
+    try {
+      setAdminEvents(await fetchAdminEvents())
+    } catch (caught) {
+      setAdminEventsError(caught instanceof Error ? caught.message : 'Events could not be loaded.')
+    }
+  }
+
+  const handleAdminDataChanged = async () => {
+    const [catalog, records] = await Promise.all([fetchPublicEvents(), fetchAdminEvents()])
+    if (catalog) {
+      setUpcoming(catalog.upcoming)
+      setPast(catalog.past)
+    }
+    setAdminEvents(records)
+    setAdminEventsError('')
   }
 
   const getMediaForEvent = (eventId: string): EventMediaItem[] => {
@@ -526,15 +711,22 @@ export function EventsPage({
         </div>
 
         <div className="events-toolbar-actions">
-          {userRole === 'admin' && (
+          {isAdmin && (
             <>
               <button
                 type="button"
                 className="outline-button admin-trigger"
-                onClick={() => setCheckInOpen(true)}
+                onClick={() => void openCheckInDesk()}
               >
                 <QrCode size={16} strokeWidth={1.5} /> Check-in desk (
                 {attendees.filter((a) => a.status === 'CHECKED_IN').length}/{attendees.length})
+              </button>
+              <button
+                type="button"
+                className="outline-button admin-trigger"
+                onClick={() => void openAdminManager()}
+              >
+                <Settings2 size={16} strokeWidth={1.5} /> Manage events
               </button>
               <Link className="outline-button admin-trigger" to="/admin">
                 <Settings2 size={16} strokeWidth={1.5} /> Admin Studio
@@ -544,12 +736,16 @@ export function EventsPage({
         </div>
       </div>
 
+      {dataError && <p className="registration-error" role="status">{dataError}</p>}
+
       {/* Interactive Event Calendar */}
       <EventCalendar
         upcoming={upcoming}
         past={past}
         onRegister={(ev) => {
           setIssuedPass(null)
+          setRegistrationError('')
+          setTurnstileError('')
           setSelectedEvent(ev)
         }}
         onOpenGallery={(target) => setGalleryTarget(target)}
@@ -677,6 +873,8 @@ export function EventsPage({
                         className="solid-button"
                         onClick={() => {
                           setIssuedPass(null)
+                          setRegistrationError('')
+                          setTurnstileError('')
                           setSelectedEvent(event)
                         }}
                       >
@@ -802,7 +1000,7 @@ export function EventsPage({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            onClick={() => setSelectedEvent(null)}
+            onClick={closeRegistration}
           >
             <motion.div
               className="event-modal"
@@ -818,7 +1016,7 @@ export function EventsPage({
               <button
                 className="modal-close"
                 type="button"
-                onClick={() => setSelectedEvent(null)}
+                onClick={closeRegistration}
                 aria-label="Close modal"
               >
                 <X size={16} strokeWidth={1.5} />
@@ -827,27 +1025,11 @@ export function EventsPage({
                 <DigitalPassCard
                   attendee={issuedPass}
                   onDone={() => {
-                    setIssuedPass(null)
-                    setSelectedEvent(null)
+                    closeRegistration()
                   }}
                 />
               ) : (
-                <form
-                  className="modal-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const pass = registerAttendee({
-                      eventId: selectedEvent.id,
-                      name: regName.trim(),
-                      email: regEmail.trim(),
-                      interest: regInterest.trim() || undefined,
-                    })
-                    setIssuedPass(pass)
-                    setRegName('')
-                    setRegEmail('')
-                    setRegInterest('')
-                  }}
-                >
+                <form className="modal-form" onSubmit={(event) => void handleRegistration(event)}>
                   <span className="eyebrow">
                     Official registration · {selectedEvent.format}
                   </span>
@@ -855,10 +1037,13 @@ export function EventsPage({
                   <p className="modal-meta">
                     {selectedEvent.date} · {selectedEvent.time}
                   </p>
+                  {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
                   <label>
                     Full name
                     <input
                       required
+                      maxLength={120}
+                      autoComplete="name"
                       placeholder="Your name"
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
@@ -869,6 +1054,8 @@ export function EventsPage({
                     <input
                       required
                       type="email"
+                      maxLength={254}
+                      autoComplete="email"
                       placeholder="you@domain.com"
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
@@ -878,12 +1065,35 @@ export function EventsPage({
                     What are you excited to build
                     <input
                       placeholder="AI, hardware, design, research"
+                      maxLength={500}
                       value={regInterest}
                       onChange={(e) => setRegInterest(e.target.value)}
                     />
                   </label>
-                  <button className="solid-button" type="submit">
-                    Get digital event pass <ArrowRight size={15} strokeWidth={1.5} />
+                  {supabaseEnabled && turnstileSiteKey ? (
+                    <TurnstileChallenge
+                      key={turnstileResetKey}
+                      siteKey={turnstileSiteKey}
+                      resetKey={turnstileResetKey}
+                      onToken={(token) => {
+                        setTurnstileToken(token)
+                        setTurnstileError('')
+                      }}
+                      onError={setTurnstileError}
+                    />
+                  ) : supabaseEnabled ? (
+                    <p className="registration-error" role="alert">
+                      Secure guest registration is not configured. Please contact the event organizers.
+                    </p>
+                  ) : null}
+                  {turnstileError && <p className="registration-error" role="alert">{turnstileError}</p>}
+                  <button
+                    className="solid-button"
+                    type="submit"
+                    disabled={registering || (supabaseEnabled && (!turnstileSiteKey || !turnstileToken))}
+                  >
+                    {registering ? 'Saving registration…' : supabaseEnabled ? 'Confirm registration' : 'Get digital event pass'}
+                    {!registering && <ArrowRight size={15} strokeWidth={1.5} />}
                   </button>
                 </form>
               )}
@@ -905,17 +1115,32 @@ export function EventsPage({
       {/* Admin Door Check-in Desk */}
       <CheckInDesk
         open={checkInOpen && isAdmin}
-        events={upcoming}
+        events={supabaseEnabled
+          ? adminEvents
+            .filter((event) => event.content_status === 'published' && event.registration_status !== 'completed')
+            .map((event) => ({
+              id: event.id,
+              name: event.name,
+              date: event.date_label,
+              venue: event.venue,
+            }))
+          : upcoming.map((event) => ({
+              id: event.id,
+              name: event.name,
+              date: event.date,
+              venue: event.venue,
+            }))}
         attendees={attendees}
+        loadError={attendeesError}
         onClose={() => setCheckInOpen(false)}
         onCheckInByCode={handleCheckInByCode}
         onToggleCheckIn={handleToggleCheckIn}
-        onAddAttendee={registerAttendee}
+        onAddAttendee={addAdminAttendee}
       />
 
       {/* Admin Content Workflow Drawer */}
       <AnimatePresence>
-        {adminOpen && (
+        {!supabaseEnabled && adminOpen && (
           <motion.div
             className="modal-backdrop"
             initial={{ opacity: 0 }}
@@ -994,7 +1219,7 @@ export function EventsPage({
                       className="solid-button"
                       onClick={() => {
                         setAdminOpen(false)
-                        setCheckInOpen(true)
+                        void openCheckInDesk()
                       }}
                     >
                       <QrCode size={14} strokeWidth={1.5} /> Open check-in desk
@@ -1283,6 +1508,28 @@ export function EventsPage({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {supabaseEnabled && (
+        <EventAdminDrawer
+          open={adminDrawerOpen}
+          isAdmin={isAdmin}
+          userId={user?.id ?? null}
+          events={adminEvents}
+          loadError={adminEventsError}
+          onClose={() => setAdminDrawerOpen(false)}
+          onEventsLoaded={(records) => {
+            setAdminEvents(records)
+            setAdminEventsError('')
+          }}
+          onDataChanged={handleAdminDataChanged}
+          onOpenGallery={(target) => {
+            setAdminDrawerOpen(false)
+            setGalleryTarget(target)
+          }}
+          onOpenCheckIn={() => void openCheckInDesk()}
+        />
+      )}
+
     </PageTitle>
   )
 }
