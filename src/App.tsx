@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight, ArrowUp, CalendarDays, Cpu, FlaskConical, GraduationCap,
-  Lock, Mail, Moon, Search, Sun, Rocket, Users, Briefcase,
-  MapPin, CheckCircle2
+  Lock, Mail, Menu, Moon, Search, Sun, Rocket, Users, Briefcase,
+  MapPin, CheckCircle2, X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
@@ -74,6 +74,7 @@ import {
 import { LoginGate } from './components/LoginGate'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
+import { nav } from './data/nav'
 import './App.css'
 
 function Logo() {
@@ -135,6 +136,8 @@ function InfinityArt({ compact = false }: { compact?: boolean }) {
   )
 }
 
+const primaryNavItems = nav.filter((item) => item.to !== '/admin')
+
 function Navbar({
   user,
   onAuthSuccess,
@@ -146,8 +149,27 @@ function Navbar({
   onLogout: () => void
   onOpenSearch: () => void
 }) {
+  const location = useLocation()
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
+  const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null)
+  const mobileMenuOpen = mobileMenuPath === location.pathname
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuPath(null)
+    }
+    const onResize = () => {
+      if (window.innerWidth > 900) setMobileMenuPath(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [mobileMenuOpen])
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -206,6 +228,18 @@ function Navbar({
     <>
       <header className="navbar">
         <Logo />
+        <nav className="nav-links" aria-label="Primary navigation">
+          {primaryNavItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
         <div className="nav-actions">
           <button
             type="button"
@@ -257,8 +291,55 @@ function Navbar({
               </button>
             </>
           )}
+          <button
+            type="button"
+            className="icon-button nav-menu-toggle"
+            onClick={() => setMobileMenuPath((prev) => (prev === location.pathname ? null : location.pathname))}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-drawer"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          >
+            {mobileMenuOpen ? <X size={18} strokeWidth={1.7} /> : <Menu size={18} strokeWidth={1.7} />}
+          </button>
         </div>
       </header>
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <>
+            <motion.div
+              className="nav-drawer-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileMenuPath(null)}
+              aria-hidden="true"
+            />
+            <motion.nav
+              id="mobile-nav-drawer"
+              className="nav-drawer"
+              aria-label="Mobile navigation"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {primaryNavItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/'}
+                  className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
+                  onClick={() => setMobileMenuPath(null)}
+                >
+                  <span>{item.label}</span>
+                  <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
+                </NavLink>
+              ))}
+            </motion.nav>
+          </>
+        )}
+      </AnimatePresence>
       <AuthModal
         mode={authMode}
         onClose={() => setAuthMode(null)}
