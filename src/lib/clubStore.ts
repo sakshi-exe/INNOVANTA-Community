@@ -1,5 +1,10 @@
 import { defaultAttendees, type Attendee } from '../data/attendees'
 import {
+  communityDepartments,
+  defaultOpenRoles,
+  type OpenRole,
+} from '../data/communityDepartments'
+import {
   defaultPastEvents,
   defaultUpcomingEvents,
   type PastEventHighlight,
@@ -28,7 +33,15 @@ export const CLUB_KEYS = {
   eventOps: 'innovanta-event-ops-v1',
   adminAccess: 'innovanta-admin-access-v1',
   teamMembers: 'innovanta-team-members-v1',
+  openRoles: 'innovanta-open-roles-v1',
+  newsletter: 'innovanta-newsletter-v1',
 } as const
+
+export interface NewsletterSubscriber {
+  email: string
+  interest: string
+  subscribedAt: string
+}
 
 export interface ClubTeamMember {
   id: string
@@ -110,15 +123,34 @@ export const defaultBroadcast: ClubBroadcast = {
 export const defaultRecruitmentConfig: RecruitmentConfig = {
   state: recruitmentStatus.state,
   cohortLabel: 'Cohort 2026',
-  openDepartments: [
-    'Technology & AI',
-    'Innovation & Projects',
-    'Research & Knowledge',
-    'Entrepreneurship & Startups',
-    'Events & Community',
-    'Partnerships & Outreach',
-  ],
+  openDepartments: communityDepartments.map((d) => d.title),
   note: 'Applications are reviewed on a rolling basis by INNOVANTA leads.',
+}
+
+export function loadOpenRoles(): OpenRole[] {
+  const parsed = readJson<OpenRole[]>(CLUB_KEYS.openRoles, defaultOpenRoles)
+  return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultOpenRoles
+}
+
+export function saveOpenRoles(roles: OpenRole[]): void {
+  writeJson(CLUB_KEYS.openRoles, roles)
+}
+
+export function loadNewsletterSubscribers(): NewsletterSubscriber[] {
+  const parsed = readJson<NewsletterSubscriber[]>(CLUB_KEYS.newsletter, [])
+  return Array.isArray(parsed) ? parsed : []
+}
+
+export function addNewsletterSubscriber(email: string, interest: string): NewsletterSubscriber[] {
+  const clean = email.trim().toLowerCase()
+  const existing = loadNewsletterSubscribers()
+  if (existing.some((s) => s.email === clean)) return existing
+  const next: NewsletterSubscriber[] = [
+    { email: clean, interest, subscribedAt: new Date().toISOString() },
+    ...existing,
+  ]
+  writeJson(CLUB_KEYS.newsletter, next)
+  return next
 }
 
 function readJson<T>(key: string, fallback: T): T {

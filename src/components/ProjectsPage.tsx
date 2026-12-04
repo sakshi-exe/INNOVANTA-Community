@@ -360,86 +360,154 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
           </div>
         ) : (
         <div className="projects-grid">
-          {filtered.map((project) => (
-            <article key={project.id} className="project-card">
-              <div className="project-card-top">
-                <div className="event-badges">
-                  <span
-                    className={`status ${
-                      project.status === 'Shipped'
-                        ? 'open'
-                        : project.status === 'Prototype'
-                          ? 'soon'
-                          : 'progress'
-                    }`}
-                  >
-                    {project.status}
-                  </span>
-                  {project.track && <span className="format-chip">{project.track}</span>}
+          {filtered.map((project) => {
+            const fallback = defaultProjects.find((d) => d.id === project.id)
+            const problemStatement =
+              project.problemStatement ??
+              fallback?.problemStatement ??
+              `Addressing student workflow and collaboration gaps in ${project.track || 'this domain'}.`
+            const proposedSolution =
+              project.proposedSolution ??
+              fallback?.proposedSolution ??
+              project.summary
+            const technologies = project.technologies?.length
+              ? project.technologies
+              : fallback?.technologies?.length
+                ? fallback.technologies
+                : [project.track || 'Student Build']
+            const demoUrl = project.demoUrl ?? fallback?.demoUrl
+            const repoUrl = project.repoUrl ?? fallback?.repoUrl
+            const normalizeHref = (raw: string | undefined, kind: 'github' | 'linkedin') => {
+              if (!raw) return undefined
+              const trimmed = raw.trim().replace(/^@/, '')
+              if (!trimmed) return undefined
+              if (/^https?:\/\//i.test(trimmed)) return trimmed
+              if (trimmed.includes('.')) return `https://${trimmed}`
+              return kind === 'github'
+                ? `https://github.com/${trimmed}`
+                : `https://www.linkedin.com/in/${trimmed}`
+            }
+
+            return (
+              <article key={project.id} className="project-card">
+                <div className="project-card-top">
+                  <div className="event-badges">
+                    <span
+                      className={`status ${
+                        project.status === 'Shipped'
+                          ? 'open'
+                          : project.status === 'Prototype'
+                            ? 'soon'
+                            : 'progress'
+                      }`}
+                    >
+                      {project.status}
+                    </span>
+                    {project.track && <span className="format-chip">{project.track}</span>}
+                  </div>
+
+                  <div className="project-card-links">
+                    {repoUrl && (
+                      <a
+                        href={repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="project-repo-link"
+                        aria-label={`${project.title} GitHub repository`}
+                      >
+                        <FolderGit2 size={14} strokeWidth={1.5} /> GitHub
+                        <ExternalLink size={12} strokeWidth={1.5} />
+                      </a>
+                    )}
+                    {demoUrl && (
+                      <a
+                        href={demoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="project-repo-link is-demo"
+                        aria-label={`${project.title} live demo`}
+                      >
+                        <Globe size={14} strokeWidth={1.5} /> Live Demo
+                        <ExternalLink size={12} strokeWidth={1.5} />
+                      </a>
+                    )}
+                  </div>
                 </div>
 
-                {project.repoUrl && (
-                  <a
-                    href={project.repoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="project-repo-link"
-                    aria-label={`${project.title} repository`}
-                  >
-                    <FolderGit2 size={15} strokeWidth={1.5} /> Repo
-                    <ExternalLink size={12} strokeWidth={1.5} />
-                  </a>
-                )}
-              </div>
+                <h3>{project.title}</h3>
+                <p className="project-summary">{project.summary}</p>
 
-              <h3>{project.title}</h3>
-              <p className="project-summary">{project.summary}</p>
-
-              <div className="project-team">
-                <span className="eyebrow">People working on this</span>
-                {project.contributors.length === 0 ? (
-                  <p className="project-team-empty">Open for collaborators — submit an idea above.</p>
-                ) : (
-                  <div className="contributor-list">
-                    {project.contributors.map((person) => (
-                      <div key={person.id} className="contributor-row">
-                        <div>
-                          <strong>{person.name}</strong>
-                          <small>{person.role}</small>
-                        </div>
-                        <div className="contributor-links">
-                          {person.linkedin && (
-                            <a
-                              href={person.linkedin}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={`${person.name} LinkedIn`}
-                              title="LinkedIn"
-                            >
-                              <Globe size={14} strokeWidth={1.5} />
-                              <span>LinkedIn</span>
-                            </a>
-                          )}
-                          {person.github && (
-                            <a
-                              href={person.github}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={`${person.name} GitHub`}
-                              title="GitHub"
-                            >
-                              <Code2 size={14} strokeWidth={1.5} />
-                              <span>GitHub</span>
-                            </a>
-                          )}
-                        </div>
+                {(problemStatement || proposedSolution) && (
+                  <div className="project-brief">
+                    {problemStatement && (
+                      <div>
+                        <span className="eyebrow">Problem Statement</span>
+                        <p>{problemStatement}</p>
                       </div>
+                    )}
+                    {proposedSolution && (
+                      <div>
+                        <span className="eyebrow">Proposed Solution</span>
+                        <p>{proposedSolution}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {technologies.length > 0 && (
+                  <div className="project-tech-row" aria-label="Technologies and domain">
+                    {technologies.map((tech) => (
+                      <span key={tech} className="format-chip">{tech}</span>
                     ))}
                   </div>
                 )}
-              </div>
-            </article>
-          ))}
+
+                <div className="project-team">
+                  <span className="eyebrow">Team &amp; Contributors</span>
+                  {project.contributors.length === 0 ? (
+                    <p className="project-team-empty">Open for collaborators — submit an idea above.</p>
+                  ) : (
+                    <div className="contributor-list">
+                      {project.contributors.map((person) => (
+                        <div key={person.id} className="contributor-row">
+                          <div>
+                            <strong>{person.name}</strong>
+                            <small>{person.role}</small>
+                          </div>
+                          <div className="contributor-links">
+                            {normalizeHref(person.linkedin, 'linkedin') && (
+                              <a
+                                href={normalizeHref(person.linkedin, 'linkedin')}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`${person.name} LinkedIn`}
+                                title="LinkedIn"
+                              >
+                                <Globe size={14} strokeWidth={1.5} />
+                                <span>LinkedIn</span>
+                              </a>
+                            )}
+                            {normalizeHref(person.github, 'github') && (
+                              <a
+                                href={normalizeHref(person.github, 'github')}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`${person.name} GitHub`}
+                                title="GitHub"
+                              >
+                                <Code2 size={14} strokeWidth={1.5} />
+                                <span>GitHub</span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+            )
+          })}
         </div>
         )}
       </div>

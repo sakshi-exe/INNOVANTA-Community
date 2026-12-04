@@ -15,8 +15,12 @@ export interface ProjectItem {
   track: string
   status: ProjectStatus
   summary: string
+  problemStatement?: string
+  proposedSolution?: string
+  technologies?: string[]
   contributors: ProjectContributor[]
   repoUrl?: string
+  demoUrl?: string
 }
 
 export interface ProjectSubmission {
@@ -43,7 +47,13 @@ export const defaultProjects: ProjectItem[] = [
     status: 'In progress',
     summary:
       'An open-source campus knowledge assistant indexing student research notes, lab schedules, and community announcements.',
+    problemStatement:
+      'Students miss lab timings, project calls, and study resources scattered across chat groups and PDFs.',
+    proposedSolution:
+      'A lightweight retrieval assistant indexing verified club notes and schedules with source citations.',
+    technologies: ['TypeScript', 'Python', 'RAG', 'Vector Search'],
     repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
+    demoUrl: 'https://innovanta-community.vercel.app/',
     contributors: [
       {
         id: 'c-1',
@@ -68,6 +78,12 @@ export const defaultProjects: ProjectItem[] = [
     status: 'Prototype',
     summary:
       'Modular low-cost sensor node kit for student IoT workshops, complete with open schematics and browser telemetry.',
+    problemStatement:
+      'Beginners struggle with expensive dev boards and fragile breadboard wiring during hands-on IoT sprints.',
+    proposedSolution:
+      'Plug-and-play open-schematic sensor nodes paired with a zero-install WebSerial telemetry dashboard.',
+    technologies: ['ESP32', 'WebSerial', 'KiCad', 'React'],
+    repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
     contributors: [
       {
         id: 'c-3',
@@ -92,7 +108,13 @@ export const defaultProjects: ProjectItem[] = [
     status: 'Shipped',
     summary:
       'Community event hub featuring an interactive schedule calendar, digital QR event passes, and door check-in workflow.',
+    problemStatement:
+      'Manual spreadsheet RSVPs and slow door check-ins create bottlenecks at student-run hackathons and mixers.',
+    proposedSolution:
+      'Unified event calendar, instant digital QR passes, and offline-ready door scanner with live attendance counts.',
+    technologies: ['React', 'TypeScript', 'Supabase', 'QR Check-In'],
     repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
+    demoUrl: 'https://innovanta-community.vercel.app/events',
     contributors: [
       {
         id: 'c-5',
