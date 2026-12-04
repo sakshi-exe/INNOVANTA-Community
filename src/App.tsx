@@ -10,6 +10,7 @@ import {
 import { IntroSplash } from './components/IntroSplash'
 import { EventsPage } from './components/EventsPage'
 import { ProjectsPage } from './components/ProjectsPage'
+import { CommunityPage } from './components/CommunityPage'
 import { RadialNav } from './components/RadialNav'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import {
@@ -23,11 +24,9 @@ import { AdminCommandCenter } from './components/admin/AdminCommandCenter'
 import {
   loadClubBroadcast,
   loadOpportunities,
-  loadRecruitmentConfig,
   loadUpcomingEvents,
 } from './lib/clubStore'
 import { isSupabaseConfigured } from './lib/supabase'
-import { communityDepartments } from './data/communityDepartments'
 import { opportunityCategories } from './data/opportunities'
 import {
   AuthModal,
@@ -530,62 +529,7 @@ function Opportunities() {
 }
 
 function Community() {
-  const communitySignupUrl =
-    'https://docs.google.com/forms/d/e/1FAIpQLSczCWey4lBtcnEA6KGtdr54m03EU6zxE84C6eJOOj3pQwy7nQ/viewform?usp=header'
-  const recruitment = loadRecruitmentConfig()
-
-  return (
-    <PageTitle
-      eyebrow="Community and departments"
-      script="There is a place for you here"
-      title="Bring your curiosity, build with others"
-      intro="Join the wider ecosystem or explore departments and team roles across INNOVANTA."
-    >
-      <section className="pillar-grid">
-        {communityDepartments.map(({ icon: Icon, title, description }, i) => {
-          const isOpen = recruitment.openDepartments.includes(title)
-          return (
-            <TiltCard key={title} className="pillar-card" delay={i * 0.04}>
-              <span className="card-index">0{i + 1}</span>
-              <div className="pillar-icon-wrap">
-                <Icon size={22} strokeWidth={1.5} />
-              </div>
-              <h3>{title}</h3>
-              <p className="opp-card-desc">{description}</p>
-              <span className={`status ${isOpen && recruitment.state === 'open' ? 'open' : 'soon'}`} style={{ marginTop: 14 }}>
-                {isOpen && recruitment.state === 'open' ? 'Recruiting' : 'Paused'}
-              </span>
-            </TiltCard>
-          )
-        })}
-      </section>
-
-      <div className="recruit-banner">
-        <div>
-          <span className={`status ${recruitment.state === 'open' ? 'open' : recruitment.state === 'closed' ? 'closed' : 'soon'}`}>
-            {recruitment.state === 'open'
-              ? 'Recruitment open'
-              : recruitment.state === 'closed'
-                ? 'Recruitment closed'
-                : 'To be announced'}
-          </span>
-          <h2 className="recruit-title">Team recruitment · {recruitment.cohortLabel}</h2>
-          <p className="past-description">
-            We are looking for curious minds across engineering, design, research, and community
-            operations who want to build and create impact.
-          </p>
-        </div>
-        <a
-          className="solid-button"
-          href={communitySignupUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Join the team <ArrowRight size={16} strokeWidth={1.5} />
-        </a>
-      </div>
-    </PageTitle>
-  )
+  return <CommunityPage PageTitle={PageTitle} />
 }
 
 function AdminHub({ user }: { user: AuthUser | null }) {
