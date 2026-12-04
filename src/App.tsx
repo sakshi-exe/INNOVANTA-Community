@@ -57,6 +57,14 @@ import {
 import { isSupabaseConfigured } from './lib/supabase'
 import { opportunityCategories } from './data/opportunities'
 import {
+  aboutMission,
+  aboutVision,
+  corePhilosophy,
+  executiveTeam,
+  longTermPillars,
+  longTermVisionStatement,
+} from './data/about'
+import {
   AuthModal,
   formatRoleLabel,
   normalizeRole,
@@ -472,21 +480,103 @@ function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: strin
 }
 
 function About() {
-  return <PageTitle eyebrow="ABOUT INNOVANTA" script="Our story" title="A COMMUNITY BUILT TO CREATE." intro="INNOVANTA brings together people who believe meaningful progress starts with curiosity, collaboration, and action.">
-    <div className="about-grid">
-      {[
-        ['01', 'Manifest', 'Imagine possibilities. Give shape to ambitious ideas and make room for experimentation.'],
-        ['02', 'Build', 'Turn ideas into action through projects, research, events, and interdisciplinary collaboration.'],
-        ['03', 'Impact', 'Create meaningful change in communities, institutions, and the wider innovation ecosystem.'],
-      ].map(([num, heading, body], i) => (
-        <TiltCard key={num} className="about-card" delay={i * 0.1}>
-          <span>{num}</span>
-          <h2>{heading}</h2>
-          <p>{body}</p>
-        </TiltCard>
-      ))}
-    </div>
-  </PageTitle>
+  return (
+    <PageTitle
+      eyebrow="ABOUT INNOVANTA"
+      script="Identity & Direction"
+      title="A COMMUNITY BUILT TO CREATE."
+      intro="Explain the identity, philosophy, leadership, and long-term direction of the INNOVANTA student-led innovation ecosystem."
+    >
+      {/* Section 3.1 & 3.2 — Mission & Vision */}
+      <section className="about-mv-grid" aria-label="Mission and Vision">
+        <article className="about-mv-card">
+          <span className="eyebrow">SECTION 3.1 · OUR MISSION</span>
+          <h2>Empowering student builders</h2>
+          <p>{aboutMission}</p>
+        </article>
+        <article className="about-mv-card">
+          <span className="eyebrow">SECTION 3.2 · OUR VISION</span>
+          <h2>Connecting talent, ideas &amp; technology</h2>
+          <p>{aboutVision}</p>
+        </article>
+      </section>
+
+      {/* Section 3.3 — Core Philosophy */}
+      <section className="about-block" aria-label="Core Philosophy">
+        <div className="about-block-head">
+          <span className="eyebrow">SECTION 3.3 · CORE PHILOSOPHY</span>
+          <h2>MANIFEST. BUILD. IMPACT.</h2>
+        </div>
+        <div className="about-grid">
+          {corePhilosophy.map((item, i) => (
+            <TiltCard key={item.num} className="about-card" delay={i * 0.08}>
+              <span>{item.num}</span>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+            </TiltCard>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 3.4 — Executive Team */}
+      <section className="about-block" aria-label="Executive Team">
+        <div className="about-block-head">
+          <span className="eyebrow">SECTION 3.4 · EXECUTIVE TEAM</span>
+          <h2>Founding &amp; executive leadership</h2>
+        </div>
+        <div className="exec-grid">
+          {executiveTeam.map((leader) => (
+            <article key={leader.id} className="exec-card">
+              <div className="exec-card-top">
+                <img
+                  src={leader.photoUrl}
+                  alt={leader.name}
+                  className="exec-avatar"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div className="exec-identity">
+                  <h3>{leader.name}</h3>
+                  <span className="exec-role">{leader.designation}</span>
+                </div>
+              </div>
+              <p>{leader.bio}</p>
+              {leader.linkedin && (
+                <a
+                  href={leader.linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="exec-linkedin"
+                >
+                  LinkedIn Profile <ArrowRight size={13} strokeWidth={1.6} />
+                </a>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 3.5 — Long-Term Vision */}
+      <section className="about-longterm" aria-label="Long-Term Vision">
+        <span className="eyebrow">SECTION 3.5 · LONG-TERM VISION</span>
+        <h2>Expanding student opportunities</h2>
+        <p>{longTermVisionStatement}</p>
+        <div className="about-longterm-tags">
+          {longTermPillars.map((pillar) => (
+            <span key={pillar} className="format-chip">{pillar}</span>
+          ))}
+        </div>
+        <div className="about-longterm-actions">
+          <Link className="solid-button" to="/community">
+            Join INNOVANTA <ArrowRight size={15} strokeWidth={1.5} />
+          </Link>
+          <Link className="outline-button" to="/collaborate">
+            Partner with Us <ArrowRight size={15} strokeWidth={1.5} />
+          </Link>
+        </div>
+      </section>
+    </PageTitle>
+  )
 }
 
 function Projects({ userRole }: { userRole?: UserRole }) {
