@@ -679,6 +679,7 @@ export function EventsPage({
   }
 
   return (
+    <>
     <PageTitle
       eyebrow="Events"
       script="Moments and memories"
@@ -986,6 +987,7 @@ export function EventsPage({
           </div>
         </section>
       )}
+    </PageTitle>
 
       {/* Registration Modal */}
       <AnimatePresence>
@@ -1138,7 +1140,7 @@ export function EventsPage({
       <AnimatePresence>
         {!supabaseEnabled && adminOpen && isAdmin && (
           <motion.div
-            className="modal-backdrop"
+            className="modal-backdrop admin-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1489,7 +1491,6 @@ export function EventsPage({
           onOpenCheckIn={() => void openCheckInDesk()}
         />
       )}
-
-    </PageTitle>
+    </>
   )
 }

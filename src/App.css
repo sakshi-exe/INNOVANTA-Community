@@ -499,7 +499,7 @@ footer { position:relative; z-index:2; border-top: 1px solid #352b25; padding: 3
 .media-preview-stage span { font:500 11px var(--mono); max-width:340px; line-height:1.6; }
 
 /* Admin Drawer */
-.admin-drawer { position:fixed; top:0; right:0; bottom:0; width:min(460px, 100vw); background:var(--card); border-left:1px solid var(--border); padding:28px; overflow-y:auto; display:flex; flex-direction:column; gap:18px; box-shadow:-20px 0 60px rgba(0,0,0,0.35); }
+.admin-drawer { position:fixed; top:64px; right:0; bottom:0; width:min(460px, 100vw); background:var(--card); border-left:1px solid var(--border); padding:28px; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:18px; box-shadow:-20px 0 60px rgba(0,0,0,0.35); }
 .admin-drawer-head { display:flex; align-items:flex-start; justify-content:space-between; }
 .admin-drawer-head .eyebrow { margin-bottom:4px; }
 .admin-drawer-head h3 { margin:0; font:600 24px var(--heading); }
@@ -2190,8 +2190,8 @@ html.theme-transitioning .pillar-card {
 .registration-error,.checkin-error,.admin-request-error,.pass-copy-error { margin:0; padding:10px 12px; border:1px solid color-mix(in srgb,#b55252 45%,var(--border)); background:color-mix(in srgb,#b55252 8%,var(--card)); color:var(--text); font:500 12px/1.5 var(--serif); overflow-wrap:anywhere; }
 .admin-request-notice { margin:0; padding:10px 12px; border:1px solid color-mix(in srgb,#28705c 45%,var(--border)); background:color-mix(in srgb,#28705c 8%,var(--card)); color:var(--text); font:500 12px/1.5 var(--serif); overflow-wrap:anywhere; }
 
-.admin-backdrop { z-index:90; display:block; padding:0; }
-.admin-drawer { border-radius:16px 0 0 16px; }
+.admin-backdrop { z-index:90; top:64px; display:block; padding:0; }
+.admin-drawer { border-radius:16px 0 0 16px; border-top:1px solid var(--border); }
 .admin-drawer-head-actions { display:flex; align-items:center; gap:8px; }
 .admin-drawer-head-actions .modal-close { position:static; flex-shrink:0; }
 .admin-event-tabs { display:flex; gap:6px; border-bottom:1px solid var(--border); }
@@ -2284,7 +2284,8 @@ html.theme-transitioning .pillar-card {
   .event-row .poster-card { min-height:220px; }
   .event-cta-col { grid-column:1; }
   .admin-two-col { grid-template-columns:1fr; }
-  .admin-drawer { width:100vw; border-radius:0; padding:22px 18px; }
+  .admin-backdrop { top:60px; }
+  .admin-drawer { top:60px; width:100vw; border-radius:0; padding:22px 18px; }
   .gallery-modal { width:100%; max-height:92vh; padding:20px 14px; }
   .checkin-modal { padding:24px 16px; }
   .checkin-head-actions { width:100%; }
