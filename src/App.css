@@ -99,7 +99,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 .navbar { min-height: 64px; padding: 6px 4.2%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: clamp(12px, 1.8vw, 24px); position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
-.logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; overflow: hidden; border-radius: 8px; }
+.logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; }
 .logo img { width: 50px; height: 50px; object-fit: contain; display: block; }
 .primary-nav { display:flex; align-items:center; justify-content:center; gap:clamp(0px, .7vw, 10px); min-width:0; }
 .primary-nav-link { padding:8px 7px; border-radius:6px; color:var(--muted); font:500 12px var(--heading); white-space:nowrap; transition:color .18s ease, background-color .18s ease; }
@@ -190,7 +190,7 @@ a { color: inherit; text-decoration: none; }
 .infinity-art svg { width:100%; animation:breathe 12s ease-in-out infinite alternate; }
 @keyframes breathe { from { transform:scale(.98) rotate(-1deg) } to { transform:scale(1.03) rotate(1deg) } }
 .hero-copy { position:relative; z-index:2; text-align:center; width:min(900px,88vw); margin-top:-12px; }
-.hero-official-logo { display:block; width:min(190px,42vw); height:auto; aspect-ratio:898 / 768; margin:0 auto 18px; object-fit:contain; }
+.hero-official-logo { display:block; width:min(210px,55vw); height:auto; margin:0 auto 18px; object-fit:contain; }
 .eyebrow { display:block; font:500 12px var(--mono); color:var(--muted); margin-bottom:16px; }
 .hero h1 { font:600 clamp(40px,6vw,80px)/.96 var(--heading); letter-spacing:-0.02em; margin:20px 0 24px; }
 .hero h1 em {

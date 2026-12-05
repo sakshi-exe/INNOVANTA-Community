@@ -85,7 +85,7 @@ function Logo() {
   return (
     <Link className="logo" to="/" aria-label="INNOVANTA home">
       <motion.img
-        src="/assets/innovanta-symbol.png"
+        src="/favicon.png"
         alt=""
         whileHover={{ rotate: 8, scale: 1.06 }}
         transition={{ type: 'spring', stiffness: 320, damping: 18 }}
@@ -339,7 +339,7 @@ function Home() {
       >
         <img
           className="hero-official-logo"
-          src="/assets/innovanta-logo.png"
+          src="/assets/innovanta-wordmark.png"
           alt="INNOVANTA — Manifest. Build. Impact."
         />
         <span className="eyebrow">An open innovation ecosystem</span>
