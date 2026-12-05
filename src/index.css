@@ -1,7 +1,23 @@
-:root { font-family: var(--heading, 'Space Grotesk', sans-serif); font-synthesis: none; text-rendering: optimizeLegibility; }
-* { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+:root {
+  font-family: var(--heading, 'Space Grotesk', sans-serif);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* { box-sizing: border-box; }
+
 html { scroll-behavior: smooth; }
-body { margin: 0; min-width: 320px; }
+
+body {
+  min-width: 320px;
+  margin: 0;
+  font-family: var(--heading, 'Space Grotesk', sans-serif);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
 button, input, textarea, select { font: inherit; }
 input, textarea, select { -webkit-user-select: text; user-select: text; }
 button, a { -webkit-tap-highlight-color: transparent; }

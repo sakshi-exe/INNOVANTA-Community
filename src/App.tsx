@@ -361,8 +361,8 @@ function Home() {
         <SectionHeading eyebrow="About INNOVANTA" script="An ecosystem for the curious" title="Where vision meets execution" />
         <motion.p
           className="intro-text"
-          initial={{ opacity: 0, x: 24 }}
-          whileInView={{ opacity: 1, x: 0 }}
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.3 }}
           transition={{ duration: 0.7, delay: 0.12 }}
         >
@@ -512,7 +512,7 @@ function About() {
       eyebrow="ABOUT INNOVANTA"
       script="Identity & Direction"
       title="A COMMUNITY BUILT TO CREATE."
-      intro="Explain the identity, philosophy, leadership, and long-term direction of the INNOVANTA student-led innovation ecosystem."
+      intro="INNOVANTA brings students together across technology, research, design, and entrepreneurship to turn shared curiosity into meaningful work."
     >
       {/* Section 3.1 & 3.2 — Mission & Vision */}
       <section className="about-mv-grid" aria-label="Mission and Vision">
@@ -783,10 +783,10 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
       <div className="footer-inner">
         <div className="footer-brand">
           <Link to="/" aria-label="INNOVANTA home">
-            <img src="/assets/innovanta-logo.png" alt="INNOVANTA — Manifest. Build. Impact." loading="lazy" decoding="async" />
+            <img src="/assets/innovanta-footer-logo.png" alt="INNOVANTA — Manifest. Build. Impact." loading="lazy" decoding="async" />
           </Link>
           <p className="footer-tagline">
-            A student-led ecosystem turning curiosity into real-world engineering, design, and ventures.
+            A student-led ecosystem building ideas into engineering, design, and ventures.
           </p>
           <span className="footer-news-label">Community Dispatch</span>
           {subscribed ? (
@@ -816,20 +816,10 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
             <Link to="/projects">Projects</Link>
           </div>
           <div>
-            <span>Ecosystem</span>
+            <span>Get involved</span>
             <Link to="/community">Community</Link>
             <Link to="/collaborate">Collaborate</Link>
             <Link to="/contact">Contact</Link>
-          </div>
-          <div>
-            <span>Quick Actions</span>
-            {onOpenSearch && (
-              <button type="button" className="footer-link-btn" onClick={onOpenSearch}>
-                <Search size={13} /> Search site
-              </button>
-            )}
-            <Link to="/community">Join a Team</Link>
-            <Link to="/collaborate">Partner with Us</Link>
           </div>
         </div>
 
@@ -864,15 +854,15 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
                 <circle cx="4" cy="4" r="2" />
               </svg>
             </motion.a>
-            <motion.a
-              whileHover={{ y: -3, scale: 1.06 }}
-              href="mailto:hello@innovanta.org"
-              aria-label="Email INNOVANTA"
-              title="Email INNOVANTA"
-            >
-              <Mail size={16} strokeWidth={1.7} />
-            </motion.a>
           </div>
+          <a className="footer-contact-link" href="mailto:hello@innovanta.org">
+            <Mail size={15} strokeWidth={1.7} /> hello@innovanta.org
+          </a>
+          {onOpenSearch && (
+            <button type="button" className="footer-link-btn" onClick={onOpenSearch}>
+              <Search size={14} /> Search site
+            </button>
+          )}
           <button
             type="button"
             className="footer-top-btn"
@@ -899,8 +889,6 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
           >
             {dntActive ? 'Privacy: DNT Respected' : `Analytics: ${analyticsOn ? 'Anonymous On' : 'Opted Out'}`}
           </button>
-          <i className="footer-live-dot" aria-hidden="true" />
-          Student-led innovation collective
         </span>
       </div>
     </footer>
