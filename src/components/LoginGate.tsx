@@ -1,17 +1,11 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, X } from 'lucide-react'
-import {
-  ACCOUNTS_STORAGE_KEY,
-  ADMIN_PASSCODE,
-  normalizeRole,
-  type AuthUser,
-  type UserRole,
-} from './AuthModal'
+import { useAuth } from '../auth/AuthProvider'
 
 interface LoginGateProps {
   open: boolean
-  onSuccess: (user: AuthUser) => void
+  onSuccess: () => void
   onSkip: () => void
 }
 
@@ -39,114 +33,76 @@ function GoogleMark() {
 }
 
 export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
+  const { configured, signIn, signInWithGoogle, signUp } = useAuth()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [googleMode, setGoogleMode] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [role, setRole] = useState<UserRole>('builder')
-  const [adminCode, setAdminCode] = useState('')
   const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   if (!open) return null
 
   const switchMode = (next: 'login' | 'signup') => {
     setMode(next)
-    setGoogleMode(false)
     setError('')
+    setStatus('')
+    setPassword('')
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     setError('')
-    const trimmedEmail = email.trim().toLowerCase()
-    const trimmedName = name.trim()
+    setStatus('')
 
-    if (!trimmedEmail) {
-      setError('Please enter your email address.')
+    if (!configured) {
+      setError('Supabase authentication is not configured.')
+      return
+    }
+    if (mode === 'signup' && !name.trim()) {
+      setError('Please enter your full name.')
+      return
+    }
+    if (mode === 'signup' && password.length < 8) {
+      setError('Choose a password with at least 8 characters.')
       return
     }
 
-    if (googleMode) {
-      if (!trimmedName) {
-        setError('Please enter your name for Google sign-in.')
-        return
-      }
-      onSuccess({
-        name: trimmedName,
-        email: trimmedEmail,
-        role: 'member',
-        provider: 'google',
-      })
-      return
-    }
-
-    if (!password.trim()) {
-      setError('Please enter your password.')
-      return
-    }
-
-    let accounts: Array<AuthUser & { password: string }> = []
+    setSubmitting(true)
     try {
-      const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
-      if (raw) accounts = JSON.parse(raw)
-    } catch {
-      accounts = []
+      if (mode === 'signup') {
+        const hasSession = await signUp(name, email, password)
+        if (!hasSession) {
+          setStatus('Check your email to verify your account, then sign in to continue.')
+          return
+        }
+      } else {
+        await signIn(email, password)
+      }
+      onSuccess()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Authentication failed. Please try again.')
+    } finally {
+      setSubmitting(false)
     }
+  }
 
-    if (mode === 'signup') {
-      if (!trimmedName) {
-        setError('Please enter your full name.')
-        return
-      }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters.')
-        return
-      }
-      if (role === 'admin' && adminCode !== ADMIN_PASSCODE) {
-        setError('Invalid admin passcode for Admin role.')
-        return
-      }
-      if (accounts.some((a) => a.email === trimmedEmail)) {
-        setError('An account with this email already exists. Switch to Log in.')
-        return
-      }
-      const created: AuthUser & { password: string } = {
-        name: trimmedName,
-        email: trimmedEmail,
-        role,
-        provider: 'email',
-        password,
-      }
-      try {
-        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify([...accounts, created]))
-      } catch {
-        // ignore
-      }
-      onSuccess({ name: created.name, email: created.email, role: created.role, provider: 'email' })
+  const handleGoogleSignIn = async () => {
+    setError('')
+    setStatus('')
+    if (!configured) {
+      setError('Supabase authentication is not configured.')
       return
     }
 
-    // Login mode
-    const found = accounts.find((a) => a.email === trimmedEmail)
-    if (found && found.password !== password) {
-      setError('Incorrect password for this account.')
-      return
+    setSubmitting(true)
+    try {
+      await signInWithGoogle()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Google sign-in failed. Please try again.')
+      setSubmitting(false)
     }
-    const loggedIn: AuthUser = found
-      ? {
-          name: found.name,
-          email: found.email,
-          role: normalizeRole(found.role),
-          provider: found.provider ?? 'email',
-        }
-      : {
-          name: trimmedEmail.split('@')[0],
-          email: trimmedEmail,
-          role: 'member',
-          provider: 'email',
-        }
-    onSuccess(loggedIn)
   }
 
   return (
@@ -190,131 +146,92 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             and collaborate on projects.
           </p>
 
-          {!googleMode && (
-            <div className="auth-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                className={mode === 'login' ? 'active' : ''}
-                onClick={() => switchMode('login')}
-              >
-                Log in
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'signup'}
-                className={mode === 'signup' ? 'active' : ''}
-                onClick={() => switchMode('signup')}
-              >
-                Sign up
-              </button>
-            </div>
-          )}
+          <div className="auth-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              className={mode === 'login' ? 'active' : ''}
+              onClick={() => switchMode('login')}
+            >
+              Log in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signup'}
+              className={mode === 'signup' ? 'active' : ''}
+              onClick={() => switchMode('signup')}
+            >
+              Sign up
+            </button>
+          </div>
 
-          {!googleMode ? (
-            <>
-              <button
-                type="button"
-                className="google-login-btn"
-                onClick={() => {
-                  setError('')
-                  setGoogleMode(true)
-                }}
-              >
-                <GoogleMark />
-                <span>Continue with Google</span>
-              </button>
+          <button
+            type="button"
+            className="google-login-btn"
+            onClick={() => void handleGoogleSignIn()}
+            disabled={!configured || submitting}
+          >
+            <GoogleMark />
+            <span>{submitting ? 'Connecting…' : 'Continue with Google'}</span>
+          </button>
 
-              <div className="login-divider">
-                <span>or use email</span>
-              </div>
-            </>
-          ) : (
-            <div className="google-banner-note">
-              <GoogleMark />
-              <span>Google sign-in — enter your Google name and email</span>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => {
-                  setError('')
-                  setGoogleMode(false)
-                }}
-              >
-                Back
-              </button>
-            </div>
+          <div className="login-divider">
+            <span>or use email</span>
+          </div>
+
+          {!configured && (
+            <p className="auth-error" role="alert">
+              Supabase authentication is not configured.
+            </p>
           )}
+          {status && <p className="login-gate-copy" role="status">{status}</p>}
 
           <form className="modal-form" onSubmit={handleSubmit}>
-            {(googleMode || mode === 'signup') && (
+            {mode === 'signup' && (
               <label>
                 Full name
                 <input
                   required
+                  autoComplete="name"
                   placeholder="Your full name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(event) => setName(event.target.value)}
                 />
               </label>
             )}
 
             <label>
-              {googleMode ? 'Google email ID' : 'Email address'}
+              Email address
               <input
                 required
                 type="email"
-                placeholder={googleMode ? 'you@gmail.com' : 'you@domain.com'}
+                autoComplete="email"
+                placeholder="you@domain.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(event) => setEmail(event.target.value)}
               />
             </label>
 
-            {!googleMode && mode === 'signup' && (
-              <>
-                <label>
-                  Role
-                  <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-                    <option value="member">Member (Events &amp; Community)</option>
-                    <option value="builder">Builder (Projects &amp; Collaboration)</option>
-                    <option value="admin">Admin (Manage Events, Passes &amp; Projects)</option>
-                  </select>
-                </label>
-                {role === 'admin' && (
-                  <label>
-                    Admin passcode
-                    <input
-                      required
-                      type="password"
-                      placeholder="Enter admin passcode"
-                      value={adminCode}
-                      onChange={(e) => setAdminCode(e.target.value)}
-                    />
-                  </label>
-                )}
-              </>
-            )}
+            <label>
+              Password
+              <input
+                required
+                type="password"
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                minLength={mode === 'signup' ? 8 : undefined}
+                placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
 
-            {!googleMode && (
-              <label>
-                Password
-                <input
-                  required
-                  type="password"
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-            )}
+            {error && <p className="auth-error" role="alert">{error}</p>}
 
-            {error && <p className="auth-error">{error}</p>}
-
-            <button type="submit" className="solid-button">
-              {googleMode
-                ? 'Sign in with Google'
+            <button type="submit" className="solid-button" disabled={!configured || submitting}>
+              {submitting
+                ? 'Please wait…'
                 : mode === 'login'
                   ? 'Log in'
                   : 'Create account'}{' '}

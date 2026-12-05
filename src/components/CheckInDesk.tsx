@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Award,
   CheckCircle2,
   Download,
   QrCode,
@@ -10,29 +11,29 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import type { Attendee } from '../data/attendees'
-import type { UpcomingEvent } from '../data/events'
+import type { Attendee, AttendeeEvent } from '../data/attendees'
 import { DigitalPassCard } from './DigitalPassCard'
 
 interface CheckInDeskProps {
   open: boolean
-  events: UpcomingEvent[]
+  events: AttendeeEvent[]
   attendees: Attendee[]
+  loadError?: string
   onClose: () => void
-  onCheckInByCode: (code: string) => { ok: boolean; message: string }
-  onToggleCheckIn: (id: string) => void
+  onCheckInByCode: (code: string) => Promise<Attendee>
+  onToggleCheckIn: (id: string, checkedIn: boolean) => Promise<Attendee>
   onAddAttendee: (payload: {
     eventId: string
     name: string
     email: string
-    interest?: string
-  }) => Attendee
+  }) => Promise<Attendee>
 }
 
 export function CheckInDesk({
   open,
   events,
   attendees,
+  loadError = '',
   onClose,
   onCheckInByCode,
   onToggleCheckIn,
@@ -43,10 +44,41 @@ export function CheckInDesk({
   const [ticketInput, setTicketInput] = useState('')
   const [scanFeedback, setScanFeedback] = useState<{ ok: boolean; text: string } | null>(null)
   const [inspectPass, setInspectPass] = useState<Attendee | null>(null)
+  const [certAttendee, setCertAttendee] = useState<Attendee | null>(null)
   const [showAdd, setShowAdd] = useState(false)
+  const [busyAction, setBusyAction] = useState('')
+
+  const downloadCertificate = (att: Attendee) => {
+    const safeName = att.name.replace(/[<>&"]/g, '')
+    const safeEvent = att.eventName.replace(/[<>&"]/g, '')
+    const safeDate = att.eventDate.replace(/[<>&"]/g, '')
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+  <rect width="1200" height="800" fill="#1d1816"/>
+  <rect x="36" y="36" width="1128" height="728" fill="none" stroke="#d9a34e" stroke-width="2"/>
+  <rect x="52" y="52" width="1096" height="696" fill="none" stroke="#544638" stroke-width="1"/>
+  <text x="100" y="130" fill="#d9a34e" font-family="monospace" font-size="18" letter-spacing="4">INNOVANTA · ATTENDANCE PROOF</text>
+  <text x="100" y="230" fill="#f3eadc" font-family="Georgia, serif" font-size="52">Certificate of Participation</text>
+  <text x="100" y="310" fill="#bba895" font-family="sans-serif" font-size="22">This verifies that</text>
+  <text x="100" y="390" fill="#ffffff" font-family="sans-serif" font-size="54" font-weight="700">${safeName}</text>
+  <text x="100" y="460" fill="#bba895" font-family="sans-serif" font-size="22">attended and checked into</text>
+  <text x="100" y="520" fill="#d9a34e" font-family="sans-serif" font-size="34" font-weight="600">${safeEvent}</text>
+  <text x="100" y="620" fill="#bba895" font-family="monospace" font-size="18">DATE: ${safeDate}   ·   TICKET: ${att.ticketCode}</text>
+  <text x="100" y="675" fill="#bba895" font-family="monospace" font-size="16">MANIFEST · BUILD · IMPACT</text>
+</svg>`
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `innovanta-certificate-${att.ticketCode}.svg`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
   const [addName, setAddName] = useState('')
   const [addEmail, setAddEmail] = useState('')
-  const [addEventId, setAddEventId] = useState(events[0]?.id ?? 'brew-and-build')
+  const [addEventId, setAddEventId] = useState(events[0]?.id ?? '')
+  const resolvedAddEventId = events.some((event) => event.id === addEventId)
+    ? addEventId
+    : events[0]?.id ?? ''
 
   const scoped = useMemo(() => {
     return selectedEventId === 'all'
@@ -69,12 +101,25 @@ export function CheckInDesk({
   const checkedInCount = scoped.filter((a) => a.status === 'CHECKED_IN').length
   const pct = activeTotal > 0 ? Math.round((checkedInCount / activeTotal) * 100) : 0
 
-  const handleScanSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!ticketInput.trim()) return
-    const res = onCheckInByCode(ticketInput.trim())
-    setScanFeedback({ ok: res.ok, text: res.message })
-    if (res.ok) setTicketInput('')
+  const handleScanSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const code = ticketInput.trim()
+    if (!code) return
+
+    setBusyAction('scan')
+    setScanFeedback(null)
+    try {
+      const attendee = await onCheckInByCode(code)
+      setScanFeedback({ ok: true, text: `${attendee.name} checked in for ${attendee.eventName}.` })
+      setTicketInput('')
+    } catch (caught) {
+      setScanFeedback({
+        ok: false,
+        text: caught instanceof Error ? caught.message : 'The ticket could not be checked in.',
+      })
+    } finally {
+      setBusyAction('')
+    }
   }
 
   const exportCsv = () => {
@@ -89,8 +134,12 @@ export function CheckInDesk({
       a.registeredAt,
       a.checkedInAt ?? '',
     ])
+    const escapeCell = (value: string) => {
+      const safeValue = /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value
+      return `"${safeValue.replace(/"/g, '""')}"`
+    }
     const csv = [headers, ...rows]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .map((row) => row.map(escapeCell).join(','))
       .join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -101,18 +150,45 @@ export function CheckInDesk({
     URL.revokeObjectURL(url)
   }
 
-  const handleQuickAdd = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!addName.trim() || !addEmail.trim()) return
-    const created = onAddAttendee({
-      eventId: addEventId,
-      name: addName.trim(),
-      email: addEmail.trim(),
-    })
-    setAddName('')
-    setAddEmail('')
-    setShowAdd(false)
-    setInspectPass(created)
+  const handleQuickAdd = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!addName.trim() || !addEmail.trim() || !resolvedAddEventId) return
+
+    setBusyAction('add')
+    setScanFeedback(null)
+    try {
+      const created = await onAddAttendee({
+        eventId: resolvedAddEventId,
+        name: addName.trim(),
+        email: addEmail.trim(),
+      })
+      setAddName('')
+      setAddEmail('')
+      setShowAdd(false)
+      setInspectPass(created)
+    } catch (caught) {
+      setScanFeedback({
+        ok: false,
+        text: caught instanceof Error ? caught.message : 'The attendee could not be added.',
+      })
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const toggleAttendee = async (attendee: Attendee) => {
+    setBusyAction(attendee.id)
+    setScanFeedback(null)
+    try {
+      await onToggleCheckIn(attendee.id, attendee.status !== 'CHECKED_IN')
+    } catch (caught) {
+      setScanFeedback({
+        ok: false,
+        text: caught instanceof Error ? caught.message : 'The attendee status could not be updated.',
+      })
+    } finally {
+      setBusyAction('')
+    }
   }
 
   if (!open) return null
@@ -144,10 +220,20 @@ export function CheckInDesk({
               <h3>Attendee pass &amp; check-in</h3>
             </div>
             <div className="checkin-head-actions">
-              <button type="button" className="outline-button" onClick={() => setShowAdd((v) => !v)}>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => setShowAdd((value) => !value)}
+                disabled={Boolean(busyAction) || events.length === 0}
+              >
                 <UserPlus size={14} strokeWidth={1.5} /> {showAdd ? 'Close form' : 'Add attendee'}
               </button>
-              <button type="button" className="outline-button" onClick={exportCsv}>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={exportCsv}
+                disabled={attendees.length === 0}
+              >
                 <Download size={14} strokeWidth={1.5} /> Export CSV
               </button>
               <button
@@ -161,7 +247,32 @@ export function CheckInDesk({
             </div>
           </div>
 
-          {inspectPass ? (
+          {certAttendee ? (
+            <div className="checkin-pass-inspect">
+              <div className="digital-pass" style={{ marginBottom: 16 }}>
+                <div className="pass-top">
+                  <span>INNOVANTA · ATTENDANCE PROOF</span>
+                  <span className="pass-status checked">VERIFIED ATTENDEE</span>
+                </div>
+                <div className="pass-details">
+                  <span className="pass-label">Awarded to</span>
+                  <strong>{certAttendee.name}</strong>
+                  <small>{certAttendee.email}</small>
+                  <span className="pass-label" style={{ marginTop: 8 }}>Event</span>
+                  <strong>{certAttendee.eventName}</strong>
+                  <small>{certAttendee.eventDate} · Ticket {certAttendee.ticketCode}</small>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button type="button" className="outline-button" onClick={() => setCertAttendee(null)}>
+                  Back to roster
+                </button>
+                <button type="button" className="solid-button" onClick={() => downloadCertificate(certAttendee)}>
+                  <Download size={14} strokeWidth={1.5} /> Download certificate (.svg)
+                </button>
+              </div>
+            </div>
+          ) : inspectPass ? (
             <div className="checkin-pass-inspect">
               <DigitalPassCard attendee={inspectPass} onDone={() => setInspectPass(null)} />
             </div>
@@ -202,30 +313,38 @@ export function CheckInDesk({
                 </div>
               </div>
 
+              {loadError && <p className="checkin-error" role="alert">{loadError}</p>}
+
               {showAdd && (
                 <form className="checkin-add-row" onSubmit={handleQuickAdd}>
                   <input
                     required
+                    maxLength={120}
                     placeholder="Attendee name"
                     value={addName}
                     onChange={(e) => setAddName(e.target.value)}
                   />
                   <input
                     required
+                    maxLength={254}
                     type="email"
                     placeholder="Email address"
                     value={addEmail}
                     onChange={(e) => setAddEmail(e.target.value)}
                   />
-                  <select value={addEventId} onChange={(e) => setAddEventId(e.target.value)}>
+                  <select
+                    aria-label="Select event for new pass"
+                    value={resolvedAddEventId}
+                    onChange={(e) => setAddEventId(e.target.value)}
+                  >
                     {events.map((ev) => (
                       <option key={ev.id} value={ev.id}>
                         {ev.name}
                       </option>
                     ))}
                   </select>
-                  <button type="submit" className="solid-button">
-                    Issue pass
+                  <button type="submit" className="solid-button" disabled={busyAction === 'add' || !resolvedAddEventId}>
+                    {busyAction === 'add' ? 'Saving…' : 'Issue pass'}
                   </button>
                 </form>
               )}
@@ -235,18 +354,20 @@ export function CheckInDesk({
                 <form className="checkin-scan-form" onSubmit={handleScanSubmit}>
                   <QrCode size={16} strokeWidth={1.5} />
                   <input
+                    aria-label="Enter Ticket ID"
                     placeholder="Enter Ticket ID (e.g. INV-BB-2089)"
                     value={ticketInput}
                     onChange={(e) => setTicketInput(e.target.value)}
                   />
-                  <button type="submit" className="solid-button">
-                    <UserCheck size={14} strokeWidth={1.5} /> Check in
+                  <button type="submit" className="solid-button" disabled={busyAction === 'scan'}>
+                    <UserCheck size={14} strokeWidth={1.5} /> {busyAction === 'scan' ? 'Checking…' : 'Check in'}
                   </button>
                 </form>
 
                 <div className="checkin-search-box">
                   <Search size={15} strokeWidth={1.5} />
                   <input
+                    aria-label="Search attendees by name, email, or ticket ID"
                     placeholder="Search name, email, or ticket ID"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
@@ -255,7 +376,7 @@ export function CheckInDesk({
               </div>
 
               {scanFeedback && (
-                <div className={`checkin-feedback ${scanFeedback.ok ? 'ok' : 'err'}`}>
+                <div className={`checkin-feedback ${scanFeedback.ok ? 'ok' : 'err'}`} role={scanFeedback.ok ? 'status' : 'alert'}>
                   <CheckCircle2 size={15} strokeWidth={1.5} />
                   <span>{scanFeedback.text}</span>
                 </div>
@@ -264,7 +385,9 @@ export function CheckInDesk({
               {/* Attendee List */}
               <div className="checkin-list">
                 {filtered.length === 0 ? (
-                  <div className="checkin-empty">No attendees match this filter.</div>
+                  <div className="checkin-empty">
+                    {loadError ? 'Attendee records could not be loaded.' : 'No attendees match this filter.'}
+                  </div>
                 ) : (
                   filtered.map((att) => (
                     <div key={att.id} className="checkin-row">
@@ -286,6 +409,15 @@ export function CheckInDesk({
                       </div>
 
                       <div className="checkin-row-actions">
+                        {att.status === 'CHECKED_IN' && (
+                          <button
+                            type="button"
+                            className="outline-button"
+                            onClick={() => setCertAttendee(att)}
+                          >
+                            <Award size={14} strokeWidth={1.5} /> Certificate
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="outline-button"
@@ -296,7 +428,8 @@ export function CheckInDesk({
                         <button
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                          onClick={() => onToggleCheckIn(att.id)}
+                          onClick={() => void toggleAttendee(att)}
+                          disabled={busyAction === att.id}
                         >
                           {att.status === 'CHECKED_IN' ? 'Undo' : 'Check in'}
                         </button>

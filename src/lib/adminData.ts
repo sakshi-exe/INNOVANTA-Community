@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Database, Json, TablesInsert, TablesUpdate } from './database.types'
+import type { Database, Json, Tables, TablesInsert, TablesUpdate } from './database.types'
 import { getSupabaseClient } from './supabase'
 
 export type AdminResource =
@@ -395,6 +395,50 @@ export async function fetchAdminRows(
   }
 }
 
+export async function fetchAdminEvents(): Promise<Tables<'events'>[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('events')
+    .select('*')
+    .order('calendar_date', { ascending: false })
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function uploadAdminEventPoster(eventId: string, file: File): Promise<string> {
+  const extensionByType: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+  }
+  const extension = extensionByType[file.type]
+  if (!extension) throw new Error('Choose a JPG, PNG, or WebP event image.')
+  if (file.size > 5 * 1024 * 1024) throw new Error('The event image must be 5 MB or smaller.')
+
+  const client = getSupabaseClient()
+  const path = `${eventId}/${crypto.randomUUID()}.${extension}`
+  const { error: uploadError } = await client.storage.from('event-media').upload(path, file, {
+    cacheControl: '3600',
+    contentType: file.type,
+    upsert: false,
+  })
+  if (uploadError) throw new Error(uploadError.message)
+
+  const { data } = client.storage.from('event-media').getPublicUrl(path)
+  const { error: updateError } = await client
+    .from('events')
+    .update({ poster_image: data.publicUrl })
+    .eq('id', eventId)
+    .select('id')
+    .single()
+
+  if (updateError) {
+    const { error: cleanupError } = await client.storage.from('event-media').remove([path])
+    const cleanupNotice = cleanupError ? ` The uploaded image could not be cleaned up: ${cleanupError.message}` : ''
+    throw new Error(`${updateError.message}${cleanupNotice}`)
+  }
+  return data.publicUrl
+}
+
 async function countRows(
   supabase: SupabaseClient<Database>,
   table: keyof Database['public']['Tables'],
@@ -512,10 +556,10 @@ export async function saveAdminRecord(
         outcomes: formList(form, 'outcomes'),
       } satisfies TablesUpdate<'events'>
       const result = id
-        ? await client.from('events').update(values).eq('id', id)
-        : await client.from('events').insert({ ...values, created_by: creatorId } satisfies TablesInsert<'events'>)
+        ? await client.from('events').update(values).eq('id', id).select('id').single()
+        : await client.from('events').insert({ ...values, created_by: creatorId } satisfies TablesInsert<'events'>).select('id').single()
       if (result.error) throw new Error(result.error.message)
-      return
+      return result.data.id
     }
     case 'projects': {
       const values = {

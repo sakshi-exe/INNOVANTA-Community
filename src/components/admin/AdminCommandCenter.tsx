@@ -1,0 +1,1743 @@
+import { useState, type FormEvent } from 'react'
+import {
+  Activity,
+  ArrowRight,
+  Bell,
+  Briefcase,
+  CalendarDays,
+  CheckCircle2,
+  Copy,
+  Download,
+  FolderGit2,
+  ImagePlus,
+  LayoutDashboard,
+  Megaphone,
+  Plus,
+  QrCode,
+  Rocket,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Users,
+  Wallet,
+} from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../../auth/AuthProvider'
+import {
+  defaultAttendees,
+  generateTicketCode,
+  type Attendee,
+} from '../../data/attendees'
+import { communityDepartments } from '../../data/communityDepartments'
+import {
+  defaultPastEvents,
+  defaultUpcomingEvents,
+  type PastEventHighlight,
+  type RegistrationStatus,
+  type UpcomingEvent,
+} from '../../data/events'
+import {
+  featuredOpportunities,
+  type OpportunityListing,
+  type OpportunityStatus,
+} from '../../data/opportunities'
+import {
+  defaultProjects,
+  defaultSubmissions,
+  type ProjectItem,
+  type ProjectStatus,
+  type ProjectSubmission,
+} from '../../data/projects'
+import type { RecruitmentState } from '../../data/recruitmentStatus'
+import {
+  appendAuditLog,
+  defaultBroadcast,
+  defaultEventOps,
+  defaultRecruitmentConfig,
+  defaultTeamMembers,
+  dispatchClubWebhook,
+  loadAttendees,
+  loadAuditLog,
+  loadClubBroadcast,
+  loadEventOpsMap,
+  loadOpportunities,
+  loadPastEvents,
+  loadProjects,
+  loadRecruitmentConfig,
+  loadSubmissions,
+  loadTeamMembers,
+  loadUpcomingEvents,
+  loadWebhookConfig,
+  saveAttendees,
+  saveClubBroadcast,
+  saveEventOpsMap,
+  saveOpportunities,
+  savePastEvents,
+  saveProjects,
+  saveRecruitmentConfig,
+  saveSubmissions,
+  saveTeamMembers,
+  saveUpcomingEvents,
+  saveWebhookConfig,
+  type AdminAuditEntry,
+  type ClubBroadcast,
+  type ClubTeamMember,
+  type EventBudgetItem,
+  type EventOpsData,
+  type RecruitmentConfig,
+  type WebhookConfig,
+} from '../../lib/clubStore'
+import { uploadEventImage } from '../../lib/imageUpload'
+import { isSupabaseConfigured } from '../../lib/supabase'
+import { CheckInDesk } from '../CheckInDesk'
+import { AdminDashboard } from './AdminDashboard'
+import './admin.css'
+
+type StudioTab =
+  | 'overview'
+  | 'events'
+  | 'checkin'
+  | 'projects'
+  | 'teams'
+  | 'opportunities'
+  | 'supabase'
+
+const STUDIO_TABS: { id: StudioTab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'overview', label: 'Club Control', icon: LayoutDashboard },
+  { id: 'events', label: 'Events & Gallery', icon: CalendarDays },
+  { id: 'checkin', label: 'Check-In Desk', icon: QrCode },
+  { id: 'projects', label: 'Projects & Ideas', icon: FolderGit2 },
+  { id: 'teams', label: 'Teams & Members', icon: Users },
+  { id: 'opportunities', label: 'Opportunities', icon: Briefcase },
+]
+
+const NEXT_EVENT_STATUS: Record<RegistrationStatus, RegistrationStatus> = {
+  OPEN: 'COMING SOON',
+  'COMING SOON': 'CLOSED',
+  CLOSED: 'OPEN',
+}
+
+const NEXT_PROJECT_STATUS: Record<ProjectStatus, ProjectStatus> = {
+  'In progress': 'Prototype',
+  Prototype: 'Shipped',
+  Shipped: 'In progress',
+}
+
+const NEXT_OPP_STATUS: Record<OpportunityStatus, OpportunityStatus> = {
+  open: 'pending',
+  pending: 'closed',
+  closed: 'open',
+}
+
+export function AdminCommandCenter({
+  adminName,
+  adminEmail,
+}: {
+  adminName?: string
+  adminEmail?: string
+}) {
+  const { profile } = useAuth()
+  const isAdmin = profile?.role === 'admin'
+  const [tab, setTab] = useState<StudioTab>('overview')
+  const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(loadUpcomingEvents)
+  const [past, setPast] = useState<PastEventHighlight[]>(loadPastEvents)
+  const [projects, setProjects] = useState<ProjectItem[]>(loadProjects)
+  const [submissions, setSubmissions] = useState<ProjectSubmission[]>(loadSubmissions)
+  const [attendees, setAttendees] = useState<Attendee[]>(loadAttendees)
+  const [broadcast, setBroadcast] = useState<ClubBroadcast>(loadClubBroadcast)
+  const [recruitment, setRecruitment] = useState<RecruitmentConfig>(loadRecruitmentConfig)
+  const [opportunities, setOpportunities] = useState<OpportunityListing[]>(loadOpportunities)
+  const [teamMembers, setTeamMembers] = useState<ClubTeamMember[]>(loadTeamMembers)
+  const [teamFilter, setTeamFilter] = useState<string>('All Teams')
+  const [teamSearch, setTeamSearch] = useState('')
+  const [tmName, setTmName] = useState('')
+  const [tmEmail, setTmEmail] = useState('')
+  const [tmTeam, setTmTeam] = useState<string>(communityDepartments[0].title)
+  const [tmRole, setTmRole] = useState('')
+  const [tmLeader, setTmLeader] = useState(false)
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null)
+  const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>(loadAuditLog)
+  const [podFilter, setPodFilter] = useState('All Pods')
+  const [webhooks, setWebhooks] = useState<WebhookConfig>(loadWebhookConfig)
+  const [eventOpsMap, setEventOpsMap] = useState<Record<string, EventOpsData>>(loadEventOpsMap)
+  const [budgetEventId, setBudgetEventId] = useState<string>(upcoming[0]?.id ?? '')
+  const [budgetLabel, setBudgetLabel] = useState('')
+  const [budgetCategory, setBudgetCategory] = useState<EventBudgetItem['category']>('Venue')
+  const [budgetEstimated, setBudgetEstimated] = useState('')
+  const [budgetActual, setBudgetActual] = useState('')
+  const [budgetSponsor, setBudgetSponsor] = useState('')
+
+  const [toast, setToast] = useState('')
+  const [checkInModalOpen, setCheckInModalOpen] = useState(false)
+
+  // Event creator state
+  const [evName, setEvName] = useState('')
+  const [evDate, setEvDate] = useState('')
+  const [evCalDate, setEvCalDate] = useState('')
+  const [evTime, setEvTime] = useState('')
+  const [evFormat, setEvFormat] = useState<'In-Person' | 'Online' | 'Hybrid'>('In-Person')
+  const [evVenue, setEvVenue] = useState('')
+  const [evDeadline, setEvDeadline] = useState('')
+  const [evStatus, setEvStatus] = useState<RegistrationStatus>('OPEN')
+  const [evPosterImage, setEvPosterImage] = useState('')
+  const [evDesc, setEvDesc] = useState('')
+  const [evUploading, setEvUploading] = useState(false)
+
+  // Past gallery upload state
+  const [galleryEventId, setGalleryEventId] = useState(past[0]?.id ?? '')
+  const [galleryCaption, setGalleryCaption] = useState('')
+  const [galleryUrl, setGalleryUrl] = useState('')
+
+  // Project creator state
+  const [projTitle, setProjTitle] = useState('')
+  const [projTrack, setProjTrack] = useState('Technology & AI')
+  const [projStatus, setProjStatus] = useState<ProjectStatus>('In progress')
+  const [projSummary, setProjSummary] = useState('')
+  const [projRepo, setProjRepo] = useState('')
+
+  // Opportunity creator state
+  const [oppTitle, setOppTitle] = useState('')
+  const [oppOrg, setOppOrg] = useState('')
+  const [oppCategory, setOppCategory] = useState('Internships')
+  const [oppDeadline, setOppDeadline] = useState('')
+  const [oppEligibility, setOppEligibility] = useState('Open to INNOVANTA members')
+  const [oppUrl, setOppUrl] = useState('')
+  const [oppDesc, setOppDesc] = useState('')
+
+  const actor = adminName || adminEmail || 'Admin'
+  const supabaseReady = isSupabaseConfigured()
+
+  const matchesPod = (value?: string) => {
+    if (podFilter === 'All Pods') return true
+    const v = (value ?? '').toLowerCase()
+    const pod = podFilter.toLowerCase()
+    return v.includes(pod) || pod.includes(v)
+  }
+
+  const scopedUpcoming = upcoming.filter((e) => matchesPod(e.category))
+  const scopedProjects = projects.filter((p) => matchesPod(p.track))
+  const scopedSubmissions = submissions.filter((s) => matchesPod(s.kind))
+
+  const updateAdminPod = (pod: string) => {
+    setPodFilter(pod)
+    notify(`Scoped pod to ${pod}`, 'Club', `Pod scope -> ${pod}`)
+  }
+
+  const getEventOps = (eventId: string): EventOpsData => {
+    return eventOpsMap[eventId] ?? defaultEventOps()
+  }
+
+  const updateEventOps = (eventId: string, updater: (cur: EventOpsData) => EventOpsData) => {
+    const cur = getEventOps(eventId)
+    const next = { ...eventOpsMap, [eventId]: updater(cur) }
+    setEventOpsMap(next)
+    saveEventOpsMap(next)
+  }
+
+  const handleAddBudgetItem = (e: FormEvent) => {
+    e.preventDefault()
+    if (!budgetEventId || !budgetLabel.trim()) return
+    const item: EventBudgetItem = {
+      id: `b-${Date.now()}`,
+      label: budgetLabel.trim(),
+      category: budgetCategory,
+      estimated: Number(budgetEstimated) || 0,
+      actual: Number(budgetActual) || 0,
+      sponsor: budgetSponsor.trim(),
+      paid: false,
+    }
+    updateEventOps(budgetEventId, (cur) => ({
+      ...cur,
+      budgetItems: [...cur.budgetItems, item],
+    }))
+    setBudgetLabel('')
+    setBudgetEstimated('')
+    setBudgetActual('')
+    setBudgetSponsor('')
+    notify(`Added budget item "${item.label}"`, 'Events', `Added budget item: ${item.label}`)
+  }
+
+  const handleSaveWebhooks = (e: FormEvent) => {
+    e.preventDefault()
+    saveWebhookConfig(webhooks)
+    notify('Saved webhook settings', 'Club', 'Updated Discord/Slack webhooks')
+  }
+
+  const handleTestWebhook = async () => {
+    if (!webhooks.discordUrl.trim() && !webhooks.slackUrl.trim()) {
+      setToast('Add a Discord or Slack webhook URL first')
+      return
+    }
+    await dispatchClubWebhook(`🔔 **INNOVANTA Admin Studio:** Test notification from ${actor}`)
+    notify('Dispatched test webhook', 'Club', 'Sent test webhook notification')
+  }
+
+  const notify = (msg: string, area: AdminAuditEntry['area'], action: string) => {
+    setToast(msg)
+    setAuditLog(appendAuditLog({ actor, area, action }))
+    window.setTimeout(() => setToast(''), 3200)
+  }
+
+  const pendingProposals = submissions.filter((s) => s.reviewStatus === 'Pending').length
+  const checkedInCount = attendees.filter((a) => a.status === 'CHECKED_IN').length
+
+  const handleCreateEvent = (e: FormEvent) => {
+    e.preventDefault()
+    if (!evName.trim() || !evDate.trim()) return
+    const created: UpcomingEvent = {
+      id: `evt-${Date.now()}`,
+      name: evName.trim(),
+      category: 'Community',
+      posterTag: evDate.trim(),
+      calendarDate: evCalDate || new Date().toISOString().slice(0, 10),
+      date: evDate.trim(),
+      time: evTime.trim() || 'Time to be announced',
+      format: evFormat,
+      venue: evVenue.trim() || 'Venue to be announced',
+      description: evDesc.trim() || 'Details to be announced.',
+      registrationDeadline: evDeadline.trim() || 'Closes 48 hours prior',
+      status: evStatus,
+      posterImage: evPosterImage.trim() || undefined,
+      registrationPlatform: 'Official Registration Portal',
+    }
+    const next = [created, ...upcoming]
+    setUpcoming(next)
+    saveUpcomingEvents(next)
+    setEvName('')
+    setEvDate('')
+    setEvCalDate('')
+    setEvTime('')
+    setEvVenue('')
+    setEvDeadline('')
+    setEvPosterImage('')
+    setEvDesc('')
+    notify(`Published "${created.name}" to Events`, 'Events', `Created event: ${created.name}`)
+  }
+
+  const handleBannerUpload = async (file: File) => {
+    setEvUploading(true)
+    try {
+      const url = await uploadEventImage(file)
+      setEvPosterImage(url)
+      notify('Event banner image ready', 'Events', 'Uploaded event banner')
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Banner upload failed')
+    } finally {
+      setEvUploading(false)
+    }
+  }
+
+  const cycleEventStatus = (id: string) => {
+    const next = upcoming.map((ev) =>
+      ev.id === id ? { ...ev, status: NEXT_EVENT_STATUS[ev.status] } : ev,
+    )
+    setUpcoming(next)
+    saveUpcomingEvents(next)
+    const target = next.find((e) => e.id === id)
+    if (target) {
+      notify(
+        `${target.name} → ${target.status}`,
+        'Events',
+        `Changed ${target.name} status to ${target.status}`,
+      )
+    }
+  }
+
+  const removeEvent = (id: string, name: string) => {
+    if (!window.confirm(`Delete "${name}" from upcoming events?`)) return
+    const next = upcoming.filter((e) => e.id !== id)
+    setUpcoming(next)
+    saveUpcomingEvents(next)
+    notify(`Removed "${name}"`, 'Events', `Deleted event: ${name}`)
+  }
+
+  const handleAddGalleryPhoto = (e: FormEvent) => {
+    e.preventDefault()
+    if (!galleryEventId || !galleryUrl.trim()) return
+    const next = past.map((item) => {
+      if (item.id !== galleryEventId) return item
+      const newPhoto = {
+        id: `photo-${Date.now()}`,
+        type: 'photo' as const,
+        url: galleryUrl.trim(),
+        title: galleryCaption.trim() || item.name,
+        caption: galleryCaption.trim() || `${item.name} moment`,
+      }
+      return { ...item, media: [newPhoto, ...(item.media ?? [])] }
+    })
+    setPast(next)
+    savePastEvents(next)
+    setGalleryUrl('')
+    setGalleryCaption('')
+    notify('Added photo to Past Events gallery', 'Events', 'Added gallery photo')
+  }
+
+  const handleSaveBroadcast = (e: FormEvent) => {
+    e.preventDefault()
+    const next: ClubBroadcast = { ...broadcast, updatedAt: new Date().toISOString() }
+    setBroadcast(next)
+    saveClubBroadcast(next)
+    notify(
+      next.active ? 'Club announcement published live' : 'Club announcement saved as draft',
+      'Club',
+      next.active ? `Published announcement: ${next.headline}` : 'Paused club announcement',
+    )
+  }
+
+  const toggleRecruitmentState = (state: RecruitmentState) => {
+    const next = { ...recruitment, state }
+    setRecruitment(next)
+    saveRecruitmentConfig(next)
+    notify(`Recruitment set to ${state.toUpperCase()}`, 'Club', `Recruitment status -> ${state}`)
+  }
+
+  const toggleDepartment = (deptTitle: string) => {
+    const exists = recruitment.openDepartments.includes(deptTitle)
+    const openDepartments = exists
+      ? recruitment.openDepartments.filter((d) => d !== deptTitle)
+      : [...recruitment.openDepartments, deptTitle]
+    const next = { ...recruitment, openDepartments }
+    setRecruitment(next)
+    saveRecruitmentConfig(next)
+    notify(
+      `${deptTitle} ${exists ? 'paused' : 'opened'} for recruitment`,
+      'Club',
+      `${exists ? 'Closed' : 'Opened'} ${deptTitle} recruitment`,
+    )
+  }
+
+  const handleCreateProject = (e: FormEvent) => {
+    e.preventDefault()
+    if (!projTitle.trim()) return
+    const created: ProjectItem = {
+      id: `proj-${Date.now()}`,
+      title: projTitle.trim(),
+      track: projTrack.trim() || 'Innovation & Projects',
+      status: projStatus,
+      summary: projSummary.trim() || 'Student-led build in the INNOVANTA ecosystem.',
+      repoUrl: projRepo.trim() || undefined,
+      contributors: [{ id: `c-${Date.now()}`, name: actor, role: 'Project Lead' }],
+    }
+    const next = [created, ...projects]
+    setProjects(next)
+    saveProjects(next)
+    setProjTitle('')
+    setProjSummary('')
+    setProjRepo('')
+    notify(`Added "${created.title}" to Projects`, 'Projects', `Created project: ${created.title}`)
+  }
+
+  const approveSubmission = (sub: ProjectSubmission) => {
+    const promoted: ProjectItem = {
+      id: `proj-${Date.now()}`,
+      title: sub.title,
+      track: sub.kind || 'Collaboration',
+      status: 'In progress',
+      summary: sub.summary,
+      repoUrl: sub.github,
+      contributors: [
+        {
+          id: `c-${Date.now()}`,
+          name: sub.proposerName,
+          role: 'Proposer',
+          linkedin: sub.linkedin,
+          github: sub.github,
+        },
+      ],
+    }
+    const nextProjects = [promoted, ...projects]
+    const nextSubs = submissions.map((s) =>
+      s.id === sub.id ? { ...s, reviewStatus: 'Approved' as const } : s,
+    )
+    setProjects(nextProjects)
+    saveProjects(nextProjects)
+    setSubmissions(nextSubs)
+    saveSubmissions(nextSubs)
+    notify(`Approved & published "${sub.title}"`, 'Projects', `Approved proposal: ${sub.title}`)
+  }
+
+  const archiveSubmission = (id: string, title: string) => {
+    const nextSubs = submissions.map((s) =>
+      s.id === id ? { ...s, reviewStatus: 'Archived' as const } : s,
+    )
+    setSubmissions(nextSubs)
+    saveSubmissions(nextSubs)
+    notify(`Archived proposal "${title}"`, 'Projects', `Archived proposal: ${title}`)
+  }
+
+  const cycleProjectStatus = (id: string) => {
+    const next = projects.map((p) =>
+      p.id === id ? { ...p, status: NEXT_PROJECT_STATUS[p.status] } : p,
+    )
+    setProjects(next)
+    saveProjects(next)
+    const target = next.find((p) => p.id === id)
+    if (target) {
+      notify(`${target.title} → ${target.status}`, 'Projects', `Project ${target.title} -> ${target.status}`)
+    }
+  }
+
+  const handleCreateOpportunity = (e: FormEvent) => {
+    e.preventDefault()
+    if (!oppTitle.trim()) return
+    const created: OpportunityListing = {
+      id: `opp-${Date.now()}`,
+      title: oppTitle.trim(),
+      organization: oppOrg.trim() || 'INNOVANTA Partner',
+      category: oppCategory,
+      description: oppDesc.trim() || 'Open opportunity shared via INNOVANTA Admin Studio.',
+      eligibility: oppEligibility.trim() || 'Open to community members',
+      deadline: oppDeadline.trim() || 'Rolling',
+      applicationUrl: oppUrl.trim() || null,
+      status: 'open',
+    }
+    const next = [created, ...opportunities]
+    setOpportunities(next)
+    saveOpportunities(next)
+    setOppTitle('')
+    setOppOrg('')
+    setOppDeadline('')
+    setOppUrl('')
+    setOppDesc('')
+    notify(`Published opportunity "${created.title}"`, 'Opportunities', `Added opportunity: ${created.title}`)
+  }
+
+  const cycleOppStatus = (id: string) => {
+    const next = opportunities.map((o) =>
+      o.id === id ? { ...o, status: NEXT_OPP_STATUS[o.status] } : o,
+    )
+    setOpportunities(next)
+    saveOpportunities(next)
+    notify('Updated opportunity status', 'Opportunities', `Cycled status for ${id}`)
+  }
+
+  const removeOpportunity = (id: string, title: string) => {
+    if (!window.confirm(`Delete opportunity "${title}"?`)) return
+    const next = opportunities.filter((o) => o.id !== id)
+    setOpportunities(next)
+    saveOpportunities(next)
+    notify(`Removed "${title}"`, 'Opportunities', `Deleted opportunity: ${title}`)
+  }
+
+  const handleCheckInByCode = async (code: string): Promise<Attendee> => {
+    const clean = code.trim().toUpperCase()
+    const match = attendees.find((a) => a.ticketCode.toUpperCase() === clean)
+    if (!match) throw new Error(`No pass found for ${clean}`)
+    if (match.status === 'CHECKED_IN') return match
+    const updated = { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
+    const next = attendees.map((a) =>
+      a.id === match.id ? updated : a,
+    )
+    setAttendees(next)
+    saveAttendees(next)
+    notify(`Checked in ${match.name}`, 'Check-In', `QR check-in: ${match.name} (${match.ticketCode})`)
+    return updated
+  }
+
+  const handleToggleCheckIn = async (attendeeId: string, checkedIn: boolean): Promise<Attendee> => {
+    const currentAttendee = attendees.find((attendee) => attendee.id === attendeeId)
+    if (!currentAttendee) throw new Error('Attendee record was not found.')
+    const updated = {
+      ...currentAttendee,
+      status: (checkedIn ? 'CHECKED_IN' : 'CONFIRMED') as Attendee['status'],
+      checkedInAt: checkedIn ? new Date().toISOString() : undefined,
+    }
+    const next = attendees.map((a) =>
+      a.id === attendeeId ? updated : a,
+    )
+    setAttendees(next)
+    saveAttendees(next)
+    const target = next.find((a) => a.id === attendeeId)
+    if (target) {
+      notify(
+        `${target.name}: ${target.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'}`,
+        'Check-In',
+        `Toggled check-in for ${target.name} (${target.ticketCode})`,
+      )
+    }
+    return updated
+  }
+
+  const handleAddAttendee = (payload: {
+    eventId: string
+    name: string
+    email: string
+    interest?: string
+  }): Promise<Attendee> => {
+    const ev = upcoming.find((e) => e.id === payload.eventId)
+    const eventName = ev?.name ?? 'INNOVANTA Event'
+    const created: Attendee = {
+      id: `att-${Date.now()}`,
+      name: payload.name,
+      email: payload.email,
+      interest: payload.interest,
+      eventId: payload.eventId,
+      eventName,
+      eventDate: ev?.date ?? 'TBD',
+      eventVenue: ev?.venue ?? 'Main Studio',
+      ticketCode: generateTicketCode(eventName),
+      registeredAt: new Date().toISOString(),
+      status: 'CONFIRMED',
+    }
+    const next = [created, ...attendees]
+    setAttendees(next)
+    saveAttendees(next)
+    notify(`Issued pass ${created.ticketCode}`, 'Check-In', `Issued pass for ${created.name}`)
+    return Promise.resolve(created)
+  }
+
+  const handleAddTeamMember = (e: FormEvent) => {
+    e.preventDefault()
+    if (!tmName.trim() || !tmEmail.trim()) return
+    const created: ClubTeamMember = {
+      id: `tm-${Date.now()}`,
+      name: tmName.trim(),
+      email: tmEmail.trim(),
+      team: tmTeam,
+      roleTitle: tmRole.trim() || 'Member',
+      isLeader: tmLeader,
+      status: 'Active',
+    }
+    const next = [created, ...teamMembers]
+    setTeamMembers(next)
+    saveTeamMembers(next)
+    setTmName('')
+    setTmEmail('')
+    setTmRole('')
+    setTmLeader(false)
+    notify(`Added ${created.name} to ${created.team}`, 'Club', `Added team member: ${created.name}`)
+  }
+
+  const updateTeamMember = (id: string, patch: Partial<ClubTeamMember>, auditMsg?: string) => {
+    const next = teamMembers.map((m) => (m.id === id ? { ...m, ...patch } : m))
+    setTeamMembers(next)
+    saveTeamMembers(next)
+    if (auditMsg) notify(auditMsg, 'Club', auditMsg)
+  }
+
+  const removeTeamMember = (id: string, name: string) => {
+    if (!window.confirm(`Remove "${name}" from the team directory?`)) return
+    const next = teamMembers.filter((m) => m.id !== id)
+    setTeamMembers(next)
+    saveTeamMembers(next)
+    notify(`Removed ${name}`, 'Club', `Removed team member: ${name}`)
+  }
+
+  const exportFullBackup = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      broadcast,
+      recruitment,
+      upcomingEvents: upcoming,
+      pastEvents: past,
+      projects,
+      submissions,
+      opportunities,
+      attendees,
+      teamMembers,
+    }
+    navigator.clipboard?.writeText(JSON.stringify(payload, null, 2))
+    notify('Copied full club JSON backup to clipboard', 'Club', 'Exported club JSON backup')
+  }
+
+  const resetAllLocalClubData = () => {
+    if (!window.confirm('Reset ALL local club data (events, projects, passes, recruitment, opportunities) to defaults?')) {
+      return
+    }
+    setUpcoming(defaultUpcomingEvents)
+    saveUpcomingEvents(defaultUpcomingEvents)
+    setPast(defaultPastEvents)
+    savePastEvents(defaultPastEvents)
+    setProjects(defaultProjects)
+    saveProjects(defaultProjects)
+    setSubmissions(defaultSubmissions)
+    saveSubmissions(defaultSubmissions)
+    setAttendees(defaultAttendees)
+    saveAttendees(defaultAttendees)
+    setBroadcast(defaultBroadcast)
+    saveClubBroadcast(defaultBroadcast)
+    setRecruitment(defaultRecruitmentConfig)
+    saveRecruitmentConfig(defaultRecruitmentConfig)
+    setOpportunities(featuredOpportunities)
+    saveOpportunities(featuredOpportunities)
+    setTeamMembers(defaultTeamMembers)
+    saveTeamMembers(defaultTeamMembers)
+    notify('Reset all club stores to defaults', 'Club', 'Reset all local club stores')
+  }
+
+  const allowedTabs = isAdmin ? STUDIO_TABS : []
+  const tabsToRender =
+    supabaseReady && isAdmin
+      ? [...allowedTabs, { id: 'supabase' as const, label: 'Supabase Cloud', icon: ShieldCheck }]
+      : allowedTabs
+
+  if (!isAdmin) {
+    return (
+      <main className="admin-shell">
+        <div className="admin-error-banner" role="alert">
+          Only authenticated Supabase admins can access the command center.
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="admin-shell">
+      <aside className="admin-sidebar">
+        <Link className="admin-brand" to="/" aria-label="INNOVANTA home">
+          <img src="/assets/innovanta-logo.png" alt="INNOVANTA" />
+          <span>ADMIN COMMAND CENTER</span>
+        </Link>
+
+        <span className="admin-sidebar-label">OPERATIONS</span>
+        <nav className="admin-navigation" aria-label="Admin command center">
+          {tabsToRender.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={tab === id ? 'is-active' : ''}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={16} strokeWidth={1.6} />
+              <span>{label}</span>
+              {id === 'projects' && pendingProposals > 0 && (
+                <em className="admin-nav-badge">{pendingProposals}</em>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="admin-sidebar-bottom">
+          <div className="admin-user">
+            <span className="admin-user-mark">{actor.slice(0, 1).toUpperCase()}</span>
+            <span>
+              <strong>{actor}</strong>
+              <small>Admin-only workspace</small>
+            </span>
+          </div>
+          <Link className="admin-back-link" to="/">
+            <ArrowRight size={14} /> Return to public site
+          </Link>
+        </div>
+      </aside>
+
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <div>
+            <span className="eyebrow">INNOVANTA · ADMIN-ONLY CONTROL ROOM</span>
+            <p>All club updates, event hosting, recruitment, and catalog edits are managed exclusively here.</p>
+          </div>
+          <div className="admin-topbar-actions">
+            <select
+              aria-label="Filter by pod"
+              className="admin-role-select"
+              value={podFilter}
+              onChange={(e) => updateAdminPod(e.target.value)}
+            >
+              <option value="All Pods">All Pods</option>
+              {communityDepartments.map((d) => (
+                <option key={d.title} value={d.title}>{d.title}</option>
+              ))}
+            </select>
+            <button type="button" className="outline-button" onClick={exportFullBackup}>
+              <Copy size={14} /> Export backup
+            </button>
+            {isAdmin && (
+              <button type="button" className="outline-button" onClick={resetAllLocalClubData}>
+                <RotateCcw size={14} /> Reset defaults
+              </button>
+            )}
+          </div>
+        </header>
+
+        {toast && (
+          <div className="admin-toast" role="status">
+            <CheckCircle2 size={15} />
+            <span>{toast}</span>
+          </div>
+        )}
+
+        <div className="admin-content">
+          {tab === 'overview' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">ECOSYSTEM PULSE</span>
+                  <h1>Club Command Center</h1>
+                  <p>
+                    Single source of truth for INNOVANTA operations—announcements, cohort recruitment,
+                    events, QR check-in, project approvals, and opportunities.
+                  </p>
+                </div>
+              </div>
+
+              <div className="admin-stat-grid">
+                <div className="admin-stat-card">
+                  <span className="admin-stat-icon"><CalendarDays size={16} /></span>
+                  <span className="admin-stat-label">UPCOMING EVENTS</span>
+                  <strong>{upcoming.length}</strong>
+                  <span className="admin-stat-foot">
+                    {upcoming.filter((e) => e.status === 'OPEN').length} open for RSVP
+                  </span>
+                </div>
+                <div className="admin-stat-card">
+                  <span className="admin-stat-icon"><QrCode size={16} /></span>
+                  <span className="admin-stat-label">DOOR CHECK-INS</span>
+                  <strong>{checkedInCount} / {attendees.length}</strong>
+                  <span className="admin-stat-foot">Live QR passes issued</span>
+                </div>
+                <div className="admin-stat-card">
+                  <span className="admin-stat-icon"><FolderGit2 size={16} /></span>
+                  <span className="admin-stat-label">PROJECTS & QUEUE</span>
+                  <strong>{projects.length}</strong>
+                  <span className="admin-stat-foot">{pendingProposals} pending review</span>
+                </div>
+                <div className="admin-stat-card">
+                  <span className="admin-stat-icon"><Users size={16} /></span>
+                  <span className="admin-stat-label">RECRUITMENT</span>
+                  <strong>{recruitment.state.toUpperCase()}</strong>
+                  <span className="admin-stat-foot">
+                    {recruitment.openDepartments.length} / {communityDepartments.length} pods open
+                  </span>
+                </div>
+              </div>
+
+              <div className="studio-two-col">
+                {/* Club-Wide Announcement Broadcast */}
+                <form className="studio-panel" onSubmit={handleSaveBroadcast}>
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">CLUB-WIDE BROADCAST</span>
+                      <h2>Live Announcement Banner</h2>
+                    </div>
+                    <Megaphone size={18} className="studio-accent-icon" />
+                  </div>
+                  <label className="studio-toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={broadcast.active}
+                      onChange={(e) => setBroadcast({ ...broadcast, active: e.target.checked })}
+                    />
+                    <span>Show announcement bar on public site</span>
+                  </label>
+                  <div className="studio-form-grid">
+                    <label>
+                      Tag
+                      <select
+                        value={broadcast.tag}
+                        onChange={(e) =>
+                          setBroadcast({ ...broadcast, tag: e.target.value as ClubBroadcast['tag'] })
+                        }
+                      >
+                        <option value="Announcement">Announcement</option>
+                        <option value="Recruitment">Recruitment</option>
+                        <option value="Event Alert">Event Alert</option>
+                        <option value="Showcase">Showcase</option>
+                      </select>
+                    </label>
+                    <label>
+                      CTA Link
+                      <select
+                        value={broadcast.ctaPath}
+                        onChange={(e) => setBroadcast({ ...broadcast, ctaPath: e.target.value })}
+                      >
+                        <option value="/events">Events (/events)</option>
+                        <option value="/projects">Projects (/projects)</option>
+                        <option value="/community">Community (/community)</option>
+                        <option value="/opportunities">Opportunities (/opportunities)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="studio-field">
+                    Headline
+                    <input
+                      value={broadcast.headline}
+                      onChange={(e) => setBroadcast({ ...broadcast, headline: e.target.value })}
+                      required
+                    />
+                  </label>
+                  <label className="studio-field">
+                    Message
+                    <textarea
+                      rows={2}
+                      value={broadcast.message}
+                      onChange={(e) => setBroadcast({ ...broadcast, message: e.target.value })}
+                    />
+                  </label>
+                  <button type="submit" className="solid-button">
+                    Save club broadcast
+                  </button>
+                </form>
+
+                {/* Recruitment & Pod Openings */}
+                <div className="studio-panel">
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">COHORT OPERATIONS</span>
+                      <h2>Recruitment &amp; Pod Openings</h2>
+                    </div>
+                    <Rocket size={18} className="studio-accent-icon" />
+                  </div>
+                  <div className="studio-pill-row">
+                    {(['open', 'pending', 'closed'] as RecruitmentState[]).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={recruitment.state === st ? 'solid-button' : 'outline-button'}
+                        onClick={() => toggleRecruitmentState(st)}
+                      >
+                        {st === 'open' ? 'Open' : st === 'pending' ? 'Opening soon' : 'Closed'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="studio-dept-grid">
+                    {communityDepartments.map((dept) => {
+                      const active = recruitment.openDepartments.includes(dept.title)
+                      return (
+                        <button
+                          key={dept.title}
+                          type="button"
+                          className={`studio-dept-chip ${active ? 'is-on' : ''}`}
+                          onClick={() => toggleDepartment(dept.title)}
+                        >
+                          <span>{dept.title}</span>
+                          <small>{active ? 'Open' : 'Paused'}</small>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Webhook Notifications (Super Admin) */}
+              <form className="studio-panel" style={{ marginTop: 24 }} onSubmit={handleSaveWebhooks}>
+                <div className="studio-panel-head">
+                  <div>
+                    <span className="eyebrow">AUTOMATIONS &amp; WEBHOOKS</span>
+                    <h2>Discord &amp; Slack Proposal Alerts</h2>
+                  </div>
+                  <Bell size={18} className="studio-accent-icon" />
+                </div>
+                <div className="studio-form-grid">
+                  <label>
+                    Discord Webhook URL
+                    <input
+                      type="url"
+                      placeholder="https://discord.com/api/webhooks/..."
+                      value={webhooks.discordUrl}
+                      onChange={(e) => setWebhooks({ ...webhooks, discordUrl: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Slack Webhook URL
+                    <input
+                      type="url"
+                      placeholder="https://hooks.slack.com/services/..."
+                      value={webhooks.slackUrl}
+                      onChange={(e) => setWebhooks({ ...webhooks, slackUrl: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <label className="studio-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={webhooks.notifyOnProposal}
+                    onChange={(e) => setWebhooks({ ...webhooks, notifyOnProposal: e.target.checked })}
+                  />
+                  <span>Notify Discord/Slack whenever a new project proposal is submitted</span>
+                </label>
+                <div className="studio-item-actions">
+                  <button type="submit" className="solid-button">
+                    Save webhooks
+                  </button>
+                  <button type="button" className="outline-button" onClick={() => void handleTestWebhook()}>
+                    Test webhook
+                  </button>
+                </div>
+              </form>
+
+              {/* Session Audit Log */}
+              <div className="studio-panel" style={{ marginTop: 24 }}>
+                <div className="studio-panel-head">
+                  <div>
+                    <span className="eyebrow">GOVERNANCE</span>
+                    <h2>Recent Admin Activity</h2>
+                  </div>
+                  <Activity size={18} className="studio-accent-icon" />
+                </div>
+                {auditLog.length === 0 ? (
+                  <p className="studio-muted">No changes recorded in this session yet.</p>
+                ) : (
+                  <div className="studio-audit-list">
+                    {auditLog.slice(0, 8).map((entry) => (
+                      <div key={entry.id} className="studio-audit-row">
+                        <span className="ticket-pill">{entry.area}</span>
+                        <strong>{entry.action}</strong>
+                        <small>{new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {entry.actor}</small>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {tab === 'events' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">EVENTS &amp; ARCHIVE</span>
+                  <h1>Manage Events &amp; Galleries</h1>
+                  <p>Publish new events, upload uncropped banners, toggle RSVP status, or add past event photos.</p>
+                </div>
+              </div>
+
+              <div className="studio-two-col">
+                <form className="studio-panel" onSubmit={handleCreateEvent}>
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">NEW GATHERING</span>
+                      <h2>Publish Upcoming Event</h2>
+                    </div>
+                  </div>
+                  <label className="studio-field">
+                    Event title *
+                    <input required value={evName} onChange={(e) => setEvName(e.target.value)} placeholder="e.g. Brew &amp; Build Vol. 2" />
+                  </label>
+                  <div className="studio-form-grid">
+                    <label>
+                      Display date *
+                      <input required value={evDate} onChange={(e) => setEvDate(e.target.value)} placeholder="e.g. 24 November 2026" />
+                    </label>
+                    <label>
+                      Calendar date
+                      <input type="date" value={evCalDate} onChange={(e) => setEvCalDate(e.target.value)} />
+                    </label>
+                    <label>
+                      Time
+                      <input value={evTime} onChange={(e) => setEvTime(e.target.value)} placeholder="5:00 PM – 8:00 PM IST" />
+                    </label>
+                    <label>
+                      Format
+                      <select value={evFormat} onChange={(e) => setEvFormat(e.target.value as UpcomingEvent['format'])}>
+                        <option value="In-Person">In-Person</option>
+                        <option value="Hybrid">Hybrid</option>
+                        <option value="Online">Online</option>
+                      </select>
+                    </label>
+                    <label>
+                      Status
+                      <select value={evStatus} onChange={(e) => setEvStatus(e.target.value as RegistrationStatus)}>
+                        <option value="OPEN">OPEN</option>
+                        <option value="COMING SOON">COMING SOON</option>
+                        <option value="CLOSED">CLOSED</option>
+                      </select>
+                    </label>
+                    <label>
+                      Venue
+                      <input value={evVenue} onChange={(e) => setEvVenue(e.target.value)} placeholder="Main Studio" />
+                    </label>
+                  </div>
+                  <label className="studio-field">
+                    Description
+                    <textarea rows={2} value={evDesc} onChange={(e) => setEvDesc(e.target.value)} placeholder="What builders will experience..." />
+                  </label>
+                  <div className="studio-upload-row">
+                    <label className="outline-button admin-upload-btn">
+                      <ImagePlus size={14} /> {evUploading ? 'Uploading…' : 'Upload banner'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (file) void handleBannerUpload(file)
+                        }}
+                      />
+                    </label>
+                    <input
+                      placeholder="Or paste banner image URL"
+                      value={evPosterImage}
+                      onChange={(e) => setEvPosterImage(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="solid-button">
+                    <Plus size={14} /> Publish event
+                  </button>
+                </form>
+
+                <div className="studio-panel">
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">LIVE CATALOG ({upcoming.length})</span>
+                      <h2>Upcoming Events</h2>
+                    </div>
+                  </div>
+                  <div className="studio-item-list">
+                    {scopedUpcoming.map((ev) => {
+                      const ops = getEventOps(ev.id)
+                      const readyCount = [
+                        ops.venueConfirmed,
+                        ops.refreshmentsReady,
+                        ops.speakersConfirmed,
+                        ops.avTested,
+                      ].filter(Boolean).length
+                      return (
+                        <div key={ev.id} className="studio-item-row">
+                          <div>
+                            <strong>{ev.name} <span className="ticket-pill">{readyCount}/4 ready</span></strong>
+                            <small>{ev.date} · {ev.format} · {ev.venue}</small>
+                          </div>
+                          <div className="studio-item-actions">
+                            <button
+                              type="button"
+                              className={budgetEventId === ev.id ? 'solid-button' : 'outline-button'}
+                              onClick={() => setBudgetEventId(ev.id)}
+                            >
+                              <Wallet size={14} /> Budget
+                            </button>
+                            <button type="button" className="outline-button" onClick={() => cycleEventStatus(ev.id)}>
+                              {ev.status}
+                            </button>
+                            <button type="button" className="icon-button" aria-label={`Delete ${ev.name}`} onClick={() => removeEvent(ev.id, ev.name)}>
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  <form className="studio-subform" onSubmit={handleAddGalleryPhoto}>
+                    <span className="eyebrow">ADD TO PAST EVENT GALLERY</span>
+                    <div className="studio-form-grid">
+                      <select value={galleryEventId} onChange={(e) => setGalleryEventId(e.target.value)}>
+                        {past.map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                      <input
+                        required
+                        placeholder="Photo URL"
+                        value={galleryUrl}
+                        onChange={(e) => setGalleryUrl(e.target.value)}
+                      />
+                    </div>
+                    <div className="studio-upload-row">
+                      <input
+                        placeholder="Caption (optional)"
+                        value={galleryCaption}
+                        onChange={(e) => setGalleryCaption(e.target.value)}
+                      />
+                      <button type="submit" className="outline-button">
+                        <Plus size={14} /> Add photo
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+
+              {(() => {
+                const targetEv = upcoming.find((e) => e.id === budgetEventId) ?? upcoming[0]
+                if (!targetEv) return null
+                const ops = getEventOps(targetEv.id)
+                const totalEst = ops.budgetItems.reduce((sum, i) => sum + i.estimated, 0)
+                const totalAct = ops.budgetItems.reduce((sum, i) => sum + i.actual, 0)
+                return (
+                  <div className="studio-panel" style={{ marginTop: 24 }}>
+                    <div className="studio-panel-head">
+                      <div>
+                        <span className="eyebrow">EVENT READINESS &amp; BUDGET TRACKER</span>
+                        <h2>{targetEv.name} — Pre-Launch &amp; Sponsors</h2>
+                      </div>
+                      <Wallet size={18} className="studio-accent-icon" />
+                    </div>
+
+                    <div className="studio-dept-grid">
+                      {(
+                        [
+                          ['venueConfirmed', 'Venue & room confirmed'],
+                          ['refreshmentsReady', 'Refreshments / catering'],
+                          ['speakersConfirmed', 'Speakers & mentors confirmed'],
+                          ['avTested', 'AV, mics & Wi-Fi tested'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <label key={field} className="studio-toggle-row">
+                          <input
+                            type="checkbox"
+                            checked={ops[field]}
+                            onChange={(e) =>
+                              updateEventOps(targetEv.id, (cur) => ({
+                                ...cur,
+                                [field]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="budget-summary-row">
+                      <span>Estimated: <strong>₹{totalEst.toLocaleString()}</strong></span>
+                      <span>Actual: <strong>₹{totalAct.toLocaleString()}</strong></span>
+                      <span>Line items: <strong>{ops.budgetItems.length}</strong></span>
+                    </div>
+
+                    <form className="studio-form-grid" onSubmit={handleAddBudgetItem}>
+                      <input
+                        required
+                        placeholder="Line item (e.g. Coffee & snacks)"
+                        value={budgetLabel}
+                        onChange={(e) => setBudgetLabel(e.target.value)}
+                      />
+                      <select
+                        value={budgetCategory}
+                        onChange={(e) => setBudgetCategory(e.target.value as EventBudgetItem['category'])}
+                      >
+                        <option value="Venue">Venue</option>
+                        <option value="Refreshments">Refreshments</option>
+                        <option value="Speakers">Speakers</option>
+                        <option value="Equipment">Equipment</option>
+                        <option value="Marketing">Marketing</option>
+                      </select>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Estimated cost"
+                        value={budgetEstimated}
+                        onChange={(e) => setBudgetEstimated(e.target.value)}
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Actual cost"
+                        value={budgetActual}
+                        onChange={(e) => setBudgetActual(e.target.value)}
+                      />
+                      <input
+                        placeholder="Sponsor (optional)"
+                        value={budgetSponsor}
+                        onChange={(e) => setBudgetSponsor(e.target.value)}
+                      />
+                      <button type="submit" className="solid-button">
+                        <Plus size={14} /> Add line item
+                      </button>
+                    </form>
+
+                    {ops.budgetItems.length > 0 && (
+                      <div className="studio-item-list">
+                        {ops.budgetItems.map((item) => (
+                          <div key={item.id} className="studio-item-row">
+                            <div>
+                              <strong>{item.label} <span className="ticket-pill">{item.category}</span></strong>
+                              <small>
+                                Est ₹{item.estimated} · Act ₹{item.actual}
+                                {item.sponsor ? ` · Sponsor: ${item.sponsor}` : ''}
+                              </small>
+                            </div>
+                            <div className="studio-item-actions">
+                              <button
+                                type="button"
+                                className={item.paid ? 'solid-button' : 'outline-button'}
+                                onClick={() =>
+                                  updateEventOps(targetEv.id, (cur) => ({
+                                    ...cur,
+                                    budgetItems: cur.budgetItems.map((b) =>
+                                      b.id === item.id ? { ...b, paid: !b.paid } : b,
+                                    ),
+                                  }))
+                                }
+                              >
+                                {item.paid ? 'Paid' : 'Mark paid'}
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label={`Delete ${item.label}`}
+                                onClick={() =>
+                                  updateEventOps(targetEv.id, (cur) => ({
+                                    ...cur,
+                                    budgetItems: cur.budgetItems.filter((b) => b.id !== item.id),
+                                  }))
+                                }
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+            </>
+          )}
+
+          {tab === 'checkin' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">DOOR OPERATIONS</span>
+                  <h1>Live Check-In Desk &amp; Passes</h1>
+                  <p>Verify Ticket IDs (`INV-...`), issue walk-in digital passes, and export attendee CSV rosters.</p>
+                </div>
+                <button type="button" className="solid-button" onClick={() => setCheckInModalOpen(true)}>
+                  <QrCode size={15} /> Open full Check-In Desk
+                </button>
+              </div>
+              <div className="studio-panel">
+                <div className="studio-item-list">
+                  {attendees.map((att) => (
+                    <div key={att.id} className="studio-item-row">
+                      <div>
+                        <strong>{att.name} <span className="ticket-pill">{att.ticketCode}</span></strong>
+                        <small>{att.email} · {att.eventName}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
+                        onClick={() => void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN')}
+                      >
+                        {att.status === 'CHECKED_IN' ? 'Checked in (Undo)' : 'Check in'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <CheckInDesk
+                open={checkInModalOpen}
+                onClose={() => setCheckInModalOpen(false)}
+                attendees={attendees}
+                events={upcoming.map((event) => ({
+                  id: event.id,
+                  name: event.name,
+                  date: event.date,
+                  venue: event.venue,
+                }))}
+                onToggleCheckIn={handleToggleCheckIn}
+                onCheckInByCode={handleCheckInByCode}
+                onAddAttendee={handleAddAttendee}
+              />
+            </>
+          )}
+
+          {tab === 'projects' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">BUILDERS &amp; SUBMISSIONS</span>
+                  <h1>Projects &amp; Proposal Triage</h1>
+                  <p>Approve community proposals into the live Projects catalog or update build statuses.</p>
+                </div>
+              </div>
+              <div className="studio-two-col">
+                <div className="studio-panel">
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">INCOMING QUEUE ({pendingProposals} pending)</span>
+                      <h2>Community Proposals</h2>
+                    </div>
+                  </div>
+                  <div className="studio-item-list">
+                    {scopedSubmissions.map((sub) => (
+                      <div key={sub.id} className="studio-item-row">
+                        <div>
+                          <strong>{sub.title} <span className="ticket-pill">{sub.reviewStatus}</span></strong>
+                          <small>{sub.proposerName} · {sub.kind}</small>
+                        </div>
+                        {sub.reviewStatus === 'Pending' && (
+                          <div className="studio-item-actions">
+                            <button type="button" className="solid-button" onClick={() => approveSubmission(sub)}>
+                              Approve
+                            </button>
+                            <button type="button" className="outline-button" onClick={() => archiveSubmission(sub.id, sub.title)}>
+                              Archive
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <form className="studio-panel" onSubmit={handleCreateProject}>
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">CATALOG ({projects.length})</span>
+                      <h2>Add / Update Projects</h2>
+                    </div>
+                  </div>
+                  <label className="studio-field">
+                    Project title *
+                    <input required value={projTitle} onChange={(e) => setProjTitle(e.target.value)} placeholder="e.g. Campus Energy Twin" />
+                  </label>
+                  <div className="studio-form-grid">
+                    <label>
+                      Track
+                      <input value={projTrack} onChange={(e) => setProjTrack(e.target.value)} />
+                    </label>
+                    <label>
+                      Status
+                      <select value={projStatus} onChange={(e) => setProjStatus(e.target.value as ProjectStatus)}>
+                        <option value="In progress">In progress</option>
+                        <option value="Prototype">Prototype</option>
+                        <option value="Shipped">Shipped</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="studio-field">
+                    Summary
+                    <textarea rows={2} value={projSummary} onChange={(e) => setProjSummary(e.target.value)} />
+                  </label>
+                  <label className="studio-field">
+                    Repo URL (optional)
+                    <input value={projRepo} onChange={(e) => setProjRepo(e.target.value)} placeholder="https://github.com/..." />
+                  </label>
+                  <button type="submit" className="solid-button">
+                    <Plus size={14} /> Add project
+                  </button>
+
+                  <div className="studio-item-list" style={{ marginTop: 18 }}>
+                    {scopedProjects.map((p) => (
+                      <div key={p.id} className="studio-item-row">
+                        <div>
+                          <strong>{p.title}</strong>
+                          <small>{p.track || 'General'}</small>
+                        </div>
+                        <button type="button" className="outline-button" onClick={() => cycleProjectStatus(p.id)}>
+                          {p.status}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </form>
+              </div>
+            </>
+          )}
+
+          {tab === 'opportunities' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">CAREERS &amp; FELLOWSHIPS</span>
+                  <h1>Opportunities Manager</h1>
+                  <p>Publish internships, hackathons, grants, and research openings to the Opportunities board.</p>
+                </div>
+              </div>
+              <div className="studio-two-col">
+                <form className="studio-panel" onSubmit={handleCreateOpportunity}>
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">NEW LISTING</span>
+                      <h2>Post Opportunity</h2>
+                    </div>
+                  </div>
+                  <label className="studio-field">
+                    Title *
+                    <input required value={oppTitle} onChange={(e) => setOppTitle(e.target.value)} placeholder="e.g. Summer AI Research Fellowship" />
+                  </label>
+                  <div className="studio-form-grid">
+                    <label>
+                      Organization
+                      <input value={oppOrg} onChange={(e) => setOppOrg(e.target.value)} placeholder="INNOVANTA Labs" />
+                    </label>
+                    <label>
+                      Category
+                      <select value={oppCategory} onChange={(e) => setOppCategory(e.target.value)}>
+                        <option value="Internships">Internships</option>
+                        <option value="Hackathons & Competitions">Hackathons &amp; Competitions</option>
+                        <option value="Workshops & Bootcamps">Workshops &amp; Bootcamps</option>
+                        <option value="Research Opportunities">Research Opportunities</option>
+                        <option value="Startup & Entrepreneurship">Startup &amp; Entrepreneurship</option>
+                        <option value="Scholarships & Programs">Scholarships &amp; Programs</option>
+                      </select>
+                    </label>
+                    <label>
+                      Deadline
+                      <input value={oppDeadline} onChange={(e) => setOppDeadline(e.target.value)} placeholder="30 November 2026" />
+                    </label>
+                    <label>
+                      Application URL
+                      <input value={oppUrl} onChange={(e) => setOppUrl(e.target.value)} placeholder="https://..." />
+                    </label>
+                  </div>
+                  <label className="studio-field">
+                    Eligibility
+                    <input value={oppEligibility} onChange={(e) => setOppEligibility(e.target.value)} />
+                  </label>
+                  <label className="studio-field">
+                    Description
+                    <textarea rows={2} value={oppDesc} onChange={(e) => setOppDesc(e.target.value)} />
+                  </label>
+                  <button type="submit" className="solid-button">
+                    <Plus size={14} /> Publish opportunity
+                  </button>
+                </form>
+
+                <div className="studio-panel">
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">ACTIVE LISTINGS ({opportunities.length})</span>
+                      <h2>Opportunities Board</h2>
+                    </div>
+                    <Download size={16} className="studio-accent-icon" />
+                  </div>
+                  <div className="studio-item-list">
+                    {opportunities.map((opp) => (
+                      <div key={opp.id} className="studio-item-row">
+                        <div>
+                          <strong>{opp.title}</strong>
+                          <small>{opp.organization} · {opp.category} · {opp.deadline}</small>
+                        </div>
+                        <div className="studio-item-actions">
+                          <button type="button" className="outline-button" onClick={() => cycleOppStatus(opp.id)}>
+                            {opp.status}
+                          </button>
+                          <button type="button" className="icon-button" aria-label={`Delete ${opp.title}`} onClick={() => removeOpportunity(opp.id, opp.title)}>
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === 'teams' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">TEAMS, PARTICIPANTS &amp; LEADERS</span>
+                  <h1>All Teams &amp; Members Directory</h1>
+                  <p>
+                    View every participant across all INNOVANTA pods alongside their team leaders,
+                    reassign teams, promote leaders, or update member details.
+                  </p>
+                </div>
+              </div>
+
+              <div className="studio-team-summary-grid">
+                {communityDepartments
+                  .filter((d) => podFilter === 'All Pods' || d.title === podFilter)
+                  .map((dept) => {
+                    const membersInTeam = teamMembers.filter((m) => m.team === dept.title)
+                    const leaders = membersInTeam.filter((m) => m.isLeader)
+                    return (
+                      <div key={dept.title} className="studio-panel" style={{ padding: 18 }}>
+                        <div className="studio-panel-head">
+                          <div>
+                            <span className="eyebrow">{membersInTeam.length} PARTICIPANTS</span>
+                            <h2 style={{ fontSize: 18 }}>{dept.title}</h2>
+                          </div>
+                        </div>
+                        <small className="studio-muted" style={{ fontSize: 13 }}>
+                          Leader{leaders.length === 1 ? '' : 's'}:{' '}
+                          <strong style={{ color: 'var(--text)' }}>
+                            {leaders.length > 0 ? leaders.map((l) => l.name).join(', ') : 'Unassigned'}
+                          </strong>
+                        </small>
+                      </div>
+                    )
+                  })}
+              </div>
+
+              <div className="studio-two-col">
+                <form className="studio-panel" onSubmit={handleAddTeamMember}>
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">ADD PARTICIPANT</span>
+                      <h2>Add Member or Leader</h2>
+                    </div>
+                    <Users size={18} className="studio-accent-icon" />
+                  </div>
+                  <label className="studio-field">
+                    Full name *
+                    <input
+                      required
+                      placeholder="e.g. Priya Sharma"
+                      value={tmName}
+                      onChange={(e) => setTmName(e.target.value)}
+                    />
+                  </label>
+                  <label className="studio-field">
+                    Email *
+                    <input
+                      required
+                      type="email"
+                      placeholder="priya@innovanta.org"
+                      value={tmEmail}
+                      onChange={(e) => setTmEmail(e.target.value)}
+                    />
+                  </label>
+                  <div className="studio-form-grid">
+                    <label>
+                      Team / Pod
+                      <select value={tmTeam} onChange={(e) => setTmTeam(e.target.value)}>
+                        {communityDepartments.map((d) => (
+                          <option key={d.title} value={d.title}>{d.title}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Role title
+                      <input
+                        placeholder="e.g. ML Engineer"
+                        value={tmRole}
+                        onChange={(e) => setTmRole(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <label className="studio-toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={tmLeader}
+                      onChange={(e) => setTmLeader(e.target.checked)}
+                    />
+                    <span>Assign as Team Leader</span>
+                  </label>
+                  <button type="submit" className="solid-button">
+                    <Plus size={14} /> Add to team
+                  </button>
+                </form>
+
+                <div className="studio-panel">
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">ROSTER ({teamMembers.length})</span>
+                      <h2>Participants &amp; Leaders</h2>
+                    </div>
+                  </div>
+                  <div className="studio-form-grid">
+                    <select
+                      aria-label="Filter by team"
+                      value={teamFilter}
+                      onChange={(e) => setTeamFilter(e.target.value)}
+                    >
+                      <option value="All Teams">All Teams</option>
+                      {communityDepartments.map((d) => (
+                        <option key={d.title} value={d.title}>{d.title}</option>
+                      ))}
+                    </select>
+                    <input
+                      aria-label="Search participants"
+                      placeholder="Search name, email, or role"
+                      value={teamSearch}
+                      onChange={(e) => setTeamSearch(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="studio-item-list">
+                    {teamMembers
+                      .filter((m) => podFilter === 'All Pods' || m.team === podFilter)
+                      .filter((m) => (teamFilter === 'All Teams' ? true : m.team === teamFilter))
+                      .filter((m) => {
+                        const q = teamSearch.trim().toLowerCase()
+                        if (!q) return true
+                        return `${m.name} ${m.email} ${m.roleTitle} ${m.team}`.toLowerCase().includes(q)
+                      })
+                      .map((m) => {
+                        const isEditing = editingMemberId === m.id
+                        return (
+                          <div key={m.id} className="studio-item-row">
+                            <div style={{ flex: 1, minWidth: 200 }}>
+                              {isEditing ? (
+                                <div className="studio-form-grid" style={{ marginBottom: 8 }}>
+                                  <input
+                                    aria-label="Member name"
+                                    value={m.name}
+                                    onChange={(e) => updateTeamMember(m.id, { name: e.target.value })}
+                                  />
+                                  <input
+                                    aria-label="Member email"
+                                    value={m.email}
+                                    onChange={(e) => updateTeamMember(m.id, { email: e.target.value })}
+                                  />
+                                  <select
+                                    aria-label="Member team"
+                                    value={m.team}
+                                    onChange={(e) =>
+                                      updateTeamMember(m.id, { team: e.target.value }, `Moved ${m.name} to ${e.target.value}`)
+                                    }
+                                  >
+                                    {communityDepartments.map((d) => (
+                                      <option key={d.title} value={d.title}>{d.title}</option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    aria-label="Member role"
+                                    value={m.roleTitle}
+                                    onChange={(e) => updateTeamMember(m.id, { roleTitle: e.target.value })}
+                                  />
+                                </div>
+                              ) : (
+                                <>
+                                  <strong>
+                                    {m.name}{' '}
+                                    {m.isLeader && <span className="ticket-pill">Team Leader</span>}{' '}
+                                    <span className="ticket-pill">{m.status}</span>
+                                  </strong>
+                                  <small>{m.roleTitle} · {m.team} · {m.email}</small>
+                                </>
+                              )}
+                            </div>
+
+                            <div className="studio-item-actions">
+                              <button
+                                type="button"
+                                className={m.isLeader ? 'solid-button' : 'outline-button'}
+                                onClick={() =>
+                                  updateTeamMember(
+                                    m.id,
+                                    { isLeader: !m.isLeader },
+                                    `${m.name} ${m.isLeader ? 'removed from' : 'promoted to'} Team Leader`,
+                                  )
+                                }
+                              >
+                                {m.isLeader ? 'Leader' : 'Make leader'}
+                              </button>
+                              <button
+                                type="button"
+                                className="outline-button"
+                                onClick={() => setEditingMemberId(isEditing ? null : m.id)}
+                              >
+                                {isEditing ? 'Done' : 'Edit'}
+                              </button>
+                              <button
+                                type="button"
+                                className="outline-button"
+                                onClick={() => {
+                                  const order: ClubTeamMember['status'][] = ['Active', 'Onboarding', 'Alumni']
+                                  const nextStatus = order[(order.indexOf(m.status) + 1) % order.length]
+                                  updateTeamMember(m.id, { status: nextStatus }, `${m.name} → ${nextStatus}`)
+                                }}
+                              >
+                                {m.status}
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label={`Remove ${m.name}`}
+                                onClick={() => removeTeamMember(m.id, m.name)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === 'supabase' && supabaseReady && <AdminDashboard />}
+        </div>
+      </div>
+    </main>
+  )
+}

@@ -6,9 +6,11 @@ import { useAuth } from './AuthProvider'
 export function ProtectedRoute({
   children,
   requireAdmin = false,
+  onRequestLogin,
 }: {
   children: ReactNode
   requireAdmin?: boolean
+  onRequestLogin?: () => void
 }) {
   const { user, profile, loading, configured, error } = useAuth()
   const location = useLocation()
@@ -21,6 +23,15 @@ export function ProtectedRoute({
     return <AccessMessage title="We could not verify your account" message={error} />
   }
   if (!user) {
+    if (onRequestLogin) {
+      return (
+        <AccessMessage
+          title="Sign in to continue"
+          message="This section is available to signed-in INNOVANTA members."
+          onRequestLogin={onRequestLogin}
+        />
+      )
+    }
     return <Navigate to="/login" state={{ from: location }} replace />
   }
   if (!profile) {
@@ -36,13 +47,26 @@ export function ProtectedRoute({
   return children
 }
 
-function AccessMessage({ title, message }: { title: string; message: string }) {
+function AccessMessage({
+  title,
+  message,
+  onRequestLogin,
+}: {
+  title: string
+  message: string
+  onRequestLogin?: () => void
+}) {
   return (
     <main className="auth-page">
       <section className="auth-card" role="alert">
         <span className="eyebrow">INNOVANTA / ACCESS</span>
         <h1>{title}</h1>
         <p className="auth-intro">{message}</p>
+        {onRequestLogin && (
+          <button type="button" className="solid-button" onClick={onRequestLogin}>
+            Log in or sign up
+          </button>
+        )}
         <div className="auth-links"><Link to="/">Return to the public website</Link><Link to="/login">Sign in</Link></div>
       </section>
     </main>

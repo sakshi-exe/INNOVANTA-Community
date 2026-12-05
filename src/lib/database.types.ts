@@ -9,6 +9,7 @@ export type Json =
 export type AppRole = 'member' | 'admin'
 export type ContentStatus = 'draft' | 'published' | 'archived'
 export type EventRegistrationStatus = 'open' | 'closed' | 'coming_soon' | 'completed'
+export type EventAttendeeStatus = 'confirmed' | 'checked_in' | 'cancelled'
 export type ApplicationStatus =
   | 'submitted'
   | 'under_review'
@@ -16,6 +17,19 @@ export type ApplicationStatus =
   | 'rejected'
   | 'withdrawn'
 export type EnquiryStatus = 'new' | 'in_progress' | 'resolved' | 'archived'
+
+export type EventRegistrationRecord = {
+  id: string
+  event_id: string
+  attendee_name: string
+  attendee_email: string
+  interest: string | null
+  ticket_code: string
+  status: EventAttendeeStatus
+  registered_at: string
+  checked_in_at: string | null
+  checked_in_by: string | null
+}
 
 type Table<Row, Insert, Update> = {
   Row: Row
@@ -40,15 +54,11 @@ export interface Database {
           id: string
           email: string
           full_name?: string | null
-          role?: AppRole
           created_at?: string
           updated_at?: string
         },
         {
-          email?: string
           full_name?: string | null
-          role?: AppRole
-          updated_at?: string
         }
       >
       events: Table<
@@ -129,6 +139,31 @@ export interface Database {
           communities?: string[]
           outcomes?: string[]
           updated_at?: string
+        }
+      >
+      event_registrations: Table<
+        EventRegistrationRecord,
+        {
+          id?: string
+          event_id: string
+          attendee_name: string
+          attendee_email: string
+          interest?: string | null
+          ticket_code?: string
+          status?: EventAttendeeStatus
+          registered_at?: string
+          checked_in_at?: string | null
+          checked_in_by?: string | null
+        },
+        {
+          event_id?: string
+          attendee_name?: string
+          attendee_email?: string
+          interest?: string | null
+          ticket_code?: string
+          status?: EventAttendeeStatus
+          checked_in_at?: string | null
+          checked_in_by?: string | null
         }
       >
       projects: Table<
@@ -311,11 +346,24 @@ export interface Database {
     Views: Record<string, never>
     Functions: {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      register_for_event: {
+        Args: { p_event_id: string; p_name: string; p_email: string; p_interest?: string | null }
+        Returns: EventRegistrationRecord
+      }
+      check_in_event_attendee: {
+        Args: { p_ticket_code: string }
+        Returns: EventRegistrationRecord
+      }
+      set_event_attendee_check_in: {
+        Args: { p_registration_id: string; p_checked_in: boolean }
+        Returns: EventRegistrationRecord
+      }
     }
     Enums: {
       app_role: AppRole
       content_status: ContentStatus
       event_registration_status: EventRegistrationStatus
+      event_attendee_status: EventAttendeeStatus
       application_status: ApplicationStatus
       enquiry_status: EnquiryStatus
     }

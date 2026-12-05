@@ -151,10 +151,11 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
   const defaultEntry =
     entries.find((e) => e.kind === 'upcoming' && e.event.status === 'OPEN') ?? entries[0]
 
-  const [viewYear, setViewYear] = useState(today.year)
-  const [viewMonth, setViewMonth] = useState(today.month)
+  const initialDate = defaultEntry ? parseDateKey(defaultEntry.dateKey) : null
+  const [viewYear, setViewYear] = useState(initialDate?.year ?? today.year)
+  const [viewMonth, setViewMonth] = useState(initialDate?.month ?? today.month)
   const [direction, setDirection] = useState(1)
-  const [selectedKey, setSelectedKey] = useState<string>(today.dateKey)
+  const [selectedKey, setSelectedKey] = useState<string>(defaultEntry?.dateKey ?? today.dateKey)
 
   useEffect(() => {
     let midnightTimer: number | undefined
@@ -427,22 +428,20 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                     ? getBadgeTone(dayEntries[0]).toLowerCase().replace(/\s+/g, '-')
                     : ''
 
+                  const ariaSummary = hasEvents
+                    ? `${MONTHS[viewMonth]} ${day}, ${viewYear} — ${dayEntries.map((e) => e.event.name).join(', ')}`
+                    : `${MONTHS[viewMonth]} ${day}, ${viewYear}`
+
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={key}
                       className={`calendar-cell ${hasEvents ? `has-events tone-${primaryTone}` : ''} ${
                         isToday ? 'is-today' : ''
                       } ${isSelected ? 'selected' : ''}`}
                       onClick={() => setSelectedKey(key)}
-                      role="button"
-                      tabIndex={0}
+                      aria-label={ariaSummary}
                       aria-current={isToday ? 'date' : undefined}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          setSelectedKey(key)
-                        }
-                      }}
                     >
                       {isSelected && (
                         <motion.span
@@ -472,7 +471,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                           })}
                         </div>
                       )}
-                    </div>
+                    </button>
                   )
                 })}
               </motion.div>
@@ -620,6 +619,32 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                           <span>{pe.venue}</span>
                         </div>
                       </div>
+                      {pe.media.length > 0 && (
+                        <div className="spotlight-photo-strip">
+                          {pe.media.slice(0, 3).map((media, index) => (
+                            <button
+                              key={media.id}
+                              type="button"
+                              className="spotlight-photo-thumb"
+                              onClick={() =>
+                                onOpenGallery({
+                                  eventId: pe.id,
+                                  eventName: pe.name,
+                                  eventDate: pe.date,
+                                  initialIndex: index,
+                                })
+                              }
+                              title={media.title}
+                            >
+                              {media.url ? (
+                                <img src={media.url} alt={media.title} />
+                              ) : (
+                                <Camera size={14} strokeWidth={1.5} />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <div className="spotlight-actions">
                         <button
                           type="button"

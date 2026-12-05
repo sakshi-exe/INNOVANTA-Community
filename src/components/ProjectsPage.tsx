@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { dispatchClubWebhook, loadWebhookConfig } from '../lib/clubStore'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -8,12 +10,10 @@ import {
   ExternalLink,
   FolderGit2,
   Globe,
-  Lock,
   Plus,
   RotateCcw,
   Settings2,
   Trash2,
-  Unlock,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -28,18 +28,16 @@ import {
   type ProjectSubmission,
   type SubmissionKind,
 } from '../data/projects'
-import type { UserRole } from './AuthModal'
-
-const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
-const ADMIN_PASSCODE = import.meta.env.VITE_ADMIN_PASSCODE || 'innovanta-admin'
+import { useAuth } from '../auth/AuthProvider'
 
 interface ProjectsPageProps {
   Blueprint: React.ComponentType<{ children?: React.ReactNode; className?: string }>
   InfinityArt: React.ComponentType<{ compact?: boolean }>
-  userRole?: UserRole
 }
 
-export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageProps) {
+export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
+  const { profile } = useAuth()
+  const isAdmin = profile?.role === 'admin'
   const [projects, setProjects] = useState<ProjectItem[]>(() => {
     try {
       const saved = localStorage.getItem(PROJECTS_STORAGE_KEY)
@@ -80,24 +78,16 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
   // Admin state
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminTab, setAdminTab] = useState<'submissions' | 'projects'>('submissions')
-  const [isAdmin, setIsAdmin] = useState(() => {
-    if (userRole === 'admin') return true
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
-    } catch {
-      return false
-    }
-  })
 
   useEffect(() => {
-    if (userRole === 'admin') {
-      setIsAdmin(true)
-    } else if (userRole) {
-      setIsAdmin(false)
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (submitOpen) setSubmitOpen(false)
+      else if (adminOpen) setAdminOpen(false)
     }
-  }, [userRole])
-  const [passcode, setPasscode] = useState('')
-  const [authError, setAuthError] = useState('')
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [submitOpen, adminOpen])
   const [copied, setCopied] = useState(false)
 
   // Admin add project & add contributor state
@@ -145,6 +135,11 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
       reviewStatus: 'Pending',
     }
     setSubmissions((prev) => [item, ...prev])
+    if (loadWebhookConfig().notifyOnProposal) {
+      void dispatchClubWebhook(
+        `🚀 **New INNOVANTA Project Proposal:** "${item.title}" (${item.kind}) by ${item.proposerName}`,
+      )
+    }
     setSubmitDone(true)
     setSubTitle('')
     setSubSummary('')
@@ -313,14 +308,12 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
             ))}
           </div>
 
-          <button
-            type="button"
-            className="outline-button admin-trigger"
-            onClick={() => setAdminOpen(true)}
-          >
-            <Settings2 size={15} strokeWidth={1.5} /> Manage projects
-            {isAdmin && pendingCount > 0 ? ` (${pendingCount})` : ''}
-          </button>
+          {isAdmin && (
+            <Link className="outline-button admin-trigger" to="/admin">
+              <Settings2 size={15} strokeWidth={1.5} /> Admin Studio
+              {pendingCount > 0 ? ` (${pendingCount})` : ''}
+            </Link>
+          )}
         </div>
 
         <div className="events-subhead">
@@ -330,88 +323,171 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
           </div>
         </div>
 
+        {filtered.length === 0 ? (
+          <div className="empty-state">
+            <FolderGit2 size={32} strokeWidth={1.5} />
+            <h2>No projects in “{filter}”</h2>
+            <p>There are currently no listed projects with this status. Check back soon or explore all active builds.</p>
+            <button
+              type="button"
+              className="outline-button"
+              onClick={() => setFilter('All')}
+            >
+              Show all projects
+            </button>
+          </div>
+        ) : (
         <div className="projects-grid">
-          {filtered.map((project) => (
-            <article key={project.id} className="project-card">
-              <div className="project-card-top">
-                <div className="event-badges">
-                  <span
-                    className={`status ${
-                      project.status === 'Shipped'
-                        ? 'open'
-                        : project.status === 'Prototype'
-                          ? 'soon'
-                          : ''
-                    }`}
-                  >
-                    {project.status}
-                  </span>
-                  <span className="format-chip">{project.track}</span>
+          {filtered.map((project) => {
+            const fallback = defaultProjects.find((d) => d.id === project.id)
+            const problemStatement =
+              project.problemStatement ??
+              fallback?.problemStatement ??
+              `Addressing student workflow and collaboration gaps in ${project.track || 'this domain'}.`
+            const proposedSolution =
+              project.proposedSolution ??
+              fallback?.proposedSolution ??
+              project.summary
+            const technologies = project.technologies?.length
+              ? project.technologies
+              : fallback?.technologies?.length
+                ? fallback.technologies
+                : [project.track || 'Student Build']
+            const demoUrl = project.demoUrl ?? fallback?.demoUrl
+            const repoUrl = project.repoUrl ?? fallback?.repoUrl
+            const normalizeHref = (raw: string | undefined, kind: 'github' | 'linkedin') => {
+              if (!raw) return undefined
+              const trimmed = raw.trim().replace(/^@/, '')
+              if (!trimmed) return undefined
+              if (/^https?:\/\//i.test(trimmed)) return trimmed
+              if (trimmed.includes('.')) return `https://${trimmed}`
+              return kind === 'github'
+                ? `https://github.com/${trimmed}`
+                : `https://www.linkedin.com/in/${trimmed}`
+            }
+
+            return (
+              <article key={project.id} className="project-card">
+                <div className="project-card-top">
+                  <div className="event-badges">
+                    <span
+                      className={`status ${
+                        project.status === 'Shipped'
+                          ? 'open'
+                          : project.status === 'Prototype'
+                            ? 'soon'
+                            : 'progress'
+                      }`}
+                    >
+                      {project.status}
+                    </span>
+                    {project.track && <span className="format-chip">{project.track}</span>}
+                  </div>
+
+                  <div className="project-card-links">
+                    {repoUrl && (
+                      <a
+                        href={repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="project-repo-link"
+                        aria-label={`${project.title} GitHub repository`}
+                      >
+                        <FolderGit2 size={14} strokeWidth={1.5} /> GitHub
+                        <ExternalLink size={12} strokeWidth={1.5} />
+                      </a>
+                    )}
+                    {demoUrl && (
+                      <a
+                        href={demoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="project-repo-link is-demo"
+                        aria-label={`${project.title} live demo`}
+                      >
+                        <Globe size={14} strokeWidth={1.5} /> Live Demo
+                        <ExternalLink size={12} strokeWidth={1.5} />
+                      </a>
+                    )}
+                  </div>
                 </div>
 
-                {project.repoUrl && (
-                  <a
-                    href={project.repoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="project-repo-link"
-                    aria-label={`${project.title} repository`}
-                  >
-                    <FolderGit2 size={15} strokeWidth={1.5} /> Repo
-                    <ExternalLink size={12} strokeWidth={1.5} />
-                  </a>
-                )}
-              </div>
+                <h3>{project.title}</h3>
+                <p className="project-summary">{project.summary}</p>
 
-              <h3>{project.title}</h3>
-              <p className="project-summary">{project.summary}</p>
-
-              <div className="project-team">
-                <span className="eyebrow">People working on this</span>
-                {project.contributors.length === 0 ? (
-                  <p className="project-team-empty">Open for collaborators — submit an idea above.</p>
-                ) : (
-                  <div className="contributor-list">
-                    {project.contributors.map((person) => (
-                      <div key={person.id} className="contributor-row">
-                        <div>
-                          <strong>{person.name}</strong>
-                          <small>{person.role}</small>
-                        </div>
-                        <div className="contributor-links">
-                          {person.linkedin && (
-                            <a
-                              href={person.linkedin}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={`${person.name} LinkedIn`}
-                              title="LinkedIn"
-                            >
-                              <Globe size={14} strokeWidth={1.5} />
-                              <span>LinkedIn</span>
-                            </a>
-                          )}
-                          {person.github && (
-                            <a
-                              href={person.github}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={`${person.name} GitHub`}
-                              title="GitHub"
-                            >
-                              <Code2 size={14} strokeWidth={1.5} />
-                              <span>GitHub</span>
-                            </a>
-                          )}
-                        </div>
+                {(problemStatement || proposedSolution) && (
+                  <div className="project-brief">
+                    {problemStatement && (
+                      <div>
+                        <span className="eyebrow">Problem Statement</span>
+                        <p>{problemStatement}</p>
                       </div>
+                    )}
+                    {proposedSolution && (
+                      <div>
+                        <span className="eyebrow">Proposed Solution</span>
+                        <p>{proposedSolution}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {technologies.length > 0 && (
+                  <div className="project-tech-row" aria-label="Technologies and domain">
+                    {technologies.map((tech) => (
+                      <span key={tech} className="format-chip">{tech}</span>
                     ))}
                   </div>
                 )}
-              </div>
-            </article>
-          ))}
+
+                <div className="project-team">
+                  <span className="eyebrow">Team &amp; Contributors</span>
+                  {project.contributors.length === 0 ? (
+                    <p className="project-team-empty">Open for collaborators — submit an idea above.</p>
+                  ) : (
+                    <div className="contributor-list">
+                      {project.contributors.map((person) => (
+                        <div key={person.id} className="contributor-row">
+                          <div>
+                            <strong>{person.name}</strong>
+                            <small>{person.role}</small>
+                          </div>
+                          <div className="contributor-links">
+                            {normalizeHref(person.linkedin, 'linkedin') && (
+                              <a
+                                href={normalizeHref(person.linkedin, 'linkedin')}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`${person.name} LinkedIn`}
+                                title="LinkedIn"
+                              >
+                                <Globe size={14} strokeWidth={1.5} />
+                                <span>LinkedIn</span>
+                              </a>
+                            )}
+                            {normalizeHref(person.github, 'github') && (
+                              <a
+                                href={normalizeHref(person.github, 'github')}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`${person.name} GitHub`}
+                                title="GitHub"
+                              >
+                                <Code2 size={14} strokeWidth={1.5} />
+                                <span>GitHub</span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+            )
+          })}
         </div>
+        )}
       </div>
 
       {/* Idea / Collaboration Submission Modal */}
@@ -562,44 +638,9 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
               </div>
 
               {!isAdmin ? (
-                <form
-                  className="admin-add-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (passcode === ADMIN_PASSCODE) {
-                      setIsAdmin(true)
-                      setAuthError('')
-                      setPasscode('')
-                      try {
-                        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true')
-                      } catch {
-                        // ignore
-                      }
-                    } else {
-                      setAuthError('Incorrect admin passcode.')
-                    }
-                  }}
-                >
-                  <p className="admin-hint">
-                    Admin access is required to review idea submissions, edit projects, and manage
-                    contributors.
-                  </p>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Enter admin passcode"
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                  />
-                  {authError && (
-                    <p className="admin-hint" style={{ color: '#b45348' }}>
-                      {authError}
-                    </p>
-                  )}
-                  <button type="submit" className="solid-button">
-                    <Unlock size={14} strokeWidth={1.5} /> Unlock admin mode
-                  </button>
-                </form>
+                <p className="admin-hint">
+                  Sign in with a Supabase admin account to review submissions and manage projects.
+                </p>
               ) : (
                 <>
                   <div className="admin-actions-bar">
@@ -610,6 +651,7 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
                       type="button"
                       className="outline-button"
                       onClick={() => {
+                        if (!window.confirm('Reset all local project edits and submissions to defaults?')) return
                         setProjects(defaultProjects)
                         setSubmissions(defaultSubmissions)
                       }}
@@ -619,16 +661,9 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
                     <button
                       type="button"
                       className="outline-button"
-                      onClick={() => {
-                        setIsAdmin(false)
-                        try {
-                          sessionStorage.removeItem(ADMIN_SESSION_KEY)
-                        } catch {
-                          // ignore
-                        }
-                      }}
+                      onClick={() => setAdminOpen(false)}
                     >
-                      <Lock size={14} strokeWidth={1.5} /> Lock
+                      <X size={14} strokeWidth={1.5} /> Close manager
                     </button>
                   </div>
 

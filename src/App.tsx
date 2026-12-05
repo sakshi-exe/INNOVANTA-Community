@@ -1,40 +1,85 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  ArrowRight, CalendarDays, Cpu, FlaskConical, GraduationCap,
-  Lock, Moon, Sun, Rocket, Users, Briefcase,
+  ArrowRight, ArrowUp, CalendarDays, Cpu, FlaskConical, GraduationCap,
+  Mail, Moon, Search, Sun, Rocket, Users, Briefcase,
   MapPin, CheckCircle2
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
-import { EventsPage } from './components/EventsPage'
-import { ProjectsPage } from './components/ProjectsPage'
-import { RadialNav } from './components/RadialNav'
+import { GlobalSearchModal } from './components/GlobalSearchModal'
+import { SiteAssistant } from './components/SiteAssistant'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { ProtectedRoute as AuthProtectedRoute } from './auth/ProtectedRoute'
 import {
-  ForgotPasswordPage,
-  LoginPage,
-  ResetPasswordPage,
-  SignupPage,
-  VerifyEmailPage,
-} from './auth/AuthPages'
-import { AdminDashboard } from './components/admin/AdminDashboard'
-import { isSupabaseConfigured } from './lib/supabase'
-import { communityDepartments } from './data/communityDepartments'
-import { featuredOpportunities, opportunityCategories } from './data/opportunities'
-import { recruitmentStatus } from './data/recruitmentStatus'
+  getAnalyticsConsent,
+  isDoNotTrackEnabled,
+  setAnalyticsConsent,
+  trackEvent,
+  trackPageView,
+} from './lib/analytics'
+import { validateAndSaveEnquiry } from './lib/formSecurity'
+
+const EventsPage = lazy(() =>
+  import('./components/EventsPage').then((m) => ({ default: m.EventsPage })),
+)
+const ProjectsPage = lazy(() =>
+  import('./components/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
+)
+const CommunityPage = lazy(() =>
+  import('./components/CommunityPage').then((m) => ({ default: m.CommunityPage })),
+)
+const AdminCommandCenter = lazy(() =>
+  import('./components/admin/AdminCommandCenter').then((m) => ({ default: m.AdminCommandCenter })),
+)
+const LoginPage = lazy(() =>
+  import('./auth/AuthPages').then((m) => ({ default: m.LoginPage })),
+)
+const SignupPage = lazy(() =>
+  import('./auth/AuthPages').then((m) => ({ default: m.SignupPage })),
+)
+const ForgotPasswordPage = lazy(() =>
+  import('./auth/AuthPages').then((m) => ({ default: m.ForgotPasswordPage })),
+)
+const ResetPasswordPage = lazy(() =>
+  import('./auth/AuthPages').then((m) => ({ default: m.ResetPasswordPage })),
+)
+const VerifyEmailPage = lazy(() =>
+  import('./auth/AuthPages').then((m) => ({ default: m.VerifyEmailPage })),
+)
 import {
-  AuthModal,
-  formatRoleLabel,
-  normalizeRole,
-  type AuthUser,
-  type UserRole,
-} from './components/AuthModal'
+  addNewsletterSubscriber,
+  loadClubBroadcast,
+  loadOpportunities,
+  loadUpcomingEvents,
+} from './lib/clubStore'
+import { opportunityCategories } from './data/opportunities'
+import {
+  aboutMission,
+  aboutVision,
+  corePhilosophy,
+  executiveTeam,
+  longTermPillars,
+  longTermVisionStatement,
+} from './data/about'
+import { AuthModal } from './components/AuthModal'
+import type { AppRole } from './lib/database.types'
 import { LoginGate } from './components/LoginGate'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
+import { nav } from './data/nav'
 import './App.css'
+
+interface AuthenticatedUser {
+  name: string
+  email: string
+  role: AppRole
+}
+
+function formatRoleLabel(role: AppRole) {
+  return role === 'admin' ? 'Admin' : 'Member'
+}
 
 function Logo() {
   return (
@@ -97,15 +142,16 @@ function InfinityArt({ compact = false }: { compact?: boolean }) {
 
 function Navbar({
   user,
-  onAuthSuccess,
   onLogout,
+  onOpenSearch,
 }: {
-  user: AuthUser | null
-  onAuthSuccess: (user: AuthUser) => void
-  onLogout: () => void
+  user: AuthenticatedUser | null
+  onLogout: () => Promise<void>
+  onOpenSearch: () => void
 }) {
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
+  const [logoutError, setLogoutError] = useState('')
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -160,11 +206,43 @@ function Navbar({
     })
   }
 
+  const handleLogout = async () => {
+    setLogoutError('')
+    try {
+      await onLogout()
+    } catch (caught) {
+      setLogoutError(caught instanceof Error ? caught.message : 'Could not sign out. Please try again.')
+    }
+  }
+
+  const visibleNavItems = nav.filter((item) => item.to !== '/admin' || user?.role === 'admin')
+
   return (
     <>
       <header className="navbar">
         <Logo />
+        <nav className="primary-nav" aria-label="Primary navigation">
+          {visibleNavItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) => `primary-nav-link${isActive ? ' active' : ''}`}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
         <div className="nav-actions">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onOpenSearch}
+            aria-label="Search website (Ctrl+K)"
+            title="Search website (Ctrl+K)"
+          >
+            <Search size={16} strokeWidth={1.6} />
+          </button>
           <motion.button
             className="icon-button theme-toggle"
             onClick={toggleTheme}
@@ -184,20 +262,16 @@ function Navbar({
               </motion.span>
             </AnimatePresence>
           </motion.button>
+          {logoutError && <span className="form-error" role="alert">{logoutError}</span>}
           {user ? (
             <>
-              {normalizeRole(user.role) === 'admin' && (
-                <Link className="text-button" to="/admin">
-                  Admin
-                </Link>
-              )}
-              <span className="user-pill" title={`${user.email} (${formatRoleLabel(normalizeRole(user.role))})`}>
+              <span className="user-pill" title={`${user.email} (${formatRoleLabel(user.role)})`}>
                 <span>{user.name}</span>
-                <em className={`role-tag role-${normalizeRole(user.role)}`}>
-                  {formatRoleLabel(normalizeRole(user.role))}
+                <em className={`role-tag role-${user.role}`}>
+                  {formatRoleLabel(user.role)}
                 </em>
               </span>
-              <button type="button" className="outline-button" onClick={onLogout}>
+              <button type="button" className="outline-button" onClick={() => void handleLogout()}>
                 Log out
               </button>
             </>
@@ -217,16 +291,19 @@ function Navbar({
         mode={authMode}
         onClose={() => setAuthMode(null)}
         onSwitchMode={setAuthMode}
-        onSuccess={onAuthSuccess}
       />
     </>
   )
 }
 
 const pillars = [
-  [Cpu, 'Technology & AI'], [Rocket, 'Innovation & Projects'], [FlaskConical, 'Research & Knowledge'],
-  [Briefcase, 'Entrepreneurship'], [Users, 'Events & Community'], [GraduationCap, 'Partnerships & Outreach'],
-]
+  [Cpu, 'Technology & AI', '/projects'],
+  [Rocket, 'Innovation & Projects', '/projects'],
+  [FlaskConical, 'Research & Knowledge', '/about'],
+  [Briefcase, 'Entrepreneurship', '/opportunities'],
+  [Users, 'Events & Community', '/events'],
+  [GraduationCap, 'Partnerships & Outreach', '/collaborate'],
+] as const
 
 function SectionHeading({ eyebrow, title, script }: { eyebrow: string; title: string; script?: string }) {
   return (
@@ -246,7 +323,11 @@ function SectionHeading({ eyebrow, title, script }: { eyebrow: string; title: st
 
 function Home() {
   return <>
-    <Blueprint className="hero">
+    <div className="home-motion-bg blueprint" aria-hidden="true">
+      <div className="grain" />
+      <InteractiveBlueprintCanvas />
+    </div>
+    <section className="hero home-hero-surface">
       <div className="parallax-infinity-wrap">
         <InfinityArt />
       </div>
@@ -273,9 +354,9 @@ function Home() {
         </div>
         <div className="manifest">Manifest · <b>Build</b> · Impact</div>
       </motion.div>
-    </Blueprint>
+    </section>
 
-    <main>
+    <main id="main-content" tabIndex={-1} className="home-main">
       <section className="intro section">
         <SectionHeading eyebrow="About INNOVANTA" script="An ecosystem for the curious" title="Where vision meets execution" />
         <motion.p
@@ -292,21 +373,23 @@ function Home() {
       <section className="section">
         <SectionHeading eyebrow="The six pillars" title="Built around every way ideas grow" />
         <div className="pillar-grid">
-          {pillars.map(([Icon, title], i) => {
-            const IconComponent = Icon as typeof Cpu
+          {pillars.map(([Icon, title, to], i) => {
+            const IconComponent = Icon
             return (
-              <TiltCard className="pillar-card" key={title as string} delay={i * 0.06}>
-                <span className="card-index">0{i + 1}</span>
-                <motion.div
-                  className="pillar-icon-wrap"
-                  whileHover={{ rotate: 12, scale: 1.15 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 16 }}
-                >
-                  <IconComponent size={24} strokeWidth={1.5} />
-                </motion.div>
-                <h3>{title as string}</h3>
-                <ArrowRight className="card-arrow" size={18} />
-              </TiltCard>
+              <Link className="pillar-card" key={title} to={to}>
+                <TiltCard delay={i * 0.06}>
+                  <span className="card-index">0{i + 1}</span>
+                  <motion.div
+                    className="pillar-icon-wrap"
+                    whileHover={{ rotate: 12, scale: 1.15 }}
+                    transition={{ type: 'spring', stiffness: 300, damping: 16 }}
+                  >
+                    <IconComponent size={24} strokeWidth={1.5} />
+                  </motion.div>
+                  <h3>{title}</h3>
+                  <ArrowRight className="card-arrow" size={18} />
+                </TiltCard>
+              </Link>
             )
           })}
         </div>
@@ -323,9 +406,8 @@ function Home() {
                 whileInView={{ opacity: 1, x: 0 }}
                 viewport={{ once: true, amount: 0.2 }}
                 transition={{ delay: i * 0.06, duration: 0.45 }}
-                whileHover={{ x: 10 }}
               >
-                <span>0{i + 1}</span>{item}<ArrowRight size={15} />
+                <span>0{i + 1}</span>{item}
               </motion.div>
             ))}
           </div>
@@ -344,37 +426,44 @@ function Home() {
 
       <section className="section">
         <SectionHeading eyebrow="Featured events" script="Moments and memories" title="Gather, exchange, build" />
-        <motion.div
-          className="event-preview"
-          initial={{ opacity: 0, y: 24 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.65 }}
-        >
-          <article className="poster-card brew">
+        {(() => {
+          const upcoming = loadUpcomingEvents()
+          const featuredEvent =
+            upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
+          return (
             <motion.div
-              className="poster-orb"
-              animate={{ scale: [1, 1.18, 1], rotate: [0, 90, 0] }}
-              transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-            />
-            <span>an innovanta gathering</span>
-            <h3>BREW <b>&amp;</b> BUILD</h3>
-            <small>18.10.26</small>
-          </article>
-          <div className="event-detail">
-            <span className="status open"><i className="pulse-dot" />OPEN</span>
-            <span className="eyebrow">UPCOMING GATHERING</span>
-            <h3>Brew &amp; Build</h3>
-            <p>An evening of bold ideas, real-world experiences, and conversations around building what comes next.</p>
-            <div className="detail-row"><CalendarDays size={17} /> Date to be announced</div>
-            <div className="detail-row"><MapPin size={17} /> Venue to be announced</div>
-            <Link className="outline-button" to="/events">Explore events <ArrowRight size={16} /></Link>
-          </div>
-        </motion.div>
+              className="event-preview"
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.65 }}
+            >
+              <article className="poster-card brew">
+                <motion.div
+                  className="poster-orb"
+                  animate={{ scale: [1, 1.18, 1], rotate: [0, 90, 0] }}
+                  transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
+                />
+                <span>an innovanta gathering</span>
+                <h3>BREW <b>&amp;</b> BUILD</h3>
+                <small>{featuredEvent.posterTag}</small>
+              </article>
+              <div className="event-detail">
+                <span className="status open"><i className="pulse-dot" />{featuredEvent.status}</span>
+                <span className="eyebrow">UPCOMING GATHERING</span>
+                <h3>{featuredEvent.name}</h3>
+                <p>{featuredEvent.description}</p>
+                <div className="detail-row"><CalendarDays size={17} /> {featuredEvent.date} · {featuredEvent.time}</div>
+                <div className="detail-row"><MapPin size={17} /> {featuredEvent.format} · {featuredEvent.venue}</div>
+                <Link className="outline-button" to="/events">Explore events <ArrowRight size={16} /></Link>
+              </div>
+            </motion.div>
+          )
+        })()}
       </section>
 
       <section className="join-banner">
-        <Blueprint>
+        <div className="home-join-frame">
           <InfinityArt compact />
           <motion.div
             initial={{ opacity: 0, scale: 0.96 }}
@@ -388,14 +477,14 @@ function Home() {
               <Link className="solid-button" to="/community">Join INNOVANTA <ArrowRight size={16} strokeWidth={1.5} /></Link>
             </div>
           </motion.div>
-        </Blueprint>
+        </div>
       </section>
     </main>
   </>
 }
 
-function Events({ userRole }: { userRole?: UserRole }) {
-  return <EventsPage PageTitle={PageTitle} userRole={userRole} />
+function Events() {
+  return <EventsPage PageTitle={PageTitle} />
 }
 
 function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: string; script?: string; title: string; intro: string; children?: React.ReactNode }) {
@@ -412,31 +501,113 @@ function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: strin
         <h1>{title}</h1>
         <p>{intro}</p>
       </motion.div>
-      {children && <div className="page-content">{children}</div>}
+      {children && <main id="main-content" tabIndex={-1} className="page-content">{children}</main>}
     </Blueprint>
   )
 }
 
 function About() {
-  return <PageTitle eyebrow="ABOUT INNOVANTA" script="Our story" title="A COMMUNITY BUILT TO CREATE." intro="INNOVANTA brings together people who believe meaningful progress starts with curiosity, collaboration, and action.">
-    <div className="about-grid">
-      {[
-        ['01', 'Manifest', 'Imagine possibilities. Give shape to ambitious ideas and make room for experimentation.'],
-        ['02', 'Build', 'Turn ideas into action through projects, research, events, and interdisciplinary collaboration.'],
-        ['03', 'Impact', 'Create meaningful change in communities, institutions, and the wider innovation ecosystem.'],
-      ].map(([num, heading, body], i) => (
-        <TiltCard key={num} className="about-card" delay={i * 0.1}>
-          <span>{num}</span>
-          <h2>{heading}</h2>
-          <p>{body}</p>
-        </TiltCard>
-      ))}
-    </div>
-  </PageTitle>
+  return (
+    <PageTitle
+      eyebrow="ABOUT INNOVANTA"
+      script="Identity & Direction"
+      title="A COMMUNITY BUILT TO CREATE."
+      intro="Explain the identity, philosophy, leadership, and long-term direction of the INNOVANTA student-led innovation ecosystem."
+    >
+      {/* Section 3.1 & 3.2 — Mission & Vision */}
+      <section className="about-mv-grid" aria-label="Mission and Vision">
+        <article className="about-mv-card">
+          <span className="eyebrow">SECTION 3.1 · OUR MISSION</span>
+          <h2>Empowering student builders</h2>
+          <p>{aboutMission}</p>
+        </article>
+        <article className="about-mv-card">
+          <span className="eyebrow">SECTION 3.2 · OUR VISION</span>
+          <h2>Connecting talent, ideas &amp; technology</h2>
+          <p>{aboutVision}</p>
+        </article>
+      </section>
+
+      {/* Section 3.3 — Core Philosophy */}
+      <section className="about-block" aria-label="Core Philosophy">
+        <div className="about-block-head">
+          <span className="eyebrow">SECTION 3.3 · CORE PHILOSOPHY</span>
+          <h2>MANIFEST. BUILD. IMPACT.</h2>
+        </div>
+        <div className="about-grid">
+          {corePhilosophy.map((item, i) => (
+            <TiltCard key={item.num} className="about-card" delay={i * 0.08}>
+              <span>{item.num}</span>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+            </TiltCard>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 3.4 — Executive Team */}
+      <section className="about-block" aria-label="Executive Team">
+        <div className="about-block-head">
+          <span className="eyebrow">SECTION 3.4 · EXECUTIVE TEAM</span>
+          <h2>Founding &amp; executive leadership</h2>
+        </div>
+        <div className="exec-grid">
+          {executiveTeam.map((leader) => (
+            <article key={leader.id} className="exec-card">
+              <div className="exec-card-top">
+                <img
+                  src={leader.photoUrl}
+                  alt={leader.name}
+                  className="exec-avatar"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div className="exec-identity">
+                  <h3>{leader.name}</h3>
+                  <span className="exec-role">{leader.designation}</span>
+                </div>
+              </div>
+              <p>{leader.bio}</p>
+              {leader.linkedin && (
+                <a
+                  href={leader.linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="exec-linkedin"
+                >
+                  LinkedIn Profile <ArrowRight size={13} strokeWidth={1.6} />
+                </a>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 3.5 — Long-Term Vision */}
+      <section className="about-longterm" aria-label="Long-Term Vision">
+        <span className="eyebrow">SECTION 3.5 · LONG-TERM VISION</span>
+        <h2>Expanding student opportunities</h2>
+        <p>{longTermVisionStatement}</p>
+        <div className="about-longterm-tags">
+          {longTermPillars.map((pillar) => (
+            <span key={pillar} className="format-chip">{pillar}</span>
+          ))}
+        </div>
+        <div className="about-longterm-actions">
+          <Link className="solid-button" to="/community">
+            Join INNOVANTA <ArrowRight size={15} strokeWidth={1.5} />
+          </Link>
+          <Link className="outline-button" to="/collaborate">
+            Partner with Us <ArrowRight size={15} strokeWidth={1.5} />
+          </Link>
+        </div>
+      </section>
+    </PageTitle>
+  )
 }
 
-function Projects({ userRole }: { userRole?: UserRole }) {
-  return <ProjectsPage Blueprint={Blueprint} InfinityArt={InfinityArt} userRole={userRole} />
+function Projects() {
+  return <ProjectsPage Blueprint={Blueprint} InfinityArt={InfinityArt} />
 }
 
 function Opportunities() {
@@ -485,7 +656,7 @@ function Opportunities() {
       </div>
 
       <div className="opp-featured-wrap">
-        {featuredOpportunities.map((item) => (
+        {loadOpportunities().map((item) => (
           <article key={item.id} className="past-event-card">
             <div className="past-header">
               <div>
@@ -518,141 +689,303 @@ function Opportunities() {
 }
 
 function Community() {
-  const communitySignupUrl =
-    'https://docs.google.com/forms/d/e/1FAIpQLSczCWey4lBtcnEA6KGtdr54m03EU6zxE84C6eJOOj3pQwy7nQ/viewform?usp=header'
-
-  return (
-    <PageTitle
-      eyebrow="Community and departments"
-      script="There is a place for you here"
-      title="Bring your curiosity, build with others"
-      intro="Join the wider ecosystem or explore departments and team roles across INNOVANTA."
-    >
-      <section className="pillar-grid">
-        {communityDepartments.map(({ icon: Icon, title, description }, i) => (
-          <TiltCard key={title} className="pillar-card" delay={i * 0.04}>
-            <span className="card-index">0{i + 1}</span>
-            <div className="pillar-icon-wrap">
-              <Icon size={22} strokeWidth={1.5} />
-            </div>
-            <h3>{title}</h3>
-            <p className="opp-card-desc">{description}</p>
-          </TiltCard>
-        ))}
-      </section>
-
-      <div className="recruit-banner">
-        <div>
-          <span className={`status ${recruitmentStatus.state === 'open' ? 'open' : recruitmentStatus.state === 'closed' ? 'closed' : 'soon'}`}>
-            {recruitmentStatus.state === 'open'
-              ? 'Recruitment open'
-              : recruitmentStatus.state === 'closed'
-                ? 'Recruitment closed'
-                : 'To be announced'}
-          </span>
-          <h2 className="recruit-title">Team recruitment</h2>
-          <p className="past-description">
-            We are looking for curious minds across engineering, design, research, and community
-            operations who want to build and create impact.
-          </p>
-        </div>
-        <a
-          className="solid-button"
-          href={communitySignupUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Join the team <ArrowRight size={16} strokeWidth={1.5} />
-        </a>
-      </div>
-    </PageTitle>
-  )
+  return <CommunityPage PageTitle={PageTitle} />
 }
 
-function AdminHub() {
-  if (isSupabaseConfigured()) {
-    return <AdminDashboard />
-  }
-  return (
-    <PageTitle
-      eyebrow="Admin workspace"
-      title="Admin control hub"
-      intro="Manage events, door check-in passes, project submissions, or connect Supabase for multi-device sync."
-    >
-      <div className="admin-hub-grid">
-        <article className="project-card">
-          <span className="eyebrow">Events and check-in</span>
-          <h3>Events, gallery and passes</h3>
-          <p className="project-summary">
-            Manage upcoming events, upload uncropped banners and event photos, and run the live QR
-            check-in desk.
-          </p>
-          <Link className="solid-button" to="/events">
-            Open events manager <ArrowRight size={15} strokeWidth={1.5} />
-          </Link>
-        </article>
-        <article className="project-card">
-          <span className="eyebrow">Projects and ideas</span>
-          <h3>Project submissions</h3>
-          <p className="project-summary">
-            Review community collaboration proposals, edit project statuses, and manage contributor
-            LinkedIn/GitHub profiles.
-          </p>
-          <Link className="solid-button" to="/projects">
-            Open projects manager <ArrowRight size={15} strokeWidth={1.5} />
-          </Link>
-        </article>
-      </div>
-    </PageTitle>
-  )
+function AdminHub({ user }: { user: AuthenticatedUser | null }) {
+  return <AdminCommandCenter adminName={user?.name} adminEmail={user?.email} />
 }
 
 function FormPage({ type }: { type: 'collaboration' | 'contact' }) {
   const [sent, setSent] = useState(false)
+  const [error, setError] = useState('')
+  const [submittedRef, setSubmittedRef] = useState('')
+
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    setError('')
+    const data = new FormData(e.currentTarget)
+    const result = validateAndSaveEnquiry({
+      kind: type,
+      name: String(data.get('name') ?? ''),
+      email: String(data.get('email') ?? ''),
+      phone: String(data.get('phone') ?? ''),
+      organization: String(data.get('organization') ?? ''),
+      designation: String(data.get('designation') ?? ''),
+      category: String(data.get('type') ?? (type === 'collaboration' ? 'Institutional partnership' : 'General enquiry')),
+      message: String(data.get('message') ?? ''),
+      honeypot: String(data.get('company_website') ?? ''),
+    })
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    trackEvent(`enquiry_${type}_submitted`)
+    setSubmittedRef(result.record.id)
     setSent(true)
   }
+
   return <PageTitle eyebrow={type === 'collaboration' ? 'COLLABORATE' : 'CONTACT'} title={type === 'collaboration' ? 'START SOMETHING THAT MATTERS.' : 'LET’S BUILD THE CONVERSATION.'} intro={type === 'collaboration' ? 'Partner with INNOVANTA through institutions, sponsorships, venues, mentorship, or joint innovation.' : 'Send an enquiry or connect with INNOVANTA on official channels.'}>
     {sent ? (
       <motion.div className="success-message" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <CheckCircle2 />
-        <h2>Enquiry prepared</h2>
-        <p>This demo form is ready for backend delivery. No data has been transmitted.</p>
+        <h2>Enquiry received</h2>
+        <p>Your enquiry was validated, sanitized, and recorded under reference <code>{submittedRef}</code>.</p>
         <button className="outline-button" onClick={() => setSent(false)}>Send another response</button>
       </motion.div>
     ) : (
-      <motion.form className="contact-form" onSubmit={submit} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-        <label>Name<input required name="name" placeholder="Your name" /></label>
-        {type === 'collaboration' && <><label>Organization<input required name="organization" placeholder="Organization" /></label><label>Designation<input name="designation" placeholder="Your role" /></label></>}
-        <label>Official email<input required type="email" name="email" placeholder="name@organization.com" /></label>
-        <label>Contact number<input name="phone" type="tel" placeholder="+91 00000 00000" /></label>
-        {type === 'collaboration' ? <label>Collaboration type<select name="type"><option>Institutional partnership</option><option>Event sponsorship</option><option>Venue partnership</option><option>Mentorship</option><option>Joint innovation project</option></select></label> : <label>Enquiry type<select><option>General enquiry</option><option>Collaboration</option></select></label>}
-        <label className="full">Proposal description<textarea required name="message" rows={5} placeholder="Tell us what you would like to build together." /></label>
+      <motion.form className="contact-form" onSubmit={submit} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} noValidate>
+        <input
+          type="text"
+          name="company_website"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          className="sr-only-honeypot"
+        />
+        <label>Name<input required maxLength={100} name="name" placeholder="Your name" /></label>
+        {type === 'collaboration' && <><label>Organization<input required maxLength={120} name="organization" placeholder="Organization" /></label><label>Designation<input maxLength={100} name="designation" placeholder="Your role" /></label></>}
+        <label>Official email<input required maxLength={160} type="email" name="email" placeholder="name@organization.com" /></label>
+        <label>Contact number<input maxLength={30} name="phone" type="tel" placeholder="+91 00000 00000" /></label>
+        {type === 'collaboration' ? <label>Collaboration type<select name="type"><option>Institutional partnership</option><option>Event sponsorship</option><option>Venue partnership</option><option>Mentorship</option><option>Joint innovation project</option></select></label> : <label>Enquiry type<select name="type"><option>General enquiry</option><option>Collaboration</option></select></label>}
+        <label className="full">Proposal description<textarea required maxLength={2000} name="message" rows={5} placeholder="Tell us what you would like to build together." /></label>
+        {error && <p className="form-error full" role="alert">{error}</p>}
         <button className="solid-button full" type="submit">{type === 'collaboration' ? 'Start a collaboration' : 'Send enquiry'} <ArrowRight size={16} /></button>
       </motion.form>
     )}
   </PageTitle>
 }
 
-function Footer() {
+function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
+  const [email, setEmail] = useState('')
+  const [subscribed, setSubscribed] = useState(false)
+  const [analyticsOn, setAnalyticsOn] = useState(() => getAnalyticsConsent())
+  const dntActive = isDoNotTrackEnabled()
+
+  const handleSubscribe = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!email.trim()) return
+    addNewsletterSubscriber(email, 'Website Footer')
+    trackEvent('newsletter_subscribed')
+    setEmail('')
+    setSubscribed(true)
+  }
+
+  const toggleAnalytics = () => {
+    if (dntActive) return
+    const next = !analyticsOn
+    setAnalyticsConsent(next)
+    setAnalyticsOn(next)
+  }
+
   return (
     <footer>
-      <div className="footer-brand">
-        <Link to="/" aria-label="INNOVANTA home">
-          <img src="/assets/innovanta-logo.png" alt="INNOVANTA — Manifest. Build. Impact." />
-        </Link>
+      <div className="footer-inner">
+        <div className="footer-brand">
+          <Link to="/" aria-label="INNOVANTA home">
+            <img src="/assets/innovanta-logo.png" alt="INNOVANTA — Manifest. Build. Impact." loading="lazy" decoding="async" />
+          </Link>
+          <p className="footer-tagline">
+            A student-led ecosystem turning curiosity into real-world engineering, design, and ventures.
+          </p>
+          <span className="footer-news-label">Community Dispatch</span>
+          {subscribed ? (
+            <p className="footer-news-ok">Subscribed to INNOVANTA community updates.</p>
+          ) : (
+            <form className="footer-newsletter" onSubmit={handleSubscribe}>
+              <input
+                type="email"
+                required
+                aria-label="Subscribe to INNOVANTA newsletter"
+                placeholder="you@domain.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <button type="submit" className="outline-button">
+                Subscribe <ArrowRight size={13} />
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className="footer-links">
+          <div>
+            <span>Explore</span>
+            <Link to="/about">About</Link>
+            <Link to="/events">Events</Link>
+            <Link to="/projects">Projects</Link>
+          </div>
+          <div>
+            <span>Ecosystem</span>
+            <Link to="/community">Community</Link>
+            <Link to="/collaborate">Collaborate</Link>
+            <Link to="/contact">Contact</Link>
+          </div>
+          <div>
+            <span>Quick Actions</span>
+            {onOpenSearch && (
+              <button type="button" className="footer-link-btn" onClick={onOpenSearch}>
+                <Search size={13} /> Search site
+              </button>
+            )}
+            <Link to="/community">Join a Team</Link>
+            <Link to="/collaborate">Partner with Us</Link>
+          </div>
+        </div>
+
+        <div className="footer-connect">
+          <span>Connect</span>
+          <div className="socials">
+            <motion.a
+              whileHover={{ y: -3, scale: 1.06 }}
+              href="https://www.instagram.com/"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Instagram"
+              title="Instagram"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+              </svg>
+            </motion.a>
+            <motion.a
+              whileHover={{ y: -3, scale: 1.06 }}
+              href="https://www.linkedin.com/"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="LinkedIn"
+              title="LinkedIn"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+                <rect x="2" y="9" width="4" height="12" />
+                <circle cx="4" cy="4" r="2" />
+              </svg>
+            </motion.a>
+            <motion.a
+              whileHover={{ y: -3, scale: 1.06 }}
+              href="mailto:hello@innovanta.org"
+              aria-label="Email INNOVANTA"
+              title="Email INNOVANTA"
+            >
+              <Mail size={16} strokeWidth={1.7} />
+            </motion.a>
+          </div>
+          <button
+            type="button"
+            className="footer-top-btn"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          >
+            Back to top <ArrowUp size={13} />
+          </button>
+        </div>
       </div>
-      <div className="footer-links">
-        <div><span>Explore</span><Link to="/about">About</Link><Link to="/events">Events</Link><Link to="/projects">Projects</Link></div>
-        <div><span>Connect</span><Link to="/community">Community</Link><Link to="/collaborate">Collaborate</Link><Link to="/contact">Contact</Link></div>
-      </div>
-      <div className="socials">
-        <motion.a whileHover={{ y: -3, scale: 1.08 }} href="https://www.instagram.com/" aria-label="Instagram">IG</motion.a>
-        <motion.a whileHover={{ y: -3, scale: 1.08 }} href="https://www.linkedin.com/" aria-label="LinkedIn">IN</motion.a>
+
+      <div className="footer-bottom">
+        <span>© {new Date().getFullYear()} INNOVANTA · MANIFEST. BUILD. IMPACT.</span>
+        <span className="footer-bottom-meta">
+          <button
+            type="button"
+            className="footer-privacy-btn"
+            onClick={toggleAnalytics}
+            disabled={dntActive}
+            title={
+              dntActive
+                ? 'Browser Do Not Track is active — analytics disabled'
+                : 'Toggle privacy-safe anonymous page-view analytics (no cookies or PII)'
+            }
+          >
+            {dntActive ? 'Privacy: DNT Respected' : `Analytics: ${analyticsOn ? 'Anonymous On' : 'Opted Out'}`}
+          </button>
+          <i className="footer-live-dot" aria-hidden="true" />
+          Student-led innovation collective
+        </span>
       </div>
     </footer>
   )
+}
+
+const ROUTE_META: Record<string, { title: string; description: string }> = {
+  '/': {
+    title: 'INNOVANTA — Manifest. Build. Impact.',
+    description:
+      'INNOVANTA is a student-led innovation ecosystem where builders, researchers, designers, and founders turn bold ideas into real-world impact.',
+  },
+  '/about': {
+    title: 'About — INNOVANTA',
+    description:
+      'Learn about INNOVANTA’s student-led mission, multidisciplinary pillars, and builders-first culture.',
+  },
+  '/events': {
+    title: 'Events — INNOVANTA',
+    description:
+      'Explore upcoming workshops, hackathons, speaker sessions, and event archives across INNOVANTA.',
+  },
+  '/projects': {
+    title: 'Projects — INNOVANTA',
+    description:
+      'Discover student-built engineering, AI, research, and product prototypes inside INNOVANTA.',
+  },
+  '/opportunities': {
+    title: 'Opportunities — INNOVANTA',
+    description:
+      'Browse fellowships, grants, competitions, and partner opportunities for student builders.',
+  },
+  '/community': {
+    title: 'Join INNOVANTA — Teams & Community',
+    description:
+      'Explore 10 INNOVANTA departments, open student roles, and apply to join the community.',
+  },
+  '/collaborate': {
+    title: 'Collaborate — INNOVANTA',
+    description:
+      'Partner with INNOVANTA through institutional collaborations, sponsorships, mentorship, and joint projects.',
+  },
+  '/contact': {
+    title: 'Contact — INNOVANTA',
+    description:
+      'Get in touch with INNOVANTA for enquiries, partnerships, and student community questions.',
+  },
+  '/admin': {
+    title: 'Admin Command Center — INNOVANTA',
+    description: 'Manage INNOVANTA events, projects, applications, and community broadcasts.',
+  },
+  '/login': {
+    title: 'Log In — INNOVANTA',
+    description: 'Sign in to your INNOVANTA member or builder account.',
+  },
+  '/signup': {
+    title: 'Sign Up — INNOVANTA',
+    description: 'Create your INNOVANTA account to RSVP to events and collaborate.',
+  },
+  '/forgot-password': {
+    title: 'Reset Password — INNOVANTA',
+    description: 'Request a password reset link for your INNOVANTA account.',
+  },
+  '/reset-password': {
+    title: 'Set New Password — INNOVANTA',
+    description: 'Choose a new password for your INNOVANTA account.',
+  },
+  '/verify-email': {
+    title: 'Verify Email — INNOVANTA',
+    description: 'Confirm your email address to activate your INNOVANTA account.',
+  },
+}
+
+function RouteMetaAndAnalytics() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    const meta = ROUTE_META[pathname] ?? ROUTE_META['/']
+    document.title = meta.title
+    const descEl = document.querySelector('meta[name="description"]')
+    if (descEl) {
+      descEl.setAttribute('content', meta.description)
+    }
+    trackPageView(pathname)
+  }, [pathname])
+  return null
 }
 
 function ScrollToTop() {
@@ -661,65 +994,14 @@ function ScrollToTop() {
   return null
 }
 
-function ProtectedRoute({
-  user,
-  allowedRoles,
-  onOpenLogin,
-  children,
-}: {
-  user: AuthUser | null
-  allowedRoles?: UserRole[]
-  onOpenLogin: () => void
-  children: React.ReactNode
-}) {
-  if (!user) {
-    return (
-      <PageTitle
-        eyebrow="Protected route"
-        title="Sign in to continue"
-        intro="This section is available to signed-in INNOVANTA members, builders, and admins."
-      >
-        <div className="empty-state">
-          <Lock size={32} strokeWidth={1.5} />
-          <h2>Authentication required</h2>
-          <p>Log in with Google or create an account to access this workspace.</p>
-          <button type="button" className="solid-button" onClick={onOpenLogin}>
-            Log in or sign up <ArrowRight size={15} strokeWidth={1.5} />
-          </button>
-        </div>
-      </PageTitle>
-    )
-  }
-
-  const currentRole = normalizeRole(user.role)
-  if (allowedRoles && !allowedRoles.includes(currentRole)) {
-    return (
-      <PageTitle
-        eyebrow="Role-based access"
-        title="Access restricted"
-        intro={`Your current role (${formatRoleLabel(currentRole)}) does not have permission to view this page.`}
-      >
-        <div className="empty-state">
-          <Lock size={32} strokeWidth={1.5} />
-          <h2>Insufficient role permissions</h2>
-          <p>Required role: {allowedRoles.map(formatRoleLabel).join(' or ')}.</p>
-        </div>
-      </PageTitle>
-    )
-  }
-
-  return <>{children}</>
-}
-
 function AnimatedRoutes({
   user,
   onOpenLogin,
 }: {
-  user: AuthUser | null
+  user: AuthenticatedUser | null
   onOpenLogin: () => void
 }) {
   const location = useLocation()
-  const role = user ? normalizeRole(user.role) : undefined
   return (
     <AnimatePresence mode="wait">
       <motion.div
@@ -729,36 +1011,38 @@ function AnimatedRoutes({
         exit={{ opacity: 0, y: -12 }}
         transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
       >
-        <Routes location={location}>
-          <Route path="/" element={<Home />} />
-          <Route path="/about" element={<About />} />
-          <Route
-            path="/events"
-            element={
-              <ProtectedRoute user={user} onOpenLogin={onOpenLogin}>
-                <Events userRole={role} />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="/projects" element={<Projects userRole={role} />} />
-          <Route path="/opportunities" element={<Opportunities />} />
-          <Route path="/community" element={<Community />} />
-          <Route path="/collaborate" element={<FormPage type="collaboration" />} />
-          <Route
-            path="/admin"
-            element={
-              <ProtectedRoute user={user} allowedRoles={['admin']} onOpenLogin={onOpenLogin}>
-                <AdminHub />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/signup" element={<SignupPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/verify-email" element={<VerifyEmailPage />} />
-          <Route path="/contact" element={<FormPage type="contact" />} />
-        </Routes>
+        <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
+          <Routes location={location}>
+            <Route path="/" element={<Home />} />
+            <Route path="/about" element={<About />} />
+            <Route
+              path="/events"
+              element={
+                <AuthProtectedRoute onRequestLogin={onOpenLogin}>
+                  <Events />
+                </AuthProtectedRoute>
+              }
+            />
+            <Route path="/projects" element={<Projects />} />
+            <Route path="/opportunities" element={<Opportunities />} />
+            <Route path="/community" element={<Community />} />
+            <Route path="/collaborate" element={<FormPage type="collaboration" />} />
+            <Route
+              path="/admin"
+              element={
+                <AuthProtectedRoute requireAdmin>
+                  <AdminHub user={user} />
+                </AuthProtectedRoute>
+              }
+            />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/contact" element={<FormPage type="contact" />} />
+          </Routes>
+        </Suspense>
       </motion.div>
     </AnimatePresence>
   )
@@ -768,15 +1052,9 @@ function AppShellContent() {
   const location = useLocation()
   const [introDone, setIntroDone] = useState(false)
   const [eventsGateDismissed, setEventsGateDismissed] = useState(false)
+  const [loginRequested, setLoginRequested] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
   const supaAuth = useAuth()
-  const [localUser, setLocalUser] = useState<AuthUser | null>(() => {
-    try {
-      const saved = localStorage.getItem('innovanta-session-v1')
-      return saved ? (JSON.parse(saved) as AuthUser) : null
-    } catch {
-      return null
-    }
-  })
 
   useEffect(() => {
     if (location.pathname !== '/events') {
@@ -784,64 +1062,81 @@ function AppShellContent() {
     }
   }, [location.pathname])
 
-  const user: AuthUser | null =
-    isSupabaseConfigured() && supaAuth.user
-      ? {
-          name:
-            supaAuth.profile?.full_name ||
-            supaAuth.user.email?.split('@')[0] ||
-            'Member',
-          email: supaAuth.user.email ?? '',
-          role: normalizeRole(supaAuth.profile?.role),
-          provider: 'email',
-        }
-      : localUser
-
-  const handleAuthSuccess = (nextUser: AuthUser) => {
-    const normalized: AuthUser = { ...nextUser, role: normalizeRole(nextUser.role) }
-    setLocalUser(normalized)
-    setEventsGateDismissed(true)
-    try {
-      localStorage.setItem('innovanta-session-v1', JSON.stringify(normalized))
-      if (normalized.role === 'admin') {
-        sessionStorage.setItem('innovanta-admin-unlocked', 'true')
-      } else {
-        sessionStorage.removeItem('innovanta-admin-unlocked')
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearchOpen((prev) => !prev)
       }
-    } catch {
-      // ignore
     }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const user: AuthenticatedUser | null =
+    supaAuth.user && supaAuth.profile
+      ? {
+          name: supaAuth.profile.full_name || supaAuth.user.email?.split('@')[0] || 'Member',
+          email: supaAuth.user.email ?? '',
+          role: supaAuth.profile.role,
+        }
+      : null
+
+  const handleAuthComplete = () => {
+    setEventsGateDismissed(true)
+    setLoginRequested(false)
   }
 
-  const handleLogout = () => {
-    setLocalUser(null)
-    if (isSupabaseConfigured() && supaAuth.user) {
-      void supaAuth.signOut()
-    }
-    try {
-      localStorage.removeItem('innovanta-session-v1')
-      sessionStorage.removeItem('innovanta-admin-unlocked')
-    } catch {
-      // ignore
-    }
-  }
+  const handleLogout = () => supaAuth.signOut()
 
   const isEventsRoute = location.pathname === '/events'
 
   return (
     <>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <RouteMetaAndAnalytics />
       <IntroSplash onComplete={() => setIntroDone(true)} />
       <LoginGate
-        open={introDone && !user && isEventsRoute && !eventsGateDismissed}
-        onSuccess={handleAuthSuccess}
-        onSkip={() => setEventsGateDismissed(true)}
+        open={introDone && !supaAuth.loading && !supaAuth.user && (loginRequested || (isEventsRoute && !eventsGateDismissed))}
+        onSuccess={handleAuthComplete}
+        onSkip={() => {
+          setLoginRequested(false)
+          setEventsGateDismissed(true)
+        }}
       />
       <ScrollProgressBar />
       <ScrollToTop />
-      <Navbar user={user} onAuthSuccess={handleAuthSuccess} onLogout={handleLogout} />
-      <RadialNav />
-      <AnimatedRoutes user={user} onOpenLogin={() => setEventsGateDismissed(false)} />
-      <Footer />
+      <Navbar
+        user={user}
+        onLogout={handleLogout}
+        onOpenSearch={() => setSearchOpen(true)}
+      />
+      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      {(() => {
+        const broadcast = loadClubBroadcast()
+        if (!broadcast.active) return null
+        return (
+          <div className="club-broadcast-bar" role="region" aria-label="Club announcement">
+            <span className="ticket-pill">{broadcast.tag}</span>
+            <strong>{broadcast.headline}</strong>
+            <span>{broadcast.message}</span>
+            <Link to={broadcast.ctaPath}>
+              {broadcast.ctaLabel} <ArrowRight size={13} />
+            </Link>
+          </div>
+        )
+      })()}
+      <SiteAssistant />
+      <AnimatedRoutes
+        user={user}
+        onOpenLogin={() => {
+          setLoginRequested(true)
+          setEventsGateDismissed(false)
+        }}
+      />
+      <Footer onOpenSearch={() => setSearchOpen(true)} />
     </>
   )
 }

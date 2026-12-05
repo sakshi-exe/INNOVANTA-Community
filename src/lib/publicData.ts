@@ -1,5 +1,5 @@
 import type { EventMediaItem, PastEventHighlight, RegistrationStatus, UpcomingEvent } from '../data/events'
-import type { Json, Tables, TablesInsert } from './database.types'
+import type { EventRegistrationRecord, Json, Tables, TablesInsert } from './database.types'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
 export interface EventCatalog {
@@ -130,6 +130,108 @@ export async function saveEventPoster(eventId: string, posterImage?: string | nu
     .update({ poster_image: posterImage ?? null })
     .eq('id', eventId)
   if (error) throw new Error(error.message)
+}
+
+function throwAttendeeOperationError(
+  error: { code: string; message: string } | null,
+  unavailableMessage: string,
+) {
+  if (!error) return
+  if (['PGRST202', 'PGRST205', '42P01'].includes(error.code)) {
+    throw new Error(`${unavailableMessage} No attendee data was changed.`)
+  }
+  throw new Error(error.message)
+}
+
+export async function registerEventAttendee(input: {
+  eventId: string
+  name: string
+  email: string
+  interest?: string
+  turnstileToken: string
+}) {
+  const { data, error } = await getSupabaseClient()
+    .functions.invoke<EventRegistrationRecord>('register-event', {
+      body: {
+        eventId: input.eventId,
+        name: input.name,
+        email: input.email,
+        interest: input.interest ?? '',
+        turnstileToken: input.turnstileToken,
+      },
+    })
+
+  if (error) {
+    if (error.context instanceof Response) {
+      const responseBody = await error.context.json() as { error?: unknown }
+      if (typeof responseBody.error === 'string') throw new Error(responseBody.error)
+    }
+    throw new Error(error.message)
+  }
+  if (!data) throw new Error('Registration was not confirmed by the server.')
+  return data
+}
+
+export async function fetchEventRegistrations() {
+  const { data, error } = await getSupabaseClient()
+    .from('event_registrations')
+    .select('*')
+    .order('registered_at', { ascending: false })
+  throwAttendeeOperationError(
+    error,
+    'Attendee management is unavailable because its Supabase proposal has not been applied.',
+  )
+  if (!data) throw new Error('Supabase returned no attendee records.')
+  return data
+}
+
+export async function createAdminEventRegistration(input: {
+  eventId: string
+  name: string
+  email: string
+  interest?: string
+}) {
+  const { data, error } = await getSupabaseClient()
+    .from('event_registrations')
+    .insert({
+      event_id: input.eventId,
+      attendee_name: input.name,
+      attendee_email: input.email,
+      interest: input.interest?.trim() || null,
+    })
+    .select('*')
+    .single()
+  throwAttendeeOperationError(
+    error,
+    'Attendee passes cannot be issued because attendee storage has not been enabled in Supabase.',
+  )
+  if (!data) throw new Error('Supabase did not return the saved attendee record.')
+  return data
+}
+
+export async function checkInEventAttendee(ticketCode: string) {
+  const { data, error } = await getSupabaseClient().rpc('check_in_event_attendee', {
+    p_ticket_code: ticketCode,
+  })
+  throwAttendeeOperationError(
+    error,
+    'Event check-in is unavailable because attendee storage has not been enabled in Supabase.',
+  )
+  if (!data) throw new Error('The server did not confirm attendee check-in.')
+  return data
+}
+
+export async function setEventAttendeeCheckIn(registrationId: string, checkedIn: boolean) {
+  const { data, error } = await getSupabaseClient().rpc('set_event_attendee_check_in', {
+    p_registration_id: registrationId,
+    p_checked_in: checkedIn,
+  })
+  throwAttendeeOperationError(
+    error,
+    'Event check-in is unavailable because attendee storage has not been enabled in Supabase.',
+  )
+  if (!data) throw new Error('The server did not confirm the check-in update.')
+  return data
 }
 
 export async function createContactEnquiry(

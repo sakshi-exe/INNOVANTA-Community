@@ -19,6 +19,7 @@ interface AuthContextValue {
   error: string | null
   signUp: (name: string, email: string, password: string) => Promise<boolean>
   signIn: (email: string, password: string) => Promise<void>
+  signInWithGoogle: () => Promise<void>
   signOut: () => Promise<void>
   sendPasswordReset: (email: string) => Promise<void>
   updatePassword: (password: string) => Promise<void>
@@ -146,6 +147,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error: signInError } = await getSupabaseClient().auth.signInWithPassword({
         email: email.trim(),
         password,
+      })
+      if (signInError) throw signInError
+    },
+    signInWithGoogle: async () => {
+      const { error: signInError } = await getSupabaseClient().auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.href },
       })
       if (signInError) throw signInError
     },
