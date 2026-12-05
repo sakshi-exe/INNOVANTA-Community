@@ -8,6 +8,7 @@ import {
   MapPin, CheckCircle2, X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
+import { HeroSection } from './components/HeroSection'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
 import { RadialNav } from './components/RadialNav'
 import { SiteAssistant } from './components/SiteAssistant'
@@ -381,34 +382,7 @@ function Home() {
       <div className="grain" />
       <InteractiveBlueprintCanvas />
     </div>
-    <section className="hero home-hero-surface">
-      <div className="parallax-infinity-wrap">
-        <InfinityArt />
-      </div>
-      <motion.div
-        className="hero-copy"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <img
-          className="hero-official-logo"
-          src="/assets/innovanta-logo.png"
-          alt="INNOVANTA — Manifest. Build. Impact."
-        />
-        <span className="eyebrow">An open innovation ecosystem</span>
-        <h1>
-          Ideas into action,<br />
-          <em>innovation</em> into impact
-        </h1>
-        <p>A space where curious minds collaborate, experiment, build meaningful projects, explore opportunities, and create what comes next.</p>
-        <div className="hero-actions">
-          <Link className="solid-button" to="/community">Join the community <ArrowRight size={16} strokeWidth={1.5} /></Link>
-          <Link className="text-link" to="/about">Explore INNOVANTA <ArrowRight size={15} strokeWidth={1.5} /></Link>
-        </div>
-        <div className="manifest">Manifest · <b>Build</b> · Impact</div>
-      </motion.div>
-    </section>
+    <HeroSection />
 
     <main id="main-content" tabIndex={-1} className="home-main">
       <section className="intro section">
