@@ -32,6 +32,7 @@ export const CLUB_KEYS = {
   webhooks: 'innovanta-webhooks-v1',
   eventOps: 'innovanta-event-ops-v1',
   adminAccess: 'innovanta-admin-access-v1',
+  teams: 'innovanta-teams-v1',
   teamMembers: 'innovanta-team-members-v1',
   openRoles: 'innovanta-open-roles-v1',
   newsletter: 'innovanta-newsletter-v1',
@@ -43,6 +44,15 @@ export interface NewsletterSubscriber {
   subscribedAt: string
 }
 
+export const TEAM_MEMBERS_UPDATED_EVENT = 'innovanta-team-members-updated'
+export const TEAMS_UPDATED_EVENT = 'innovanta-teams-updated'
+
+export interface ClubTeam {
+  id: string
+  title: string
+  description: string
+}
+
 export interface ClubTeamMember {
   id: string
   name: string
@@ -51,6 +61,13 @@ export interface ClubTeamMember {
   roleTitle: string
   isLeader: boolean
   status: 'Active' | 'Onboarding' | 'Alumni'
+  leadershipRole?: string
+  bio?: string
+  skills?: string
+  cohort?: string
+  linkedin?: string
+  phone?: string
+  extraFields?: { label: string; value: string }[]
 }
 
 export type AdminTier = 'super_admin' | 'event_lead' | 'project_lead'
@@ -163,11 +180,12 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-function writeJson<T>(key: string, value: T): void {
+function writeJson<T>(key: string, value: T): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value))
+    return true
   } catch {
-    // ignore storage quota errors
+    return false
   }
 }
 
@@ -325,7 +343,31 @@ export function saveAdminAccess(profile: AdminAccessProfile): void {
   writeJson(CLUB_KEYS.adminAccess, profile)
 }
 
+export const defaultTeams: ClubTeam[] = communityDepartments.map((dept, index) => ({
+  id: `team-${index + 1}`,
+  title: dept.title,
+  description: dept.description,
+}))
+
+export function loadTeams(): ClubTeam[] {
+  const parsed = readJson<ClubTeam[]>(CLUB_KEYS.teams, defaultTeams)
+  if (!Array.isArray(parsed)) return defaultTeams
+  return parsed.filter(
+    (t): t is ClubTeam =>
+      Boolean(t && typeof t === 'object' && typeof t.title === 'string' && t.title.trim().length > 0),
+  )
+}
+
+export function saveTeams(teams: ClubTeam[]): boolean {
+  const saved = writeJson(CLUB_KEYS.teams, teams)
+  if (saved && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TEAMS_UPDATED_EVENT))
+  }
+  return saved
+}
+
 export const defaultTeamMembers: ClubTeamMember[] = [
+  // Team 1: Technology & AI (1 Leader + 3 Members)
   {
     id: 'tm-1',
     name: 'Aarav Mehta',
@@ -334,59 +376,149 @@ export const defaultTeamMembers: ClubTeamMember[] = [
     roleTitle: 'AI Systems Lead',
     isLeader: true,
     status: 'Active',
+    skills: 'TypeScript, Python, LLM Workflows',
   },
   {
     id: 'tm-2',
     name: 'Diya Kulkarni',
     email: 'diya@innovanta.org',
     team: 'Technology & AI',
-    roleTitle: 'Full-Stack Builder',
+    roleTitle: 'Full-Stack Developer',
     isLeader: false,
     status: 'Active',
+    skills: 'React, Node.js, PostgreSQL',
   },
   {
     id: 'tm-3',
-    name: 'Rohan Nair',
-    email: 'rohan@innovanta.org',
-    team: 'Innovation & Projects',
-    roleTitle: 'Projects Pod Lead',
-    isLeader: true,
+    name: 'Siddharth Rao',
+    email: 'siddharth@innovanta.org',
+    team: 'Technology & AI',
+    roleTitle: 'ML & Data Engineer',
+    isLeader: false,
     status: 'Active',
+    skills: 'PyTorch, Evaluation, Data Pipelines',
   },
   {
     id: 'tm-4',
+    name: 'Nandini Nair',
+    email: 'nandini@innovanta.org',
+    team: 'Technology & AI',
+    roleTitle: 'Frontend Engineer',
+    isLeader: false,
+    status: 'Active',
+    skills: 'TypeScript, UI Systems, Accessibility',
+  },
+
+  // Team 2: Innovation & Projects (1 Leader + 2 Members)
+  {
+    id: 'tm-5',
+    name: 'Rohan Nair',
+    email: 'rohan@innovanta.org',
+    team: 'Innovation & Projects',
+    roleTitle: 'Projects Team Lead',
+    isLeader: true,
+    status: 'Active',
+    skills: 'Product Scoping, Rapid Prototyping',
+  },
+  {
+    id: 'tm-6',
+    name: 'Tanvi Deshmukh',
+    email: 'tanvi@innovanta.org',
+    team: 'Innovation & Projects',
+    roleTitle: 'Hardware & IoT Builder',
+    isLeader: false,
+    status: 'Active',
+    skills: 'Embedded Systems, CAD, Sensors',
+  },
+  {
+    id: 'tm-7',
+    name: 'Kabir Verma',
+    email: 'kabir@innovanta.org',
+    team: 'Innovation & Projects',
+    roleTitle: 'Product Researcher',
+    isLeader: false,
+    status: 'Active',
+    skills: 'User Discovery, Prototyping',
+  },
+
+  // Team 3: Media & Creative (1 Leader + 2 Members)
+  {
+    id: 'tm-8',
+    name: 'Ishita Sharma',
+    email: 'ishita@innovanta.org',
+    team: 'Media & Creative',
+    roleTitle: 'Creative Direction Lead',
+    isLeader: true,
+    status: 'Active',
+    skills: 'Editorial Design, Brand Systems',
+  },
+  {
+    id: 'tm-9',
+    name: 'Vikram Joshi',
+    email: 'vikram@innovanta.org',
+    team: 'Media & Creative',
+    roleTitle: 'Visual Designer',
+    isLeader: false,
+    status: 'Active',
+    skills: 'Figma, Typography, Event Posters',
+  },
+  {
+    id: 'tm-10',
+    name: 'Meera Iyer',
+    email: 'meera@innovanta.org',
+    team: 'Media & Creative',
+    roleTitle: 'Photography & Motion Editor',
+    isLeader: false,
+    status: 'Active',
+    skills: 'Photography, Reels, Storytelling',
+  },
+
+  // Team 4: Events & Community (1 Leader + 2 Members)
+  {
+    id: 'tm-11',
     name: 'Ananya Rao',
     email: 'ananya@innovanta.org',
     team: 'Events & Community',
     roleTitle: 'Community & Events Lead',
     isLeader: true,
     status: 'Active',
+    skills: 'Event Curation, Community Hosting',
   },
   {
-    id: 'tm-5',
-    name: 'Kabir Verma',
-    email: 'kabir@innovanta.org',
-    team: 'Research & Knowledge',
-    roleTitle: 'Research Fellow',
-    isLeader: true,
+    id: 'tm-12',
+    name: 'Dev Patel',
+    email: 'dev@innovanta.org',
+    team: 'Events & Community',
+    roleTitle: 'Operations Coordinator',
+    isLeader: false,
     status: 'Active',
+    skills: 'Venue Logistics, Check-In Desk',
   },
   {
-    id: 'tm-6',
-    name: 'Meera Iyer',
-    email: 'meera@innovanta.org',
-    team: 'Partnerships & Outreach',
-    roleTitle: 'Outreach Coordinator',
-    isLeader: true,
-    status: 'Onboarding',
+    id: 'tm-13',
+    name: 'Sanya Kapoor',
+    email: 'sanya@innovanta.org',
+    team: 'Events & Community',
+    roleTitle: 'Member Experience Associate',
+    isLeader: false,
+    status: 'Active',
+    skills: 'Onboarding, Speaker Outreach',
   },
 ]
 
 export function loadTeamMembers(): ClubTeamMember[] {
   const parsed = readJson<ClubTeamMember[]>(CLUB_KEYS.teamMembers, defaultTeamMembers)
-  return Array.isArray(parsed) ? parsed : defaultTeamMembers
+  if (!Array.isArray(parsed)) return defaultTeamMembers
+  return parsed.filter(
+    (m): m is ClubTeamMember =>
+      Boolean(m && typeof m === 'object' && typeof m.name === 'string' && m.name.trim().length > 0),
+  )
 }
 
-export function saveTeamMembers(members: ClubTeamMember[]): void {
-  writeJson(CLUB_KEYS.teamMembers, members)
+export function saveTeamMembers(members: ClubTeamMember[]): boolean {
+  const saved = writeJson(CLUB_KEYS.teamMembers, members)
+  if (saved && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TEAM_MEMBERS_UPDATED_EVENT))
+  }
+  return saved
 }

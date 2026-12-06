@@ -17,6 +17,36 @@ export type ApplicationStatus =
   | 'rejected'
   | 'withdrawn'
 export type EnquiryStatus = 'new' | 'in_progress' | 'resolved' | 'archived'
+export type CommunityMemberStatus = 'Active' | 'Onboarding' | 'Alumni'
+
+export type CommunityTeamRecord = {
+  id: string
+  title: string
+  description: string
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export type CommunityMemberRecord = {
+  id: string
+  name: string
+  email: string
+  department: string
+  designation: string
+  is_leader: boolean
+  leadership_role: string | null
+  status: CommunityMemberStatus
+  bio: string | null
+  skills: string | null
+  cohort: string | null
+  linkedin: string | null
+  phone: string | null
+  extra_fields: Json
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
 
 export type EventRegistrationRecord = {
   id: string
@@ -346,10 +376,69 @@ export interface Database {
           updated_at?: string
         }
       >
+      community_teams: Table<
+        CommunityTeamRecord,
+        {
+          id?: string
+          title: string
+          description?: string
+          sort_order?: number
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          title?: string
+          description?: string
+          sort_order?: number
+          updated_at?: string
+        }
+      >
+      community_members: Table<
+        CommunityMemberRecord,
+        {
+          id?: string
+          name: string
+          email?: string
+          department: string
+          designation?: string
+          is_leader?: boolean
+          leadership_role?: string | null
+          status?: CommunityMemberStatus
+          bio?: string | null
+          skills?: string | null
+          cohort?: string | null
+          linkedin?: string | null
+          phone?: string | null
+          extra_fields?: Json
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          name?: string
+          email?: string
+          department?: string
+          designation?: string
+          is_leader?: boolean
+          leadership_role?: string | null
+          status?: CommunityMemberStatus
+          bio?: string | null
+          skills?: string | null
+          cohort?: string | null
+          linkedin?: string | null
+          phone?: string | null
+          extra_fields?: Json
+          updated_at?: string
+        }
+      >
     }
     Views: Record<string, never>
     Functions: {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      replace_community_members: {
+        Args: { p_members: Json }
+        Returns: CommunityMemberRecord[]
+      }
       register_for_event: {
         Args: { p_event_id: string; p_name: string; p_email: string; p_interest?: string | null }
         Returns: EventRegistrationRecord
