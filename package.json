@@ -13,13 +13,14 @@
   "dependencies": {
     "@formspree/react": "^3.0.0",
     "@supabase/supabase-js": "^2.120.0",
+    "fflate": "^0.8.3",
     "framer-motion": "^14.14.0",
     "lucide-react": "^1.84.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
-    "xlsx": "^0.18.5"
+    "read-excel-file": "^9.3.24"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

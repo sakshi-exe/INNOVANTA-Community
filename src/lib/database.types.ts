@@ -56,12 +56,6 @@ export type PublicCommunityMemberRecord = {
   is_leader: boolean
   leadership_role: string | null
   status: CommunityMemberStatus
-  bio: string | null
-  skills: string | null
-  cohort: string | null
-  linkedin: string | null
-  created_at: string
-  updated_at: string
 }
 
 export type EventRegistrationRecord = {
@@ -468,7 +462,6 @@ export interface Database {
       rename_community_team: {
         Args: {
           p_team_id: string
-          p_old_title: string
           p_new_title: string
           p_description: string
         }
@@ -479,7 +472,7 @@ export interface Database {
         Returns: undefined
       }
       delete_community_team: {
-        Args: { p_team_id: string; p_team_title: string; p_reassign_to?: string | null }
+        Args: { p_team_id: string; p_reassign_to?: string | null }
         Returns: undefined
       }
       register_for_event: {

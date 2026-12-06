@@ -265,6 +265,11 @@ export function AdminCommandCenter({
   const canManageEvents = isSuperAdmin
   const canManageProjects = isSuperAdmin
   const adminAccess = { tier: 'super_admin' as const, pod: 'All Pods' }
+  const teamSelectOptions = supabaseReady
+    ? teams.map((team) => team.title)
+    : Array.from(
+        new Set([...teams.map((team) => team.title), ...communityDepartments.map((d) => d.title)]),
+      )
 
   useEffect(() => {
     if (!supabaseReady) return
@@ -273,8 +278,8 @@ export function AdminCommandCenter({
       .then(([teamRows, memberRows]) => {
         if (active) {
           setTeams(teamRows)
-          if (teamRows.length > 0 && !teamRows.some((t) => t.title === tmTeam)) {
-            setTmTeam(teamRows[0].title)
+          if (!teamRows.some((t) => t.title === tmTeam)) {
+            setTmTeam(teamRows[0]?.title ?? '')
           }
           setTeamMembers(memberRows)
           setRosterError('')
@@ -680,6 +685,10 @@ export function AdminCommandCenter({
       setTmError('Member name is required.')
       return
     }
+    if (!tmTeam || (supabaseReady && !teams.some((team) => team.title === tmTeam))) {
+      setTmError('Create or select an existing team before adding a member.')
+      return
+    }
     const candidateKeys = new Set(
       memberIdentityKeys({ name: tmName.trim(), email: tmEmail.trim(), team: tmTeam }),
     )
@@ -929,21 +938,18 @@ export function AdminCommandCenter({
     let reassignTo: string | undefined
 
     if (membersInTeam.length > 0) {
+      if (!otherTeam) {
+        setTeamMgmtError('Create another team or move all members before deleting this team.')
+        return
+      }
       if (
         !window.confirm(
-          `Delete team "${team.title}"? This team currently has ${membersInTeam.length} member(s). Click OK to proceed, or Cancel to move them first.`,
+          `Move ${membersInTeam.length} member(s) from "${team.title}" to "${otherTeam.title}" and delete the team?`,
         )
       ) {
         return
       }
-      if (
-        otherTeam &&
-        window.confirm(
-          `Move ${membersInTeam.length} member(s) from "${team.title}" to "${otherTeam.title}" instead of deleting them? (Click OK to move, Cancel to delete those members too.)`,
-        )
-      ) {
-        reassignTo = otherTeam.title
-      }
+      reassignTo = otherTeam.title
     } else if (!window.confirm(`Delete team "${team.title}"?`)) {
       return
     }
@@ -1032,7 +1038,7 @@ export function AdminCommandCenter({
       cancelEditingMember()
       const notes: string[] = []
       if (payload.duplicateRows > 0) notes.push(`${payload.duplicateRows} duplicate(s) skipped`)
-      if (payload.skippedRows > 0) notes.push(`${payload.skippedRows} incomplete row(s) skipped`)
+      if (payload.skippedRows > 0) notes.push(`${payload.skippedRows} invalid or incomplete row(s) skipped`)
       const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : ''
       setTeamExcelInfo(
         `Replaced roster with ${saved.length} member(s) from "${payload.sheetName}"${suffix}.`,
@@ -1118,8 +1124,16 @@ export function AdminCommandCenter({
       attendees,
       teamMembers,
     }
-    navigator.clipboard?.writeText(JSON.stringify(payload, null, 2))
-    notify('Copied full club JSON backup to clipboard', 'Club', 'Exported club JSON backup')
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'innovanta-community-backup.json'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    notify('Downloaded full club JSON backup', 'Club', 'Exported club JSON backup')
   }
 
   const resetAllLocalClubData = () => {
@@ -1993,7 +2007,7 @@ export function AdminCommandCenter({
                 <div className="studio-panel-head">
                   <div>
                     <span className="eyebrow">
-                      EXCEL ROSTER SYNC (.XLSX / .XLS) ·{' '}
+                      EXCEL ROSTER SYNC (.XLSX) ·{' '}
                       {supabaseReady ? 'SUPABASE SHARED DB' : 'LOCAL MODE (UNCONFIGURED)'}
                     </span>
                     <h2>Manage Community Members via Excel</h2>
@@ -2001,8 +2015,8 @@ export function AdminCommandCenter({
                   <FileSpreadsheet size={18} className="studio-accent-icon" />
                 </div>
                 <p className="studio-muted">
-                  Upload an Excel file (<code>.xlsx</code> or <code>.xls</code>) to update the
-                  members displayed on the Community page. Required columns:{' '}
+                  Upload an Excel workbook (<code>.xlsx</code>) to update the members displayed
+                  on the Community page. Required columns:{' '}
                   <strong>Name</strong>, <strong>Department</strong> (or Team), and{' '}
                   <strong>Designation</strong> (or Position / Role). Optional: Email, Status,
                   Skills, Cohort, LinkedIn, Phone, Bio. Duplicate rows are prevented automatically.
@@ -2045,10 +2059,10 @@ export function AdminCommandCenter({
                 <div className="studio-upload-row">
                   <label className="solid-button" style={{ cursor: teamExcelUploading ? 'wait' : 'pointer' }}>
                     <FileSpreadsheet size={14} />
-                    <span>{teamExcelUploading ? 'Importing…' : 'Upload Excel (.xlsx / .xls)'}</span>
+                    <span>{teamExcelUploading ? 'Importing…' : 'Upload Excel (.xlsx)'}</span>
                     <input
                       type="file"
-                      accept=".xlsx,.xls"
+                      accept=".xlsx"
                       disabled={teamExcelUploading}
                       onChange={handleTeamExcelUpload}
                       className="sr-only"
@@ -2093,7 +2107,7 @@ export function AdminCommandCenter({
                         ? ` ${pendingExcelImport.duplicateRows} duplicate row(s) skipped.`
                         : ''}
                       {pendingExcelImport.skippedRows > 0
-                        ? ` ${pendingExcelImport.skippedRows} incomplete row(s) skipped.`
+                        ? ` ${pendingExcelImport.skippedRows} invalid or incomplete row(s) skipped.`
                         : ''}
                     </small>
                     <div className="studio-upload-row">
@@ -2103,7 +2117,7 @@ export function AdminCommandCenter({
                           className="outline-button"
                           onClick={exportFullBackup}
                         >
-                          <Copy size={14} /> Export current roster backup
+                          <Download size={14} /> Download full club backup
                         </button>
                       )}
                       <button
@@ -2318,12 +2332,10 @@ export function AdminCommandCenter({
                     <label>
                       Team / Pod
                       <select value={tmTeam} onChange={(e) => setTmTeam(e.target.value)}>
-                        {Array.from(
-                          new Set([
-                            ...teams.map((t) => t.title),
-                            ...communityDepartments.map((d) => d.title),
-                          ]),
-                        ).map((title) => (
+                        {teamSelectOptions.length === 0 && (
+                          <option value="">Create a team first</option>
+                        )}
+                        {teamSelectOptions.map((title) => (
                           <option key={title} value={title}>{title}</option>
                         ))}
                       </select>

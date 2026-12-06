@@ -1,5 +1,10 @@
 import { communityDepartments } from '../data/communityDepartments'
 import type { ClubTeamMember } from './clubStore'
+import { strToU8, unzipSync, zipSync } from 'fflate'
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024
+const MAX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024
+const MAX_ROWS = 5000
 
 export interface TeamExcelParseSuccess {
   ok: true
@@ -92,7 +97,16 @@ function normalizeHeader(raw: unknown): string {
 }
 
 function normalizeText(raw: unknown): string {
-  return Array.from(String(raw ?? ''))
+  const value =
+    typeof raw === 'string' ||
+    typeof raw === 'boolean' ||
+    (typeof raw === 'number' && Number.isFinite(raw))
+      ? String(raw)
+      : raw instanceof Date && !Number.isNaN(raw.getTime())
+        ? raw.toISOString().slice(0, 10)
+        : ''
+
+  return Array.from(value)
     .filter((char) => {
       const code = char.charCodeAt(0)
       return !((code >= 0 && code <= 8) || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127)
@@ -166,11 +180,12 @@ function parseLeadership(
   return { isLeader: false }
 }
 
-function parseMemberStatus(raw: string): ClubTeamMember['status'] {
+function parseMemberStatus(raw: string): ClubTeamMember['status'] | null {
   const lower = raw.trim().toLowerCase()
+  if (!lower || lower === 'active') return 'Active'
   if (lower === 'onboarding' || lower === 'pending') return 'Onboarding'
   if (lower === 'alumni' || lower === 'inactive' || lower === 'former') return 'Alumni'
-  return 'Active'
+  return null
 }
 
 function sanitizeSafeUrl(raw: string): string | undefined {
@@ -184,6 +199,113 @@ function sanitizeSafeUrl(raw: string): string | undefined {
   } catch {
     // ignore invalid URLs
   }
+  return undefined
+}
+
+function validateWorkbookArchive(bytes: Uint8Array): string | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let endOfDirectory = -1
+  for (let offset = bytes.byteLength - 22; offset >= Math.max(0, bytes.byteLength - 65557); offset -= 1) {
+    if (
+      offset >= 0 &&
+      offset + 22 <= bytes.byteLength &&
+      view.getUint32(offset, true) === 0x06054b50 &&
+      offset + 22 + view.getUint16(offset + 20, true) === bytes.byteLength
+    ) {
+      endOfDirectory = offset
+      break
+    }
+  }
+  if (endOfDirectory === -1) return 'The uploaded file is not a valid .xlsx workbook.'
+
+  const diskNumber = view.getUint16(endOfDirectory + 4, true)
+  const centralDirectoryDisk = view.getUint16(endOfDirectory + 6, true)
+  const entriesOnDisk = view.getUint16(endOfDirectory + 8, true)
+  const entryCount = view.getUint16(endOfDirectory + 10, true)
+  const centralDirectorySize = view.getUint32(endOfDirectory + 12, true)
+  const centralDirectoryOffset = view.getUint32(endOfDirectory + 16, true)
+  const centralDirectoryEnd = centralDirectoryOffset + centralDirectorySize
+
+  if (
+    diskNumber !== 0 ||
+    centralDirectoryDisk !== 0 ||
+    entriesOnDisk !== entryCount ||
+    entryCount === 0 ||
+    entryCount > 1000 ||
+    centralDirectorySize === 0xffffffff ||
+    centralDirectoryOffset === 0xffffffff ||
+    centralDirectoryEnd > endOfDirectory
+  ) {
+    return 'The uploaded workbook has an unsupported or invalid ZIP structure.'
+  }
+
+  const archiveDecoder = new TextDecoder()
+  let declaredExpandedSize = 0
+  let cursor = centralDirectoryOffset
+  for (let index = 0; index < entryCount; index += 1) {
+    if (cursor + 46 > centralDirectoryEnd || view.getUint32(cursor, true) !== 0x02014b50) {
+      return 'The uploaded workbook has an unsupported or invalid ZIP structure.'
+    }
+    const expandedSize = view.getUint32(cursor + 24, true)
+    const filenameLength = view.getUint16(cursor + 28, true)
+    const extraLength = view.getUint16(cursor + 30, true)
+    const commentLength = view.getUint16(cursor + 32, true)
+    const entryEnd = cursor + 46 + filenameLength + extraLength + commentLength
+    if (
+      expandedSize === 0xffffffff ||
+      entryEnd > centralDirectoryEnd
+    ) {
+      return 'The uploaded workbook has an unsupported or invalid ZIP structure.'
+    }
+
+    const entryName = archiveDecoder.decode(bytes.subarray(cursor + 46, cursor + 46 + filenameLength))
+    if (entryName.split(/[\\/]/).some((part) => ['__proto__', 'constructor', 'prototype'].includes(part))) {
+      return 'The uploaded workbook contains an invalid archive path.'
+    }
+    declaredExpandedSize += expandedSize
+    if (declaredExpandedSize > MAX_UNCOMPRESSED_SIZE) {
+      return 'The workbook expands beyond the 50 MB processing limit.'
+    }
+    cursor = entryEnd
+  }
+
+  if (cursor !== centralDirectoryEnd) {
+    return 'The uploaded workbook has an unsupported or invalid ZIP structure.'
+  }
+
+  let entries: Record<string, Uint8Array>
+  try {
+    entries = unzipSync(bytes)
+  } catch {
+    return 'The uploaded file is not a valid .xlsx workbook.'
+  }
+
+  const names = Object.keys(entries)
+  if (!names.includes('[Content_Types].xml') || !names.includes('xl/workbook.xml')) {
+    return 'The uploaded file is not a valid .xlsx workbook.'
+  }
+  if (names.some((name) => /^xl\/externalLinks\//i.test(name))) {
+    return 'Workbooks with external links are not supported.'
+  }
+
+  const expandedSize = Object.values(entries).reduce((total, entry) => total + entry.byteLength, 0)
+  if (expandedSize > MAX_UNCOMPRESSED_SIZE) {
+    return 'The workbook expands beyond the 50 MB processing limit.'
+  }
+
+  const decoder = new TextDecoder()
+  for (const [name, content] of Object.entries(entries)) {
+    if (/\.rels$/i.test(name) && /TargetMode\s*=\s*["']External["']/i.test(decoder.decode(content))) {
+      return 'Workbooks with external links are not supported.'
+    }
+    if (
+      /^xl\/.*\.xml$/i.test(name) &&
+      /<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>)/.test(decoder.decode(content))
+    ) {
+      return 'Workbooks with formulas are not supported. Replace formulas with values and try again.'
+    }
+  }
+
   return undefined
 }
 
@@ -231,6 +353,7 @@ export function mergeTeamMembers(
         ...prev,
         ...item,
         id: prev.id,
+        email: item.email.trim() ? item.email : prev.email,
       }
       memberIdentityKeys(next[matchedIdx]).forEach((key) => {
         if (!indexByKey.has(key)) indexByKey.set(key, matchedIdx)
@@ -248,20 +371,20 @@ export function mergeTeamMembers(
 }
 
 /**
- * Parses an uploaded `.xlsx` or `.xls` workbook into deduplicated, validated `ClubTeamMember[]` records.
+ * Parses an uploaded `.xlsx` workbook into deduplicated, validated `ClubTeamMember[]` records.
  */
 export async function parseTeamExcelFile(
   file: File,
   options?: { knownTeams?: string[] },
 ): Promise<TeamExcelParseResult> {
-  if (file.size > 10 * 1024 * 1024) {
+  if (file.size > MAX_FILE_SIZE) {
     return { ok: false, error: 'Excel file exceeds the 10 MB size limit.' }
   }
   const lowerName = file.name.toLowerCase()
-  if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls')) {
+  if (!lowerName.endsWith('.xlsx')) {
     return {
       ok: false,
-      error: 'Unsupported file format. Please upload an Excel file (.xlsx or .xls).',
+      error: 'Unsupported file format. Please save the workbook as .xlsx and upload it again.',
     }
   }
 
@@ -273,21 +396,21 @@ export async function parseTeamExcelFile(
   )
 
   try {
-    const XLSX = await import('xlsx')
-    const buffer = await file.arrayBuffer()
-    const workbook = XLSX.read(buffer, { type: 'array' })
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const archiveError = validateWorkbookArchive(bytes)
+    if (archiveError) return { ok: false, error: archiveError }
 
-    const firstSheetName = workbook.SheetNames.find((name) => {
-      const ws = workbook.Sheets[name]
-      return ws && ws['!ref']
-    })
+    const { default: readXlsxFile } = await import('read-excel-file/browser')
+    const workbook = await readXlsxFile(file)
+    const firstSheet = workbook.find((sheet) =>
+      sheet.data.some((row) => row.some((cell) => normalizeText(cell).length > 0)),
+    )
 
-    if (!firstSheetName) {
+    if (!firstSheet) {
       return { ok: false, error: 'The uploaded Excel file has no readable worksheets.' }
     }
 
-    const sheet = workbook.Sheets[firstSheetName]
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' })
+    const rows = firstSheet.data
 
     const headerRowIndex = rows.findIndex(
       (row) => Array.isArray(row) && row.some((cell) => normalizeText(cell).length > 0),
@@ -298,6 +421,9 @@ export async function parseTeamExcelFile(
     }
 
     const rawHeaders = rows[headerRowIndex].map((cell) => normalizeText(cell))
+    if (rawHeaders.length > 100) {
+      return { ok: false, error: 'The worksheet exceeds the 100-column limit.' }
+    }
     const mappedColumns = rawHeaders.map((header) => HEADER_ALIASES[normalizeHeader(header)] ?? null)
 
     const missingRequired: string[] = []
@@ -315,8 +441,8 @@ export async function parseTeamExcelFile(
     const hasLeaderColumn =
       mappedColumns.includes('leader') || mappedColumns.includes('leadershipRole')
 
-    const dataRows = rows.slice(headerRowIndex + 1, headerRowIndex + 1 + 5000)
-    if (rows.length - headerRowIndex - 1 > 5000) {
+    const dataRows = rows.slice(headerRowIndex + 1, headerRowIndex + 1 + MAX_ROWS)
+    if (rows.length - headerRowIndex - 1 > MAX_ROWS) {
       return { ok: false, error: 'Excel file exceeds the 5,000-row limit.' }
     }
     const members: ClubTeamMember[] = []
@@ -332,6 +458,7 @@ export async function parseTeamExcelFile(
 
       const fields: Partial<Record<CanonicalField, string>> = {}
       const extraFields: { label: string; value: string }[] = []
+      let invalidRow = row.length > rawHeaders.length
 
       rawHeaders.forEach((headerLabel, colIndex) => {
         const value = normalizeText(row[colIndex])
@@ -341,15 +468,49 @@ export async function parseTeamExcelFile(
         if (canonical) {
           if (!fields[canonical]) fields[canonical] = value
         } else if (headerLabel) {
-          const safeLabel = normalizeText(headerLabel).slice(0, 80)
-          const safeValue = normalizeText(value).slice(0, 500)
-          if (safeLabel && safeValue) extraFields.push({ label: safeLabel, value: safeValue })
+          if (headerLabel.length > 80 || value.length > 500) {
+            invalidRow = true
+          } else if (headerLabel && value) {
+            extraFields.push({ label: headerLabel, value })
+          }
         }
       })
 
-      const name = normalizeText(fields.name ?? '').slice(0, 160)
-      const team = normalizeDepartment(normalizeText(fields.team ?? '').slice(0, 160), knownTeams)
-      if (!name || !team) {
+      const limits: Partial<Record<CanonicalField, number>> = {
+        name: 160,
+        team: 160,
+        roleTitle: 160,
+        email: 320,
+        leadershipRole: 160,
+        bio: 1000,
+        skills: 500,
+        cohort: 100,
+        linkedin: 500,
+        phone: 60,
+      }
+      if (
+        invalidRow ||
+        Object.entries(fields).some(
+          ([field, value]) => value.length > (limits[field as CanonicalField] ?? 500),
+        ) ||
+        extraFields.length > 50
+      ) {
+        skippedRows += 1
+        return
+      }
+
+      const name = normalizeText(fields.name ?? '')
+      const team = normalizeDepartment(normalizeText(fields.team ?? ''), knownTeams)
+      const status = parseMemberStatus(fields.status ?? '')
+      const linkedin = sanitizeSafeUrl(fields.linkedin ?? '')
+      const phone = normalizePhone(fields.phone ?? '')
+      if (
+        !name ||
+        !team ||
+        status === null ||
+        (fields.linkedin && !linkedin) ||
+        (fields.phone && !/\d/.test(phone))
+      ) {
         skippedRows += 1
         return
       }
@@ -379,17 +540,15 @@ export async function parseTeamExcelFile(
         name,
         email,
         team,
-        roleTitle: normalizeText(roleTitle).slice(0, 160) || 'Member',
+        roleTitle: normalizeText(roleTitle) || 'Member',
         isLeader: leadership.isLeader,
-        status: parseMemberStatus(fields.status ?? ''),
+        status,
         ...(leadership.leadershipRole ? { leadershipRole: leadership.leadershipRole } : {}),
-        ...(fields.bio ? { bio: normalizeText(fields.bio).slice(0, 1000) } : {}),
-        ...(fields.skills ? { skills: normalizeText(fields.skills).slice(0, 500) } : {}),
-        ...(fields.cohort ? { cohort: normalizeText(fields.cohort).slice(0, 100) } : {}),
-        ...(sanitizeSafeUrl(fields.linkedin ?? '')
-          ? { linkedin: sanitizeSafeUrl(fields.linkedin ?? '') }
-          : {}),
-        ...(fields.phone ? { phone: normalizePhone(fields.phone) } : {}),
+        ...(fields.bio ? { bio: normalizeText(fields.bio) } : {}),
+        ...(fields.skills ? { skills: normalizeText(fields.skills) } : {}),
+        ...(fields.cohort ? { cohort: normalizeText(fields.cohort) } : {}),
+        ...(linkedin ? { linkedin } : {}),
+        ...(phone ? { phone } : {}),
         ...(extraFields.length > 0 ? { extraFields } : {}),
       }
 
@@ -410,22 +569,83 @@ export async function parseTeamExcelFile(
       teamsDiscovered: Array.from(new Set(members.map((m) => m.team))),
       skippedRows,
       duplicateRows,
-      sheetName: firstSheetName,
+      sheetName: firstSheet.sheet,
     }
-  } catch {
+  } catch (caught) {
     return {
       ok: false,
-      error: 'Could not read the Excel file. Please ensure it is a valid .xlsx or .xls workbook.',
+      error:
+        caught instanceof Error
+          ? `Could not read the Excel workbook: ${caught.message}`
+          : 'Could not read the Excel workbook. Please ensure it is a valid .xlsx file.',
     }
   }
+}
+
+function xmlEscape(value: string): string {
+  const clean = Array.from(value)
+    .filter((character) => {
+      const code = character.charCodeAt(0)
+      return !(
+        (code >= 0 && code <= 8) ||
+        code === 11 ||
+        code === 12 ||
+        (code >= 14 && code <= 31) ||
+        code === 127
+      )
+    })
+    .join('')
+  return clean
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+function columnName(index: number): string {
+  let value = index + 1
+  let name = ''
+  while (value > 0) {
+    const remainder = (value - 1) % 26
+    name = String.fromCharCode(65 + remainder) + name
+    value = Math.floor((value - 1) / 26)
+  }
+  return name
+}
+
+export function createTeamExcelWorkbook(rows: string[][]): Uint8Array<ArrayBuffer> {
+  const sheetRows = rows
+    .map(
+      (row, rowIndex) =>
+        `<row r="${rowIndex + 1}">${row
+          .map(
+            (value, columnIndex) =>
+              `<c r="${columnName(columnIndex)}${rowIndex + 1}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`,
+          )
+          .join('')}</row>`,
+    )
+    .join('')
+  const worksheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`
+  const workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Community Members" sheetId="1" r:id="rId1"/></sheets></workbook>'
+  const contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'
+  const rootRelationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+  const workbookRelationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+
+  return zipSync({
+    '[Content_Types].xml': strToU8(contentTypes),
+    '_rels/.rels': strToU8(rootRelationships),
+    'xl/workbook.xml': strToU8(workbook),
+    'xl/_rels/workbook.xml.rels': strToU8(workbookRelationships),
+    'xl/worksheets/sheet1.xml': strToU8(worksheet),
+  })
 }
 
 /**
  * Exports an `.xlsx` template pre-filled with current members so admins can edit and re-upload.
  */
 export async function downloadCoreTeamExcelTemplate(members: ClubTeamMember[]): Promise<void> {
-  const XLSX = await import('xlsx')
-  const rows =
+  const memberRows =
     members.length > 0
       ? members.map((m) => ({
           Name: m.name,
@@ -466,8 +686,42 @@ export async function downloadCoreTeamExcelTemplate(members: ClubTeamMember[]): 
           },
         ]
 
-  const worksheet = XLSX.utils.json_to_sheet(rows)
-  const workbook = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Community Members')
-  XLSX.writeFile(workbook, 'innovanta-community-members-template.xlsx')
+  const headers = [
+    'Name',
+    'Designation',
+    'Department',
+    'Leader',
+    'Email',
+    'Status',
+    'Skills',
+    'Cohort',
+    'LinkedIn',
+    'Bio',
+  ]
+  const rows = [
+    headers,
+    ...memberRows.map((member) => [
+      member.Name,
+      member.Designation,
+      member.Department,
+      member.Leader,
+      member.Email,
+      member.Status,
+      member.Skills,
+      member.Cohort,
+      member.LinkedIn,
+      member.Bio,
+    ]),
+  ]
+  const blob = new Blob([createTeamExcelWorkbook(rows)], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'innovanta-community-members-template.xlsx'
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

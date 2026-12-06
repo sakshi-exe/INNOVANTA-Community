@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import {
   ArrowRight,
   CheckCircle2,
-  ExternalLink,
   Mail,
   Search,
 } from 'lucide-react'
@@ -175,7 +174,7 @@ export function CommunityPage({
     const q = memberQuery.trim().toLowerCase()
     if (!q) return true
     const leaderText = member.isLeader ? `leader team leader ${member.leadershipRole ?? ''}` : ''
-    return `${member.name} ${member.roleTitle} ${member.team} ${leaderText} ${member.skills ?? ''} ${member.cohort ?? ''}`
+    return `${member.name} ${member.roleTitle} ${member.team} ${leaderText}`
       .toLowerCase()
       .includes(q)
   })
@@ -406,61 +405,10 @@ export function CommunityPage({
                                 </div>
                               </div>
 
-                              {(member.cohort || member.status === 'Onboarding') && (
+                              {member.status === 'Onboarding' && (
                                 <div className="community-member-meta">
-                                  {member.cohort && <span>{member.cohort}</span>}
-                                  {member.status === 'Onboarding' && <span>Onboarding</span>}
+                                  <span>Onboarding</span>
                                 </div>
-                              )}
-
-                              {member.bio && <p className="community-member-bio">{member.bio}</p>}
-
-                              {(member.skills ||
-                                member.email ||
-                                member.phone ||
-                                member.linkedin ||
-                                (member.extraFields && member.extraFields.length > 0)) && (
-                                <dl className="community-member-details">
-                                  {member.skills && (
-                                    <div>
-                                      <dt>Focus</dt>
-                                      <dd>{member.skills}</dd>
-                                    </div>
-                                  )}
-                                  {member.email && (
-                                    <div>
-                                      <dt>Email</dt>
-                                      <dd>{member.email}</dd>
-                                    </div>
-                                  )}
-                                  {member.phone && (
-                                    <div>
-                                      <dt>Contact</dt>
-                                      <dd>{member.phone}</dd>
-                                    </div>
-                                  )}
-                                  {member.extraFields?.map((field) => (
-                                    <div key={`${member.id}-${field.label}`}>
-                                      <dt>{field.label}</dt>
-                                      <dd>{field.value}</dd>
-                                    </div>
-                                  ))}
-                                  {member.linkedin && (
-                                    <div>
-                                      <dt>Profile</dt>
-                                      <dd>
-                                        <a
-                                          className="community-member-link"
-                                          href={member.linkedin}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                        >
-                                          View profile <ExternalLink size={12} strokeWidth={1.6} />
-                                        </a>
-                                      </dd>
-                                    </div>
-                                  )}
-                                </dl>
                               )}
                             </article>
                           ))}
