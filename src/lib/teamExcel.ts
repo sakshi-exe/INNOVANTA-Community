@@ -92,7 +92,23 @@ function normalizeHeader(raw: unknown): string {
 }
 
 function normalizeText(raw: unknown): string {
-  return String(raw ?? '').trim()
+  return Array.from(String(raw ?? ''))
+    .filter((char) => {
+      const code = char.charCodeAt(0)
+      return !((code >= 0 && code <= 8) || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127)
+    })
+    .join('')
+    .trim()
+}
+
+function normalizeEmail(raw: string): string {
+  return normalizeText(raw).toLowerCase()
+}
+
+function normalizePhone(raw: string): string {
+  const clean = normalizeText(raw)
+  const plus = clean.trim().startsWith('+') ? '+' : ''
+  return `${plus}${clean.replace(/\D/g, '')}`.slice(0, 60)
 }
 
 function normalizeDepartment(raw: string, knownTeams: string[]): string {
@@ -161,9 +177,9 @@ function sanitizeSafeUrl(raw: string): string | undefined {
   const trimmed = raw.trim()
   if (!trimmed) return undefined
   try {
-    const parsed = new URL(trimmed)
+    const parsed = new URL(/^(https?:\/\/)/i.test(trimmed) ? trimmed : `https://${trimmed}`)
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.toString()
+      return parsed.toString().slice(0, 500)
     }
   } catch {
     // ignore invalid URLs
@@ -216,6 +232,9 @@ export function mergeTeamMembers(
         ...item,
         id: prev.id,
       }
+      memberIdentityKeys(next[matchedIdx]).forEach((key) => {
+        if (!indexByKey.has(key)) indexByKey.set(key, matchedIdx)
+      })
       updated += 1
     } else {
       const insertIdx = next.length
@@ -235,6 +254,9 @@ export async function parseTeamExcelFile(
   file: File,
   options?: { knownTeams?: string[] },
 ): Promise<TeamExcelParseResult> {
+  if (file.size > 10 * 1024 * 1024) {
+    return { ok: false, error: 'Excel file exceeds the 10 MB size limit.' }
+  }
   const lowerName = file.name.toLowerCase()
   if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls')) {
     return {
@@ -293,7 +315,10 @@ export async function parseTeamExcelFile(
     const hasLeaderColumn =
       mappedColumns.includes('leader') || mappedColumns.includes('leadershipRole')
 
-    const dataRows = rows.slice(headerRowIndex + 1)
+    const dataRows = rows.slice(headerRowIndex + 1, headerRowIndex + 1 + 5000)
+    if (rows.length - headerRowIndex - 1 > 5000) {
+      return { ok: false, error: 'Excel file exceeds the 5,000-row limit.' }
+    }
     const members: ClubTeamMember[] = []
     const seenKeys = new Set<string>()
     let skippedRows = 0
@@ -316,18 +341,24 @@ export async function parseTeamExcelFile(
         if (canonical) {
           if (!fields[canonical]) fields[canonical] = value
         } else if (headerLabel) {
-          extraFields.push({ label: headerLabel, value })
+          const safeLabel = normalizeText(headerLabel).slice(0, 80)
+          const safeValue = normalizeText(value).slice(0, 500)
+          if (safeLabel && safeValue) extraFields.push({ label: safeLabel, value: safeValue })
         }
       })
 
-      const name = fields.name ?? ''
-      const team = normalizeDepartment(fields.team ?? '', knownTeams)
+      const name = normalizeText(fields.name ?? '').slice(0, 160)
+      const team = normalizeDepartment(normalizeText(fields.team ?? '').slice(0, 160), knownTeams)
       if (!name || !team) {
         skippedRows += 1
         return
       }
 
-      const email = fields.email ?? ''
+      const email = normalizeEmail(fields.email ?? '')
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        skippedRows += 1
+        return
+      }
       const identityKeys = memberIdentityKeys({ name, email, team })
       if (identityKeys.some((k) => seenKeys.has(k))) {
         duplicateRows += 1
@@ -348,17 +379,17 @@ export async function parseTeamExcelFile(
         name,
         email,
         team,
-        roleTitle,
+        roleTitle: normalizeText(roleTitle).slice(0, 160) || 'Member',
         isLeader: leadership.isLeader,
         status: parseMemberStatus(fields.status ?? ''),
         ...(leadership.leadershipRole ? { leadershipRole: leadership.leadershipRole } : {}),
-        ...(fields.bio ? { bio: fields.bio } : {}),
-        ...(fields.skills ? { skills: fields.skills } : {}),
-        ...(fields.cohort ? { cohort: fields.cohort } : {}),
+        ...(fields.bio ? { bio: normalizeText(fields.bio).slice(0, 1000) } : {}),
+        ...(fields.skills ? { skills: normalizeText(fields.skills).slice(0, 500) } : {}),
+        ...(fields.cohort ? { cohort: normalizeText(fields.cohort).slice(0, 100) } : {}),
         ...(sanitizeSafeUrl(fields.linkedin ?? '')
           ? { linkedin: sanitizeSafeUrl(fields.linkedin ?? '') }
           : {}),
-        ...(fields.phone ? { phone: fields.phone } : {}),
+        ...(fields.phone ? { phone: normalizePhone(fields.phone) } : {}),
         ...(extraFields.length > 0 ? { extraFields } : {}),
       }
 

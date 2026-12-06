@@ -13,9 +13,14 @@ import {
   type ClubTeam,
   type ClubTeamMember,
 } from './clubStore'
-import type { CommunityMemberRecord, CommunityTeamRecord, Json } from './database.types'
+import type {
+  CommunityMemberRecord,
+  CommunityTeamRecord,
+  Json,
+  PublicCommunityMemberRecord,
+} from './database.types'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
-import { memberIdentityKeys, mergeTeamMembers } from './teamExcel'
+import { mergeTeamMembers } from './teamExcel'
 
 function parseExtraFields(raw: Json): { label: string; value: string }[] | undefined {
   if (!Array.isArray(raw)) return undefined
@@ -44,6 +49,23 @@ function toClubTeamMember(row: CommunityMemberRecord): ClubTeamMember {
     ...(row.linkedin ? { linkedin: row.linkedin } : {}),
     ...(row.phone ? { phone: row.phone } : {}),
     ...(parseExtraFields(row.extra_fields) ? { extraFields: parseExtraFields(row.extra_fields) } : {}),
+  }
+}
+
+function toPublicClubTeamMember(row: PublicCommunityMemberRecord): ClubTeamMember {
+  return {
+    id: row.id,
+    name: row.name,
+    email: '',
+    team: row.department,
+    roleTitle: row.designation || 'Member',
+    isLeader: Boolean(row.is_leader),
+    status: row.status,
+    ...(row.leadership_role ? { leadershipRole: row.leadership_role } : {}),
+    ...(row.bio ? { bio: row.bio } : {}),
+    ...(row.skills ? { skills: row.skills } : {}),
+    ...(row.cohort ? { cohort: row.cohort } : {}),
+    ...(row.linkedin ? { linkedin: row.linkedin } : {}),
   }
 }
 
@@ -93,16 +115,15 @@ export async function fetchPublicCommunityMembers(): Promise<ClubTeamMember[]> {
   }
 
   const { data, error } = await getSupabaseClient()
-    .from('community_members')
+    .from('community_members_public')
     .select('*')
-    .neq('status', 'Alumni')
     .order('name', { ascending: true })
 
   if (error) {
     throwMemberDbError(error, 'Failed to load community members from Supabase.')
   }
 
-  return (data ?? []).map(toClubTeamMember)
+  return (data ?? []).map(toPublicClubTeamMember)
 }
 
 export async function fetchAdminCommunityMembers(): Promise<ClubTeamMember[]> {
@@ -269,58 +290,16 @@ export async function mergeImportedCommunityMembers(
   }
 
   const supabase = getSupabaseClient()
-  const indexByKey = new Map<string, ClubTeamMember>()
-  existing.forEach((member) => {
-    memberIdentityKeys(member).forEach((key) => {
-      if (!indexByKey.has(key)) indexByKey.set(key, member)
-    })
-  })
+  const payload: Json = incoming.map((m) => toDbPayload(m))
+  const { error } = await supabase.rpc('merge_community_members', { p_members: payload })
+  if (error) throwMemberDbError(error, 'Failed to merge community members in Supabase.')
 
-  const toInsert: ReturnType<typeof toDbPayload>[] = []
-  const toUpdate: { id: string; payload: ReturnType<typeof toDbPayload> }[] = []
-
-  incoming.forEach((item) => {
-    const keys = memberIdentityKeys(item)
-    const matched = keys.map((k) => indexByKey.get(k)).find((m) => m !== undefined)
-    if (matched) {
-      toUpdate.push({
-        id: matched.id,
-        payload: toDbPayload({ ...matched, ...item }),
-      })
-    } else {
-      toInsert.push(toDbPayload(item))
-    }
-  })
-
-  if (toInsert.length > 0) {
-    const { error: insertError } = await supabase
-      .from('community_members')
-      .insert(toInsert)
-    if (insertError) {
-      throwMemberDbError(insertError, 'Failed to insert new members into Supabase.')
-    }
-  }
-
-  if (toUpdate.length > 0) {
-    const updateResults = await Promise.all(
-      toUpdate.map((item) =>
-        supabase
-          .from('community_members')
-          .update(item.payload)
-          .eq('id', item.id),
-      ),
-    )
-    const firstError = updateResults.find((res) => res.error)?.error ?? null
-    if (firstError) {
-      throwMemberDbError(firstError, 'Failed to update existing member in Supabase.')
-    }
-  }
-
+  const preview = mergeTeamMembers(existing, incoming)
   const refreshed = await fetchAdminCommunityMembers()
   return {
     members: refreshed,
-    added: toInsert.length,
-    updated: toUpdate.length,
+    added: preview.added,
+    updated: preview.updated,
   }
 }
 
@@ -499,28 +478,14 @@ export async function updateCommunityTeam(
   }
 
   const supabase = getSupabaseClient()
-  const { data, error } = await supabase
-    .from('community_teams')
-    .update({ title: cleanTitle, description: cleanDesc })
-    .eq('id', id)
-    .select('*')
-    .single()
-
-  if (error || !data) {
-    throwMemberDbError(error, 'Failed to update team in Supabase.')
-  }
-
-  if (titleChanged) {
-    const { error: cascadeError } = await supabase
-      .from('community_members')
-      .update({ department: cleanTitle })
-      .eq('department', oldTitle)
-    if (cascadeError) {
-      throwMemberDbError(cascadeError, 'Team renamed, but updating members failed.')
-    }
-  }
-
-  const updatedTeam = toClubTeam(data)
+  const { data, error } = await supabase.rpc('rename_community_team', {
+    p_team_id: id,
+    p_old_title: oldTitle,
+    p_new_title: cleanTitle,
+    p_description: cleanDesc,
+  })
+  if (error) throwMemberDbError(error, 'Failed to rename team in Supabase.')
+  const updatedTeam = data?.[0] ? toClubTeam(data[0]) : { id, title: cleanTitle, description: cleanDesc }
   const nextTeams = currentTeams.map((t) => (t.id === id ? updatedTeam : t))
   const nextMembers = titleChanged
     ? currentMembers.map((m) => (m.team === oldTitle ? { ...m, team: cleanTitle } : m))
@@ -558,28 +523,12 @@ export async function deleteCommunityTeam(
   }
 
   const supabase = getSupabaseClient()
-  if (reassignToTeam) {
-    const { error: moveError } = await supabase
-      .from('community_members')
-      .update({ department: reassignToTeam, is_leader: false })
-      .eq('department', teamTitle)
-    if (moveError) {
-      throwMemberDbError(moveError, 'Failed to move members before deleting team.')
-    }
-  } else {
-    const { error: delMembersError } = await supabase
-      .from('community_members')
-      .delete()
-      .eq('department', teamTitle)
-    if (delMembersError) {
-      throwMemberDbError(delMembersError, 'Failed to remove team members from Supabase.')
-    }
-  }
-
-  const { error } = await supabase.from('community_teams').delete().eq('id', id)
-  if (error) {
-    throwMemberDbError(error, 'Failed to delete team from Supabase.')
-  }
+  const { error } = await supabase.rpc('delete_community_team', {
+    p_team_id: id,
+    p_team_title: teamTitle,
+    p_reassign_to: reassignToTeam ?? null,
+  })
+  if (error) throwMemberDbError(error, 'Failed to delete team from Supabase.')
 
   const nextTeams = currentTeams.filter((t) => t.id !== id)
   const nextMembers = reassignToTeam
@@ -655,23 +604,11 @@ export async function assignTeamLeader(
   }
 
   const supabase = getSupabaseClient()
-  const { error: resetError } = await supabase
-    .from('community_members')
-    .update({ is_leader: false })
-    .eq('department', teamTitle)
-  if (resetError) {
-    throwMemberDbError(resetError, 'Failed to update existing team leader in Supabase.')
-  }
-
-  if (leaderMemberId) {
-    const { error: setError } = await supabase
-      .from('community_members')
-      .update({ is_leader: true })
-      .eq('id', leaderMemberId)
-    if (setError) {
-      throwMemberDbError(setError, 'Failed to assign team leader in Supabase.')
-    }
-  }
+  const { error } = await supabase.rpc('assign_community_team_leader', {
+    p_team_title: teamTitle,
+    p_member_id: leaderMemberId || null,
+  })
+  if (error) throwMemberDbError(error, 'Failed to assign team leader in Supabase.')
 
   return currentMembers.map((m) =>
     m.team === teamTitle ? { ...m, isLeader: m.id === leaderMemberId } : m,

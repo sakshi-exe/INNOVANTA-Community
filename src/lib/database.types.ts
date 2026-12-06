@@ -48,6 +48,22 @@ export type CommunityMemberRecord = {
   updated_at: string
 }
 
+export type PublicCommunityMemberRecord = {
+  id: string
+  name: string
+  department: string
+  designation: string
+  is_leader: boolean
+  leadership_role: string | null
+  status: CommunityMemberStatus
+  bio: string | null
+  skills: string | null
+  cohort: string | null
+  linkedin: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type EventRegistrationRecord = {
   id: string
   event_id: string
@@ -432,12 +448,39 @@ export interface Database {
         }
       >
     }
-    Views: Record<string, never>
+    Views: {
+      community_members_public: Table<
+        PublicCommunityMemberRecord,
+        never,
+        never
+      >
+    }
     Functions: {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       replace_community_members: {
         Args: { p_members: Json }
         Returns: CommunityMemberRecord[]
+      }
+      merge_community_members: {
+        Args: { p_members: Json }
+        Returns: CommunityMemberRecord[]
+      }
+      rename_community_team: {
+        Args: {
+          p_team_id: string
+          p_old_title: string
+          p_new_title: string
+          p_description: string
+        }
+        Returns: CommunityTeamRecord[]
+      }
+      assign_community_team_leader: {
+        Args: { p_team_title: string; p_member_id: string | null }
+        Returns: undefined
+      }
+      delete_community_team: {
+        Args: { p_team_id: string; p_team_title: string; p_reassign_to?: string | null }
+        Returns: undefined
       }
       register_for_event: {
         Args: { p_event_id: string; p_name: string; p_email: string; p_interest?: string | null }

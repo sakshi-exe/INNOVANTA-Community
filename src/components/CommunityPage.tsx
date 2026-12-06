@@ -174,9 +174,8 @@ export function CommunityPage({
     }
     const q = memberQuery.trim().toLowerCase()
     if (!q) return true
-    const extraText = (member.extraFields ?? []).map((f) => `${f.label} ${f.value}`).join(' ')
     const leaderText = member.isLeader ? `leader team leader ${member.leadershipRole ?? ''}` : ''
-    return `${member.name} ${member.roleTitle} ${member.team} ${leaderText} ${member.skills ?? ''} ${member.cohort ?? ''} ${member.email} ${extraText}`
+    return `${member.name} ${member.roleTitle} ${member.team} ${leaderText} ${member.skills ?? ''} ${member.cohort ?? ''}`
       .toLowerCase()
       .includes(q)
   })

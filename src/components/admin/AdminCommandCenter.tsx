@@ -57,7 +57,6 @@ import {
   defaultTeamMembers,
   defaultTeams,
   dispatchClubWebhook,
-  loadAdminAccess,
   loadAttendees,
   loadAuditLog,
   loadClubBroadcast,
@@ -71,7 +70,6 @@ import {
   loadTeams,
   loadUpcomingEvents,
   loadWebhookConfig,
-  saveAdminAccess,
   saveAttendees,
   saveClubBroadcast,
   saveEventOpsMap,
@@ -84,9 +82,7 @@ import {
   saveTeams,
   saveUpcomingEvents,
   saveWebhookConfig,
-  type AdminAccessProfile,
   type AdminAuditEntry,
-  type AdminTier,
   type ClubBroadcast,
   type ClubTeam,
   type ClubTeamMember,
@@ -99,6 +95,7 @@ import { uploadEventImage } from '../../lib/imageUpload'
 import {
   downloadCoreTeamExcelTemplate,
   memberIdentityKeys,
+  mergeTeamMembers,
   parseTeamExcelFile,
 } from '../../lib/teamExcel'
 import {
@@ -117,6 +114,7 @@ import {
   updateCommunityTeam,
 } from '../../lib/communityMembers'
 import { isSupabaseConfigured } from '../../lib/supabase'
+import { useAuth } from '../../auth/AuthProvider'
 import { CheckInDesk } from '../CheckInDesk'
 import { AdminDashboard } from './AdminDashboard'
 import './admin.css'
@@ -208,10 +206,12 @@ export function AdminCommandCenter({
     members: ClubTeamMember[]
     skippedRows: number
     duplicateRows: number
+    mode: 'replace' | 'merge'
+    added: number
+    updated: number
   } | null>(null)
   const [tmError, setTmError] = useState('')
   const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>(loadAuditLog)
-  const [adminAccess, setAdminAccess] = useState<AdminAccessProfile>(loadAdminAccess)
   const [webhooks, setWebhooks] = useState<WebhookConfig>(loadWebhookConfig)
   const [eventOpsMap, setEventOpsMap] = useState<Record<string, EventOpsData>>(loadEventOpsMap)
   const [budgetEventId, setBudgetEventId] = useState<string>(upcoming[0]?.id ?? '')
@@ -260,6 +260,11 @@ export function AdminCommandCenter({
 
   const actor = adminName || adminEmail || 'Admin'
   const supabaseReady = isSupabaseConfigured()
+  const { profile } = useAuth()
+  const isSuperAdmin = profile?.role === 'admin'
+  const canManageEvents = isSuperAdmin
+  const canManageProjects = isSuperAdmin
+  const adminAccess = { tier: 'super_admin' as const, pod: 'All Pods' }
 
   useEffect(() => {
     if (!supabaseReady) return
@@ -291,9 +296,6 @@ export function AdminCommandCenter({
       active = false
     }
   }, [supabaseReady, tmTeam])
-  const isSuperAdmin = adminAccess.tier === 'super_admin'
-  const canManageEvents = isSuperAdmin || adminAccess.tier === 'event_lead'
-  const canManageProjects = isSuperAdmin || adminAccess.tier === 'project_lead'
 
   const matchesPod = (value?: string) => {
     if (isSuperAdmin || adminAccess.pod === 'All Pods') return true
@@ -306,21 +308,6 @@ export function AdminCommandCenter({
   const scopedProjects = projects.filter((p) => matchesPod(p.track))
   const scopedSubmissions = submissions.filter((s) => matchesPod(s.kind))
 
-  const updateAdminTier = (tier: AdminTier) => {
-    const next = { ...adminAccess, tier }
-    setAdminAccess(next)
-    saveAdminAccess(next)
-    if (tier === 'event_lead' && tab !== 'events' && tab !== 'checkin') setTab('events')
-    if (tier === 'project_lead' && tab !== 'projects') setTab('projects')
-    notify(`Switched admin view to ${tier.replace('_', ' ')}`, 'Club', `Role view -> ${tier}`)
-  }
-
-  const updateAdminPod = (pod: string) => {
-    const next = { ...adminAccess, pod }
-    setAdminAccess(next)
-    saveAdminAccess(next)
-    notify(`Scoped pod to ${pod}`, 'Club', `Pod scope -> ${pod}`)
-  }
 
   const getEventOps = (eventId: string): EventOpsData => {
     return eventOpsMap[eventId] ?? defaultEventOps()
@@ -1003,16 +990,43 @@ export function AdminCommandCenter({
     }
   }
 
+  const applyExcelMerge = async (payload: NonNullable<typeof pendingExcelImport>) => {
+    setTeamExcelError('')
+    setTeamExcelUploading(true)
+    try {
+      const updatedTeams = await ensureCommunityTeamsExist(
+        Array.from(new Set(payload.members.map((m) => m.team))),
+        teams,
+      )
+      setTeams(updatedTeams)
+      const saved = await mergeImportedCommunityMembers(teamMembers, payload.members)
+      setTeamMembers(saved.members)
+      setPendingExcelImport(null)
+      setTeamExcelInfo(
+        `Merged "${payload.sheetName}" (${saved.added} added, ${saved.updated} updated, ${payload.duplicateRows} duplicate row(s) skipped).`,
+      )
+      notify(
+        `Merged ${saved.added + saved.updated} member records`,
+        'Club',
+        `Merged ${payload.fileName}: ${saved.added} added, ${saved.updated} updated`,
+      )
+    } catch (caught) {
+      setTeamExcelError(caught instanceof Error ? caught.message : 'Failed to merge member roster.')
+    } finally {
+      setTeamExcelUploading(false)
+    }
+  }
+
   const applyExcelReplacement = async (payload: NonNullable<typeof pendingExcelImport>) => {
     setTeamExcelError('')
     setTeamExcelUploading(true)
     try {
-      const saved = await replaceAllCommunityMembers(payload.members)
       const updatedTeams = await ensureCommunityTeamsExist(
-        Array.from(new Set(saved.map((m) => m.team))),
+        Array.from(new Set(payload.members.map((m) => m.team))),
         teams,
       )
       setTeams(updatedTeams)
+      const saved = await replaceAllCommunityMembers(payload.members)
       setTeamMembers(saved)
       setPendingExcelImport(null)
       cancelEditingMember()
@@ -1054,24 +1068,17 @@ export function AdminCommandCenter({
       }
 
       if (teamExcelMode === 'merge') {
-        const { members, added, updated } = await mergeImportedCommunityMembers(
-          teamMembers,
-          result.members,
-        )
-        const updatedTeams = await ensureCommunityTeamsExist(result.teamsDiscovered, teams)
-        setTeams(updatedTeams)
-        setTeamMembers(members)
-        const notes: string[] = [`${added} added`, `${updated} updated`]
-        if (result.duplicateRows > 0) notes.push(`${result.duplicateRows} duplicate(s) skipped`)
-        if (result.skippedRows > 0) notes.push(`${result.skippedRows} incomplete row(s) skipped`)
-        setTeamExcelInfo(
-          `Synced "${result.sheetName}" (${notes.join(', ')}). Total members: ${members.length}.`,
-        )
-        notify(
-          `Synced ${result.members.length} Excel rows`,
-          'Club',
-          `Merged member spreadsheet: ${file.name} (${added} added, ${updated} updated)`,
-        )
+        const preview = mergeTeamMembers(teamMembers, result.members)
+        setPendingExcelImport({
+          fileName: file.name,
+          sheetName: result.sheetName,
+          members: result.members,
+          skippedRows: result.skippedRows,
+          duplicateRows: result.duplicateRows,
+          mode: 'merge',
+          added: preview.added,
+          updated: preview.updated,
+        })
         return
       }
 
@@ -1081,6 +1088,9 @@ export function AdminCommandCenter({
         members: result.members,
         skippedRows: result.skippedRows,
         duplicateRows: result.duplicateRows,
+        mode: 'replace' as const,
+        added: 0,
+        updated: 0,
       }
 
       if (teamMembers.length > 0) {
@@ -1198,29 +1208,6 @@ export function AdminCommandCenter({
             <p>All club updates, event hosting, recruitment, and catalog edits are managed exclusively here.</p>
           </div>
           <div className="admin-topbar-actions">
-            <select
-              aria-label="Admin role level"
-              className="admin-role-select"
-              value={adminAccess.tier}
-              onChange={(e) => updateAdminTier(e.target.value as AdminTier)}
-            >
-              <option value="super_admin">Super Admin</option>
-              <option value="event_lead">Event Lead</option>
-              <option value="project_lead">Project Lead</option>
-            </select>
-            {!isSuperAdmin && (
-              <select
-                aria-label="Pod scope"
-                className="admin-role-select"
-                value={adminAccess.pod}
-                onChange={(e) => updateAdminPod(e.target.value)}
-              >
-                <option value="All Pods">All Pods</option>
-                {communityDepartments.map((d) => (
-                  <option key={d.title} value={d.title}>{d.title}</option>
-                ))}
-              </select>
-            )}
             <button type="button" className="outline-button" onClick={exportFullBackup}>
               <Copy size={14} /> Export backup
             </button>
@@ -2078,7 +2065,11 @@ export function AdminCommandCenter({
                 {pendingExcelImport && (
                   <div
                     role="region"
-                    aria-label="Confirm member list replacement"
+                    aria-label={
+                      pendingExcelImport.mode === 'replace'
+                        ? 'Confirm member list replacement'
+                        : 'Confirm member list merge'
+                    }
                     style={{
                       padding: '14px 16px',
                       borderRadius: 10,
@@ -2090,12 +2081,14 @@ export function AdminCommandCenter({
                     }}
                   >
                     <strong style={{ font: '600 13.5px var(--heading)' }}>
-                      Confirm replacing all {teamMembers.length} existing member(s) with{' '}
-                      {pendingExcelImport.members.length} member(s) from “
-                      {pendingExcelImport.fileName}”?
+                      {pendingExcelImport.mode === 'replace'
+                        ? `Confirm replacing all ${teamMembers.length} existing member(s) with ${pendingExcelImport.members.length} member(s) from “${pendingExcelImport.fileName}”?`
+                        : `Review merge from “${pendingExcelImport.fileName}”: ${pendingExcelImport.added} added, ${pendingExcelImport.updated} updated, ${pendingExcelImport.duplicateRows} duplicate row(s) skipped.`}
                     </strong>
                     <small style={{ font: '400 12px var(--heading)', color: 'var(--muted)' }}>
-                      Outdated records not in this file will be removed from the Community page.
+                      {pendingExcelImport.mode === 'replace'
+                        ? 'Outdated records not in this file will be removed from the Community page.'
+                        : 'Incoming records will update matching profiles and add only new identities.'}
                       {pendingExcelImport.duplicateRows > 0
                         ? ` ${pendingExcelImport.duplicateRows} duplicate row(s) skipped.`
                         : ''}
@@ -2104,12 +2097,27 @@ export function AdminCommandCenter({
                         : ''}
                     </small>
                     <div className="studio-upload-row">
+                      {pendingExcelImport.mode === 'replace' && (
+                        <button
+                          type="button"
+                          className="outline-button"
+                          onClick={exportFullBackup}
+                        >
+                          <Copy size={14} /> Export current roster backup
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="solid-button"
-                        onClick={() => applyExcelReplacement(pendingExcelImport)}
+                        onClick={() =>
+                          pendingExcelImport.mode === 'replace'
+                            ? applyExcelReplacement(pendingExcelImport)
+                            : applyExcelMerge(pendingExcelImport)
+                        }
                       >
-                        Confirm replacement
+                        {pendingExcelImport.mode === 'replace'
+                          ? 'Confirm replacement'
+                          : 'Confirm merge'}
                       </button>
                       <button
                         type="button"
