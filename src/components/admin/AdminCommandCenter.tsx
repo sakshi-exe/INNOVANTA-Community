@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
   Activity,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  FileSpreadsheet,
   FolderGit2,
   ImagePlus,
   LayoutDashboard,
@@ -55,6 +56,7 @@ import {
   defaultEventOps,
   defaultRecruitmentConfig,
   defaultTeamMembers,
+  defaultTeams,
   dispatchClubWebhook,
   loadAttendees,
   loadAuditLog,
@@ -66,6 +68,7 @@ import {
   loadRecruitmentConfig,
   loadSubmissions,
   loadTeamMembers,
+  loadTeams,
   loadUpcomingEvents,
   loadWebhookConfig,
   saveAttendees,
@@ -77,10 +80,12 @@ import {
   saveRecruitmentConfig,
   saveSubmissions,
   saveTeamMembers,
+  saveTeams,
   saveUpcomingEvents,
   saveWebhookConfig,
   type AdminAuditEntry,
   type ClubBroadcast,
+  type ClubTeam,
   type ClubTeamMember,
   type EventBudgetItem,
   type EventOpsData,
@@ -88,6 +93,27 @@ import {
   type WebhookConfig,
 } from '../../lib/clubStore'
 import { uploadEventImage } from '../../lib/imageUpload'
+import {
+  downloadCoreTeamExcelTemplate,
+  memberIdentityKeys,
+  mergeTeamMembers,
+  parseTeamExcelFile,
+} from '../../lib/teamExcel'
+import {
+  assignTeamLeader,
+  createCommunityMember,
+  createCommunityTeam,
+  deleteCommunityMember,
+  deleteCommunityTeam,
+  deleteOutdatedCommunityMembers,
+  ensureCommunityTeamsExist,
+  fetchAdminCommunityMembers,
+  fetchCommunityTeams,
+  mergeImportedCommunityMembers,
+  replaceAllCommunityMembers,
+  updateCommunityMember,
+  updateCommunityTeam,
+} from '../../lib/communityMembers'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { CheckInDesk } from '../CheckInDesk'
 import { AdminDashboard } from './AdminDashboard'
@@ -147,15 +173,46 @@ export function AdminCommandCenter({
   const [broadcast, setBroadcast] = useState<ClubBroadcast>(loadClubBroadcast)
   const [recruitment, setRecruitment] = useState<RecruitmentConfig>(loadRecruitmentConfig)
   const [opportunities, setOpportunities] = useState<OpportunityListing[]>(loadOpportunities)
-  const [teamMembers, setTeamMembers] = useState<ClubTeamMember[]>(loadTeamMembers)
+  const [teams, setTeams] = useState<ClubTeam[]>(() =>
+    isSupabaseConfigured() ? [] : loadTeams(),
+  )
+  const [newTeamTitle, setNewTeamTitle] = useState('')
+  const [newTeamDesc, setNewTeamDesc] = useState('')
+  const [teamMgmtError, setTeamMgmtError] = useState('')
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null)
+  const [editingTeamTitle, setEditingTeamTitle] = useState('')
+  const [editingTeamDesc, setEditingTeamDesc] = useState('')
+  const [savingTeamId, setSavingTeamId] = useState<string | null>(null)
+  const [teamMembers, setTeamMembers] = useState<ClubTeamMember[]>(() =>
+    isSupabaseConfigured() ? [] : loadTeamMembers(),
+  )
+  const [teamLoading, setTeamLoading] = useState(() => isSupabaseConfigured())
+  const [rosterError, setRosterError] = useState('')
   const [teamFilter, setTeamFilter] = useState<string>('All Teams')
   const [teamSearch, setTeamSearch] = useState('')
   const [tmName, setTmName] = useState('')
   const [tmEmail, setTmEmail] = useState('')
-  const [tmTeam, setTmTeam] = useState<string>(communityDepartments[0].title)
+  const [tmTeam, setTmTeam] = useState<string>(() => loadTeams()[0]?.title ?? communityDepartments[0].title)
   const [tmRole, setTmRole] = useState('')
   const [tmLeader, setTmLeader] = useState(false)
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null)
+  const [editingDraft, setEditingDraft] = useState<ClubTeamMember | null>(null)
+  const [savingMemberId, setSavingMemberId] = useState<string | null>(null)
+  const [teamExcelError, setTeamExcelError] = useState('')
+  const [teamExcelInfo, setTeamExcelInfo] = useState('')
+  const [teamExcelUploading, setTeamExcelUploading] = useState(false)
+  const [teamExcelMode, setTeamExcelMode] = useState<'replace' | 'merge'>('replace')
+  const [pendingExcelImport, setPendingExcelImport] = useState<{
+    fileName: string
+    sheetName: string
+    members: ClubTeamMember[]
+    skippedRows: number
+    duplicateRows: number
+    mode: 'replace' | 'merge'
+    added: number
+    updated: number
+  } | null>(null)
+  const [tmError, setTmError] = useState('')
   const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>(loadAuditLog)
   const [podFilter, setPodFilter] = useState('All Pods')
   const [webhooks, setWebhooks] = useState<WebhookConfig>(loadWebhookConfig)
@@ -206,6 +263,42 @@ export function AdminCommandCenter({
 
   const actor = adminName || adminEmail || 'Admin'
   const supabaseReady = isSupabaseConfigured()
+  const teamSelectOptions = supabaseReady
+    ? teams.map((team) => team.title)
+    : Array.from(
+        new Set([...teams.map((team) => team.title), ...communityDepartments.map((d) => d.title)]),
+      )
+
+  useEffect(() => {
+    if (!supabaseReady) return
+    let active = true
+    void Promise.all([fetchCommunityTeams(), fetchAdminCommunityMembers()])
+      .then(([teamRows, memberRows]) => {
+        if (active) {
+          setTeams(teamRows)
+          if (!teamRows.some((t) => t.title === tmTeam)) {
+            setTmTeam(teamRows[0]?.title ?? '')
+          }
+          setTeamMembers(memberRows)
+          setRosterError('')
+        }
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setRosterError(
+            caught instanceof Error
+              ? caught.message
+              : 'Could not load community teams or members from Supabase.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setTeamLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [supabaseReady, tmTeam])
 
   const matchesPod = (value?: string) => {
     if (podFilter === 'All Pods') return true
@@ -586,41 +679,438 @@ export function AdminCommandCenter({
     return Promise.resolve(created)
   }
 
-  const handleAddTeamMember = (e: FormEvent) => {
+  const handleAddTeamMember = async (e: FormEvent) => {
     e.preventDefault()
-    if (!tmName.trim() || !tmEmail.trim()) return
-    const created: ClubTeamMember = {
-      id: `tm-${Date.now()}`,
-      name: tmName.trim(),
-      email: tmEmail.trim(),
-      team: tmTeam,
-      roleTitle: tmRole.trim() || 'Member',
-      isLeader: tmLeader,
-      status: 'Active',
+    setTmError('')
+    setRosterError('')
+    if (!tmName.trim()) {
+      setTmError('Member name is required.')
+      return
     }
-    const next = [created, ...teamMembers]
-    setTeamMembers(next)
-    saveTeamMembers(next)
-    setTmName('')
-    setTmEmail('')
-    setTmRole('')
-    setTmLeader(false)
-    notify(`Added ${created.name} to ${created.team}`, 'Club', `Added team member: ${created.name}`)
+    if (!tmTeam || (supabaseReady && !teams.some((team) => team.title === tmTeam))) {
+      setTmError('Create or select an existing team before adding a member.')
+      return
+    }
+    const candidateKeys = new Set(
+      memberIdentityKeys({ name: tmName.trim(), email: tmEmail.trim(), team: tmTeam }),
+    )
+    const duplicate = teamMembers.find((m) =>
+      memberIdentityKeys(m).some((k) => candidateKeys.has(k)),
+    )
+    if (duplicate) {
+      setTmError(`A member matching "${duplicate.name}" (${duplicate.team}) already exists.`)
+      return
+    }
+    setSavingMemberId('creating')
+    try {
+      const { members, created } = await createCommunityMember(
+        {
+          name: tmName.trim(),
+          email: tmEmail.trim(),
+          team: tmTeam,
+          roleTitle: tmRole.trim() || 'Member',
+          isLeader: tmLeader,
+          status: 'Active',
+        },
+        teamMembers,
+      )
+      setTeamMembers(members)
+      setTmName('')
+      setTmEmail('')
+      setTmRole('')
+      setTmLeader(false)
+      notify(`Added ${created.name} to ${created.team}`, 'Club', `Added team member: ${created.name}`)
+    } catch (caught) {
+      setTmError(caught instanceof Error ? caught.message : 'Failed to add member.')
+    } finally {
+      setSavingMemberId(null)
+    }
   }
 
-  const updateTeamMember = (id: string, patch: Partial<ClubTeamMember>, auditMsg?: string) => {
-    const next = teamMembers.map((m) => (m.id === id ? { ...m, ...patch } : m))
-    setTeamMembers(next)
-    saveTeamMembers(next)
-    if (auditMsg) notify(auditMsg, 'Club', auditMsg)
+  const patchTeamMember = async (
+    id: string,
+    patch: Partial<ClubTeamMember>,
+    auditMsg?: string,
+  ): Promise<boolean> => {
+    setRosterError('')
+    setSavingMemberId(id)
+    try {
+      const next = await updateCommunityMember(id, patch, teamMembers)
+      setTeamMembers(next)
+      if (auditMsg) notify(auditMsg, 'Club', auditMsg)
+      return true
+    } catch (caught) {
+      setRosterError(caught instanceof Error ? caught.message : 'Failed to update member.')
+      return false
+    } finally {
+      setSavingMemberId(null)
+    }
   }
 
-  const removeTeamMember = (id: string, name: string) => {
+  const startEditingMember = (member: ClubTeamMember) => {
+    setRosterError('')
+    setEditingMemberId(member.id)
+    setEditingDraft({ ...member })
+  }
+
+  const cancelEditingMember = () => {
+    setEditingMemberId(null)
+    setEditingDraft(null)
+    setRosterError('')
+  }
+
+  const saveEditedMember = async () => {
+    if (!editingDraft) return
+    const cleanName = editingDraft.name.trim()
+    const cleanTeam = editingDraft.team.trim()
+    const cleanRole = editingDraft.roleTitle.trim() || 'Member'
+    if (!cleanName || !cleanTeam) {
+      setRosterError('Name and Department are required when editing a member.')
+      return
+    }
+    const candidateKeys = new Set(
+      memberIdentityKeys({ name: cleanName, email: editingDraft.email.trim(), team: cleanTeam }),
+    )
+    const duplicate = teamMembers.find(
+      (m) => m.id !== editingDraft.id && memberIdentityKeys(m).some((k) => candidateKeys.has(k)),
+    )
+    if (duplicate) {
+      setRosterError(`Another member matching "${duplicate.name}" (${duplicate.team}) already exists.`)
+      return
+    }
+
+    const ok = await patchTeamMember(
+      editingDraft.id,
+      {
+        ...editingDraft,
+        name: cleanName,
+        email: editingDraft.email.trim(),
+        team: cleanTeam,
+        roleTitle: cleanRole,
+      },
+      `Updated ${cleanName} (${cleanTeam})`,
+    )
+    if (ok) {
+      setEditingMemberId(null)
+      setEditingDraft(null)
+    }
+  }
+
+  const removeTeamMember = async (id: string, name: string) => {
     if (!window.confirm(`Remove "${name}" from the team directory?`)) return
-    const next = teamMembers.filter((m) => m.id !== id)
-    setTeamMembers(next)
-    saveTeamMembers(next)
-    notify(`Removed ${name}`, 'Club', `Removed team member: ${name}`)
+    setRosterError('')
+    setSavingMemberId(id)
+    try {
+      const next = await deleteCommunityMember(id, teamMembers)
+      setTeamMembers(next)
+      if (editingMemberId === id) cancelEditingMember()
+      notify(`Removed ${name}`, 'Club', `Removed team member: ${name}`)
+    } catch (caught) {
+      setRosterError(caught instanceof Error ? caught.message : 'Failed to remove member.')
+    } finally {
+      setSavingMemberId(null)
+    }
+  }
+
+  const demoMemberIds = new Set(defaultTeamMembers.map((m) => m.id))
+  const hasDemoMembers = teamMembers.some((m) => demoMemberIds.has(m.id))
+
+  const removeDemoMembers = async () => {
+    const demoRows = teamMembers.filter((m) => demoMemberIds.has(m.id))
+    if (demoRows.length === 0) return
+    if (!window.confirm(`Remove ${demoRows.length} seeded demo/test member record(s)?`)) return
+    setRosterError('')
+    setTeamExcelUploading(true)
+    try {
+      const remaining = teamMembers.filter((m) => !demoMemberIds.has(m.id))
+      const saved = await replaceAllCommunityMembers(remaining)
+      setTeamMembers(saved)
+      notify(
+        `Removed ${demoRows.length} demo member(s)`,
+        'Club',
+        `Removed ${demoRows.length} seeded demo/test member records`,
+      )
+    } catch (caught) {
+      setRosterError(caught instanceof Error ? caught.message : 'Failed to remove demo members.')
+    } finally {
+      setTeamExcelUploading(false)
+    }
+  }
+
+  const removeOutdatedMembers = async () => {
+    const alumniCount = teamMembers.filter((m) => m.status === 'Alumni').length
+    if (alumniCount === 0) return
+    if (!window.confirm(`Remove ${alumniCount} outdated (Alumni) member record(s)?`)) return
+    setRosterError('')
+    setTeamExcelUploading(true)
+    try {
+      const next = await deleteOutdatedCommunityMembers(teamMembers)
+      setTeamMembers(next)
+      notify(
+        `Removed ${alumniCount} outdated member(s)`,
+        'Club',
+        `Removed ${alumniCount} Alumni member records`,
+      )
+    } catch (caught) {
+      setRosterError(caught instanceof Error ? caught.message : 'Failed to remove outdated members.')
+    } finally {
+      setTeamExcelUploading(false)
+    }
+  }
+
+  const clearAllTeamMembers = async () => {
+    if (teamMembers.length === 0) return
+    if (!window.confirm(`Delete all ${teamMembers.length} member records from the directory?`)) {
+      return
+    }
+    setRosterError('')
+    setTeamExcelError('')
+    setTeamExcelUploading(true)
+    try {
+      const cleared = await replaceAllCommunityMembers([])
+      setTeamMembers(cleared)
+      setPendingExcelImport(null)
+      cancelEditingMember()
+      setTeamExcelInfo('Cleared all member records from the directory.')
+      notify('Cleared member directory', 'Club', 'Cleared all community member records')
+    } catch (caught) {
+      setRosterError(caught instanceof Error ? caught.message : 'Failed to clear member directory.')
+    } finally {
+      setTeamExcelUploading(false)
+    }
+  }
+
+  const handleCreateTeam = async (e: FormEvent) => {
+    e.preventDefault()
+    setTeamMgmtError('')
+    setSavingTeamId('creating-team')
+    try {
+      const { teams: nextTeams, created } = await createCommunityTeam(
+        newTeamTitle,
+        newTeamDesc,
+        teams,
+      )
+      setTeams(nextTeams)
+      setTmTeam(created.title)
+      setNewTeamTitle('')
+      setNewTeamDesc('')
+      notify(`Created team "${created.title}"`, 'Club', `Created team: ${created.title}`)
+    } catch (caught) {
+      setTeamMgmtError(caught instanceof Error ? caught.message : 'Failed to create team.')
+    } finally {
+      setSavingTeamId(null)
+    }
+  }
+
+  const startEditingTeam = (team: ClubTeam) => {
+    setTeamMgmtError('')
+    setEditingTeamId(team.id)
+    setEditingTeamTitle(team.title)
+    setEditingTeamDesc(team.description)
+  }
+
+  const saveEditedTeam = async (team: ClubTeam) => {
+    setTeamMgmtError('')
+    setSavingTeamId(team.id)
+    try {
+      const { teams: nextTeams, members: nextMembers } = await updateCommunityTeam(
+        team.id,
+        team.title,
+        editingTeamTitle,
+        editingTeamDesc,
+        teams,
+        teamMembers,
+      )
+      setTeams(nextTeams)
+      setTeamMembers(nextMembers)
+      if (tmTeam === team.title) setTmTeam(editingTeamTitle.trim())
+      if (teamFilter === team.title) setTeamFilter(editingTeamTitle.trim())
+      setEditingTeamId(null)
+      notify(`Updated team "${editingTeamTitle.trim()}"`, 'Club', `Updated team: ${editingTeamTitle.trim()}`)
+    } catch (caught) {
+      setTeamMgmtError(caught instanceof Error ? caught.message : 'Failed to update team.')
+    } finally {
+      setSavingTeamId(null)
+    }
+  }
+
+  const handleDeleteTeam = async (team: ClubTeam) => {
+    const membersInTeam = teamMembers.filter((m) => m.team === team.title)
+    const otherTeam = teams.find((t) => t.id !== team.id)
+    let reassignTo: string | undefined
+
+    if (membersInTeam.length > 0) {
+      if (!otherTeam) {
+        setTeamMgmtError('Create another team or move all members before deleting this team.')
+        return
+      }
+      if (
+        !window.confirm(
+          `Move ${membersInTeam.length} member(s) from "${team.title}" to "${otherTeam.title}" and delete the team?`,
+        )
+      ) {
+        return
+      }
+      reassignTo = otherTeam.title
+    } else if (!window.confirm(`Delete team "${team.title}"?`)) {
+      return
+    }
+
+    setTeamMgmtError('')
+    setSavingTeamId(team.id)
+    try {
+      const { teams: nextTeams, members: nextMembers } = await deleteCommunityTeam(
+        team.id,
+        team.title,
+        teams,
+        teamMembers,
+        reassignTo,
+      )
+      setTeams(nextTeams)
+      setTeamMembers(nextMembers)
+      if (tmTeam === team.title) setTmTeam(nextTeams[0]?.title ?? '')
+      if (teamFilter === team.title) setTeamFilter('All Teams')
+      notify(`Deleted team "${team.title}"`, 'Club', `Deleted team: ${team.title}`)
+    } catch (caught) {
+      setTeamMgmtError(caught instanceof Error ? caught.message : 'Failed to delete team.')
+    } finally {
+      setSavingTeamId(null)
+    }
+  }
+
+  const handleAssignTeamLeader = async (teamTitle: string, leaderMemberId: string) => {
+    setTeamMgmtError('')
+    setRosterError('')
+    setSavingTeamId(`leader-${teamTitle}`)
+    try {
+      const next = await assignTeamLeader(teamTitle, leaderMemberId, teamMembers)
+      setTeamMembers(next)
+      const chosen = next.find((m) => m.id === leaderMemberId)
+      notify(
+        chosen ? `${chosen.name} assigned as ${teamTitle} Leader` : `Cleared leader for ${teamTitle}`,
+        'Club',
+        chosen ? `Assigned ${chosen.name} as Team Leader for ${teamTitle}` : `Cleared Team Leader for ${teamTitle}`,
+      )
+    } catch (caught) {
+      setTeamMgmtError(caught instanceof Error ? caught.message : 'Failed to change team leader.')
+    } finally {
+      setSavingTeamId(null)
+    }
+  }
+
+  const applyExcelMerge = async (payload: NonNullable<typeof pendingExcelImport>) => {
+    setTeamExcelError('')
+    setTeamExcelUploading(true)
+    try {
+      const updatedTeams = await ensureCommunityTeamsExist(
+        Array.from(new Set(payload.members.map((m) => m.team))),
+        teams,
+      )
+      setTeams(updatedTeams)
+      const saved = await mergeImportedCommunityMembers(teamMembers, payload.members)
+      setTeamMembers(saved.members)
+      setPendingExcelImport(null)
+      setTeamExcelInfo(
+        `Merged "${payload.sheetName}" (${saved.added} added, ${saved.updated} updated, ${payload.duplicateRows} duplicate row(s) skipped).`,
+      )
+      notify(
+        `Merged ${saved.added + saved.updated} member records`,
+        'Club',
+        `Merged ${payload.fileName}: ${saved.added} added, ${saved.updated} updated`,
+      )
+    } catch (caught) {
+      setTeamExcelError(caught instanceof Error ? caught.message : 'Failed to merge member roster.')
+    } finally {
+      setTeamExcelUploading(false)
+    }
+  }
+
+  const applyExcelReplacement = async (payload: NonNullable<typeof pendingExcelImport>) => {
+    setTeamExcelError('')
+    setTeamExcelUploading(true)
+    try {
+      const updatedTeams = await ensureCommunityTeamsExist(
+        Array.from(new Set(payload.members.map((m) => m.team))),
+        teams,
+      )
+      setTeams(updatedTeams)
+      const saved = await replaceAllCommunityMembers(payload.members)
+      setTeamMembers(saved)
+      setPendingExcelImport(null)
+      cancelEditingMember()
+      const notes: string[] = []
+      if (payload.duplicateRows > 0) notes.push(`${payload.duplicateRows} duplicate(s) skipped`)
+      if (payload.skippedRows > 0) notes.push(`${payload.skippedRows} invalid or incomplete row(s) skipped`)
+      const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : ''
+      setTeamExcelInfo(
+        `Replaced roster with ${saved.length} member(s) from "${payload.sheetName}"${suffix}.`,
+      )
+      notify(
+        `Updated ${saved.length} members from Excel`,
+        'Club',
+        `Replaced member roster via ${payload.fileName} (${saved.length} members)`,
+      )
+    } catch (caught) {
+      setTeamExcelError(caught instanceof Error ? caught.message : 'Failed to replace member roster.')
+    } finally {
+      setTeamExcelUploading(false)
+    }
+  }
+
+  const handleTeamExcelUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setTeamExcelError('')
+    setTeamExcelInfo('')
+    setPendingExcelImport(null)
+    setTeamExcelUploading(true)
+    try {
+      const result = await parseTeamExcelFile(file, {
+        knownTeams: teams.map((t) => t.title),
+      })
+      if (!result.ok) {
+        setTeamExcelError(result.error)
+        return
+      }
+
+      if (teamExcelMode === 'merge') {
+        const preview = mergeTeamMembers(teamMembers, result.members)
+        setPendingExcelImport({
+          fileName: file.name,
+          sheetName: result.sheetName,
+          members: result.members,
+          skippedRows: result.skippedRows,
+          duplicateRows: result.duplicateRows,
+          mode: 'merge',
+          added: preview.added,
+          updated: preview.updated,
+        })
+        return
+      }
+
+      const payload = {
+        fileName: file.name,
+        sheetName: result.sheetName,
+        members: result.members,
+        skippedRows: result.skippedRows,
+        duplicateRows: result.duplicateRows,
+        mode: 'replace' as const,
+        added: 0,
+        updated: 0,
+      }
+
+      if (teamMembers.length > 0) {
+        setPendingExcelImport(payload)
+      } else {
+        await applyExcelReplacement(payload)
+      }
+    } catch (caught) {
+      setTeamExcelError(caught instanceof Error ? caught.message : 'Excel import failed.')
+    } finally {
+      setTeamExcelUploading(false)
+    }
   }
 
   const exportFullBackup = () => {
@@ -636,8 +1126,16 @@ export function AdminCommandCenter({
       attendees,
       teamMembers,
     }
-    navigator.clipboard?.writeText(JSON.stringify(payload, null, 2))
-    notify('Copied full club JSON backup to clipboard', 'Club', 'Exported club JSON backup')
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'innovanta-community-backup.json'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    notify('Downloaded full club JSON backup', 'Club', 'Exported club JSON backup')
   }
 
   const resetAllLocalClubData = () => {
@@ -660,6 +1158,8 @@ export function AdminCommandCenter({
     saveRecruitmentConfig(defaultRecruitmentConfig)
     setOpportunities(featuredOpportunities)
     saveOpportunities(featuredOpportunities)
+    setTeams(defaultTeams)
+    saveTeams(defaultTeams)
     setTeamMembers(defaultTeamMembers)
     saveTeamMembers(defaultTeamMembers)
     notify('Reset all club stores to defaults', 'Club', 'Reset all local club stores')
@@ -735,8 +1235,8 @@ export function AdminCommandCenter({
               onChange={(e) => updateAdminPod(e.target.value)}
             >
               <option value="All Pods">All Pods</option>
-              {communityDepartments.map((d) => (
-                <option key={d.title} value={d.title}>{d.title}</option>
+              {teams.map((team) => (
+                <option key={team.id} value={team.title}>{team.title}</option>
               ))}
             </select>
             <button type="button" className="outline-button" onClick={exportFullBackup}>
@@ -1520,26 +2020,299 @@ export function AdminCommandCenter({
                 </div>
               </div>
 
+              <div className="studio-panel" style={{ marginBottom: 20 }}>
+                <div className="studio-panel-head">
+                  <div>
+                    <span className="eyebrow">
+                      EXCEL ROSTER SYNC (.XLSX) ·{' '}
+                      {supabaseReady ? 'SUPABASE SHARED DB' : 'LOCAL MODE (UNCONFIGURED)'}
+                    </span>
+                    <h2>Manage Community Members via Excel</h2>
+                  </div>
+                  <FileSpreadsheet size={18} className="studio-accent-icon" />
+                </div>
+                <p className="studio-muted">
+                  Upload an Excel workbook (<code>.xlsx</code>) to update the members displayed
+                  on the Community page. Required columns:{' '}
+                  <strong>Name</strong>, <strong>Department</strong> (or Team), and{' '}
+                  <strong>Designation</strong> (or Position / Role). Optional: Email, Status,
+                  Skills, Cohort, LinkedIn, Phone, Bio. Duplicate rows are prevented automatically.
+                </p>
+                {!supabaseReady && (
+                  <p
+                    style={{
+                      margin: 0,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg)',
+                      font: '400 12px/1.5 var(--heading)',
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    Supabase is not configured in <code>.env.local</code>, so changes are currently
+                    saved to this browser&apos;s local storage. Configure{' '}
+                    <code>VITE_SUPABASE_URL</code> + <code>VITE_SUPABASE_ANON_KEY</code> and apply{' '}
+                    <code>supabase/migrations/20261206000000_community_members.sql</code> for
+                    shared cross-device persistence.
+                  </p>
+                )}
+                <div className="studio-pill-row" role="group" aria-label="Excel import mode">
+                  <button
+                    type="button"
+                    className={teamExcelMode === 'replace' ? 'solid-button' : 'outline-button'}
+                    onClick={() => setTeamExcelMode('replace')}
+                  >
+                    Replace member list
+                  </button>
+                  <button
+                    type="button"
+                    className={teamExcelMode === 'merge' ? 'solid-button' : 'outline-button'}
+                    onClick={() => setTeamExcelMode('merge')}
+                  >
+                    Add / update without duplicates
+                  </button>
+                </div>
+                <div className="studio-upload-row">
+                  <label className="solid-button" style={{ cursor: teamExcelUploading ? 'wait' : 'pointer' }}>
+                    <FileSpreadsheet size={14} />
+                    <span>{teamExcelUploading ? 'Importing…' : 'Upload Excel (.xlsx)'}</span>
+                    <input
+                      type="file"
+                      accept=".xlsx"
+                      disabled={teamExcelUploading}
+                      onChange={handleTeamExcelUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() => void downloadCoreTeamExcelTemplate(teamMembers)}
+                  >
+                    <Download size={14} /> Download template (.xlsx)
+                  </button>
+                </div>
+                {pendingExcelImport && (
+                  <div
+                    role="region"
+                    aria-label={
+                      pendingExcelImport.mode === 'replace'
+                        ? 'Confirm member list replacement'
+                        : 'Confirm member list merge'
+                    }
+                    style={{
+                      padding: '14px 16px',
+                      borderRadius: 10,
+                      border: '1px solid var(--gold)',
+                      background: 'var(--bg)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <strong style={{ font: '600 13.5px var(--heading)' }}>
+                      {pendingExcelImport.mode === 'replace'
+                        ? `Confirm replacing all ${teamMembers.length} existing member(s) with ${pendingExcelImport.members.length} member(s) from “${pendingExcelImport.fileName}”?`
+                        : `Review merge from “${pendingExcelImport.fileName}”: ${pendingExcelImport.added} added, ${pendingExcelImport.updated} updated, ${pendingExcelImport.duplicateRows} duplicate row(s) skipped.`}
+                    </strong>
+                    <small style={{ font: '400 12px var(--heading)', color: 'var(--muted)' }}>
+                      {pendingExcelImport.mode === 'replace'
+                        ? 'Outdated records not in this file will be removed from the Community page.'
+                        : 'Incoming records will update matching profiles and add only new identities.'}
+                      {pendingExcelImport.duplicateRows > 0
+                        ? ` ${pendingExcelImport.duplicateRows} duplicate row(s) skipped.`
+                        : ''}
+                      {pendingExcelImport.skippedRows > 0
+                        ? ` ${pendingExcelImport.skippedRows} invalid or incomplete row(s) skipped.`
+                        : ''}
+                    </small>
+                    <div className="studio-upload-row">
+                      {pendingExcelImport.mode === 'replace' && (
+                        <button
+                          type="button"
+                          className="outline-button"
+                          onClick={exportFullBackup}
+                        >
+                          <Download size={14} /> Download full club backup
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="solid-button"
+                        onClick={() =>
+                          pendingExcelImport.mode === 'replace'
+                            ? applyExcelReplacement(pendingExcelImport)
+                            : applyExcelMerge(pendingExcelImport)
+                        }
+                      >
+                        {pendingExcelImport.mode === 'replace'
+                          ? 'Confirm replacement'
+                          : 'Confirm merge'}
+                      </button>
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={() => setPendingExcelImport(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {teamExcelError && (
+                  <p className="admin-error-banner" role="alert" style={{ margin: 0 }}>
+                    {teamExcelError}
+                  </p>
+                )}
+                {teamExcelInfo && (
+                  <p
+                    role="status"
+                    style={{
+                      margin: 0,
+                      font: '500 12px var(--heading)',
+                      color: '#28705c',
+                    }}
+                  >
+                    {teamExcelInfo}
+                  </p>
+                )}
+              </div>
+
+              <div className="studio-panel" style={{ marginBottom: 20 }}>
+                <div className="studio-panel-head">
+                  <div>
+                    <span className="eyebrow">MANAGE TEAMS ({teams.length})</span>
+                    <h2>Create, Rename &amp; Organize Teams</h2>
+                  </div>
+                  <Users size={18} className="studio-accent-icon" />
+                </div>
+                <form className="studio-form-grid" onSubmit={handleCreateTeam}>
+                  <label>
+                    New team name *
+                    <input
+                      required
+                      placeholder="e.g. Cloud & Infrastructure"
+                      value={newTeamTitle}
+                      onChange={(e) => setNewTeamTitle(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Description
+                    <input
+                      placeholder="Short focus description (optional)"
+                      value={newTeamDesc}
+                      onChange={(e) => setNewTeamDesc(e.target.value)}
+                    />
+                  </label>
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <button
+                      type="submit"
+                      className="solid-button"
+                      disabled={savingTeamId === 'creating-team'}
+                    >
+                      <Plus size={14} /> {savingTeamId === 'creating-team' ? 'Creating…' : 'Create team'}
+                    </button>
+                  </div>
+                </form>
+                {teamMgmtError && (
+                  <p className="admin-error-banner" role="alert" style={{ margin: 0 }}>
+                    {teamMgmtError}
+                  </p>
+                )}
+              </div>
+
               <div className="studio-team-summary-grid">
-                {communityDepartments
-                  .filter((d) => podFilter === 'All Pods' || d.title === podFilter)
+                {teams
+                  .filter((team) => podFilter === 'All Pods' || team.title === podFilter)
                   .map((dept) => {
                     const membersInTeam = teamMembers.filter((m) => m.team === dept.title)
-                    const leaders = membersInTeam.filter((m) => m.isLeader)
+                    const currentLeader = membersInTeam.find((m) => m.isLeader)
+                    const isEditingThisTeam = editingTeamId === dept.id
+                    const isBusyTeam = savingTeamId === dept.id || savingTeamId === `leader-${dept.title}`
                     return (
-                      <div key={dept.title} className="studio-panel" style={{ padding: 18 }}>
-                        <div className="studio-panel-head">
-                          <div>
-                            <span className="eyebrow">{membersInTeam.length} PARTICIPANTS</span>
-                            <h2 style={{ fontSize: 18 }}>{dept.title}</h2>
+                      <div key={dept.id} className="studio-panel" style={{ padding: 18 }}>
+                        {isEditingThisTeam ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                            <input
+                              aria-label="Edit team name"
+                              value={editingTeamTitle}
+                              onChange={(e) => setEditingTeamTitle(e.target.value)}
+                            />
+                            <input
+                              aria-label="Edit team description"
+                              placeholder="Team description"
+                              value={editingTeamDesc}
+                              onChange={(e) => setEditingTeamDesc(e.target.value)}
+                            />
+                            <div className="studio-item-actions">
+                              <button
+                                type="button"
+                                className="solid-button"
+                                disabled={isBusyTeam}
+                                onClick={() => void saveEditedTeam(dept)}
+                              >
+                                {isBusyTeam ? 'Saving…' : 'Save'}
+                              </button>
+                              <button
+                                type="button"
+                                className="outline-button"
+                                disabled={isBusyTeam}
+                                onClick={() => setEditingTeamId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                        <small className="studio-muted" style={{ fontSize: 13 }}>
-                          Leader{leaders.length === 1 ? '' : 's'}:{' '}
-                          <strong style={{ color: 'var(--text)' }}>
-                            {leaders.length > 0 ? leaders.map((l) => l.name).join(', ') : 'Unassigned'}
-                          </strong>
-                        </small>
+                        ) : (
+                          <>
+                            <div className="studio-panel-head">
+                              <div>
+                                <span className="eyebrow">{membersInTeam.length} PARTICIPANTS</span>
+                                <h2 style={{ fontSize: 18 }}>{dept.title}</h2>
+                              </div>
+                              <div className="studio-item-actions">
+                                <button
+                                  type="button"
+                                  className="outline-button"
+                                  disabled={isBusyTeam}
+                                  onClick={() => startEditingTeam(dept)}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  disabled={isBusyTeam}
+                                  aria-label={`Delete team ${dept.title}`}
+                                  onClick={() => void handleDeleteTeam(dept)}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                            <label className="studio-field" style={{ fontSize: 12 }}>
+                              Team Leader
+                              <select
+                                aria-label={`Team leader for ${dept.title}`}
+                                value={currentLeader?.id ?? ''}
+                                disabled={isBusyTeam || membersInTeam.length === 0}
+                                onChange={(e) =>
+                                  void handleAssignTeamLeader(dept.title, e.target.value)
+                                }
+                              >
+                                <option value="">
+                                  {membersInTeam.length === 0 ? 'Add members first' : 'Unassigned'}
+                                </option>
+                                {membersInTeam.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.name} ({m.roleTitle})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </>
+                        )}
                       </div>
                     )
                   })}
@@ -1564,11 +2337,10 @@ export function AdminCommandCenter({
                     />
                   </label>
                   <label className="studio-field">
-                    Email *
+                    Email
                     <input
-                      required
                       type="email"
-                      placeholder="priya@innovanta.org"
+                      placeholder="priya@innovanta.org (optional)"
                       value={tmEmail}
                       onChange={(e) => setTmEmail(e.target.value)}
                     />
@@ -1577,8 +2349,11 @@ export function AdminCommandCenter({
                     <label>
                       Team / Pod
                       <select value={tmTeam} onChange={(e) => setTmTeam(e.target.value)}>
-                        {communityDepartments.map((d) => (
-                          <option key={d.title} value={d.title}>{d.title}</option>
+                        {teamSelectOptions.length === 0 && (
+                          <option value="">Create a team first</option>
+                        )}
+                        {teamSelectOptions.map((title) => (
+                          <option key={title} value={title}>{title}</option>
                         ))}
                       </select>
                     </label>
@@ -1599,8 +2374,17 @@ export function AdminCommandCenter({
                     />
                     <span>Assign as Team Leader</span>
                   </label>
-                  <button type="submit" className="solid-button">
-                    <Plus size={14} /> Add to team
+                  {tmError && (
+                    <p className="admin-error-banner" role="alert" style={{ margin: 0 }}>
+                      {tmError}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    className="solid-button"
+                    disabled={savingMemberId === 'creating'}
+                  >
+                    <Plus size={14} /> {savingMemberId === 'creating' ? 'Adding…' : 'Add to team'}
                   </button>
                 </form>
 
@@ -1610,7 +2394,44 @@ export function AdminCommandCenter({
                       <span className="eyebrow">ROSTER ({teamMembers.length})</span>
                       <h2>Participants &amp; Leaders</h2>
                     </div>
+                    <div className="studio-item-actions" style={{ flexWrap: 'wrap' }}>
+                      {hasDemoMembers && (
+                        <button
+                          type="button"
+                          className="outline-button"
+                          disabled={teamExcelUploading}
+                          onClick={() => void removeDemoMembers()}
+                        >
+                          Remove demo members
+                        </button>
+                      )}
+                      {teamMembers.some((m) => m.status === 'Alumni') && (
+                        <button
+                          type="button"
+                          className="outline-button"
+                          disabled={teamExcelUploading}
+                          onClick={() => void removeOutdatedMembers()}
+                        >
+                          Remove Alumni
+                        </button>
+                      )}
+                      {teamMembers.length > 0 && (
+                        <button
+                          type="button"
+                          className="outline-button"
+                          disabled={teamExcelUploading}
+                          onClick={() => void clearAllTeamMembers()}
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {rosterError && (
+                    <p className="admin-error-banner" role="alert" style={{ margin: 0 }}>
+                      {rosterError}
+                    </p>
+                  )}
                   <div className="studio-form-grid">
                     <select
                       aria-label="Filter by team"
@@ -1618,8 +2439,13 @@ export function AdminCommandCenter({
                       onChange={(e) => setTeamFilter(e.target.value)}
                     >
                       <option value="All Teams">All Teams</option>
-                      {communityDepartments.map((d) => (
-                        <option key={d.title} value={d.title}>{d.title}</option>
+                      {Array.from(
+                        new Set([
+                          ...teams.map((t) => t.title),
+                          ...teamMembers.map((m) => m.team).filter(Boolean),
+                        ]),
+                      ).map((dept) => (
+                        <option key={dept} value={dept}>{dept}</option>
                       ))}
                     </select>
                     <input
@@ -1630,6 +2456,9 @@ export function AdminCommandCenter({
                     />
                   </div>
 
+                  {teamLoading ? (
+                    <p className="studio-muted">Loading community members from Supabase…</p>
+                  ) : (
                   <div className="studio-item-list">
                     {teamMembers
                       .filter((m) => podFilter === 'All Pods' || m.team === podFilter)
@@ -1637,40 +2466,101 @@ export function AdminCommandCenter({
                       .filter((m) => {
                         const q = teamSearch.trim().toLowerCase()
                         if (!q) return true
-                        return `${m.name} ${m.email} ${m.roleTitle} ${m.team}`.toLowerCase().includes(q)
+                        return `${m.name} ${m.email} ${m.roleTitle} ${m.team} ${m.skills ?? ''} ${m.cohort ?? ''}`
+                          .toLowerCase()
+                          .includes(q)
                       })
                       .map((m) => {
-                        const isEditing = editingMemberId === m.id
+                        const isEditing = editingMemberId === m.id && editingDraft?.id === m.id
+                        const isSaving = savingMemberId === m.id
+                        const departmentChoices = Array.from(
+                          new Set([
+                            ...teams.map((t) => t.title),
+                            ...communityDepartments.map((d) => d.title),
+                            ...(editingDraft?.team ? [editingDraft.team] : []),
+                          ]),
+                        )
                         return (
                           <div key={m.id} className="studio-item-row">
-                            <div style={{ flex: 1, minWidth: 200 }}>
-                              {isEditing ? (
+                            <div style={{ flex: 1, minWidth: 220 }}>
+                              {isEditing && editingDraft ? (
                                 <div className="studio-form-grid" style={{ marginBottom: 8 }}>
                                   <input
                                     aria-label="Member name"
-                                    value={m.name}
-                                    onChange={(e) => updateTeamMember(m.id, { name: e.target.value })}
+                                    placeholder="Name *"
+                                    value={editingDraft.name}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, name: e.target.value })
+                                    }
                                   />
                                   <input
                                     aria-label="Member email"
-                                    value={m.email}
-                                    onChange={(e) => updateTeamMember(m.id, { email: e.target.value })}
+                                    placeholder="Email"
+                                    value={editingDraft.email}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, email: e.target.value })
+                                    }
                                   />
                                   <select
                                     aria-label="Member team"
-                                    value={m.team}
+                                    value={editingDraft.team}
                                     onChange={(e) =>
-                                      updateTeamMember(m.id, { team: e.target.value }, `Moved ${m.name} to ${e.target.value}`)
+                                      setEditingDraft({ ...editingDraft, team: e.target.value })
                                     }
                                   >
-                                    {communityDepartments.map((d) => (
-                                      <option key={d.title} value={d.title}>{d.title}</option>
+                                    {departmentChoices.map((dept) => (
+                                      <option key={dept} value={dept}>{dept}</option>
                                     ))}
                                   </select>
                                   <input
                                     aria-label="Member role"
-                                    value={m.roleTitle}
-                                    onChange={(e) => updateTeamMember(m.id, { roleTitle: e.target.value })}
+                                    placeholder="Designation / Role"
+                                    value={editingDraft.roleTitle}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, roleTitle: e.target.value })
+                                    }
+                                  />
+                                  <input
+                                    aria-label="Member cohort"
+                                    placeholder="Cohort / Year"
+                                    value={editingDraft.cohort ?? ''}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, cohort: e.target.value })
+                                    }
+                                  />
+                                  <input
+                                    aria-label="Member skills"
+                                    placeholder="Skills / Focus"
+                                    value={editingDraft.skills ?? ''}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, skills: e.target.value })
+                                    }
+                                  />
+                                  <input
+                                    aria-label="Member phone"
+                                    placeholder="Phone / Contact"
+                                    value={editingDraft.phone ?? ''}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, phone: e.target.value })
+                                    }
+                                  />
+                                  <input
+                                    aria-label="Member LinkedIn"
+                                    placeholder="LinkedIn URL (https://...)"
+                                    value={editingDraft.linkedin ?? ''}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, linkedin: e.target.value })
+                                    }
+                                  />
+                                  <textarea
+                                    aria-label="Member bio"
+                                    placeholder="Short bio / notes"
+                                    rows={2}
+                                    style={{ gridColumn: '1 / -1' }}
+                                    value={editingDraft.bio ?? ''}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, bio: e.target.value })
+                                    }
                                   />
                                 </div>
                               ) : (
@@ -1680,56 +2570,87 @@ export function AdminCommandCenter({
                                     {m.isLeader && <span className="ticket-pill">Team Leader</span>}{' '}
                                     <span className="ticket-pill">{m.status}</span>
                                   </strong>
-                                  <small>{m.roleTitle} · {m.team} · {m.email}</small>
+                                  <small>
+                                    {m.roleTitle} · {m.team}
+                                    {m.email ? ` · ${m.email}` : ''}
+                                  </small>
                                 </>
                               )}
                             </div>
 
-                            <div className="studio-item-actions">
-                              <button
-                                type="button"
-                                className={m.isLeader ? 'solid-button' : 'outline-button'}
-                                onClick={() =>
-                                  updateTeamMember(
-                                    m.id,
-                                    { isLeader: !m.isLeader },
-                                    `${m.name} ${m.isLeader ? 'removed from' : 'promoted to'} Team Leader`,
-                                  )
-                                }
-                              >
-                                {m.isLeader ? 'Leader' : 'Make leader'}
-                              </button>
-                              <button
-                                type="button"
-                                className="outline-button"
-                                onClick={() => setEditingMemberId(isEditing ? null : m.id)}
-                              >
-                                {isEditing ? 'Done' : 'Edit'}
-                              </button>
-                              <button
-                                type="button"
-                                className="outline-button"
-                                onClick={() => {
-                                  const order: ClubTeamMember['status'][] = ['Active', 'Onboarding', 'Alumni']
-                                  const nextStatus = order[(order.indexOf(m.status) + 1) % order.length]
-                                  updateTeamMember(m.id, { status: nextStatus }, `${m.name} → ${nextStatus}`)
-                                }}
-                              >
-                                {m.status}
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-button"
-                                aria-label={`Remove ${m.name}`}
-                                onClick={() => removeTeamMember(m.id, m.name)}
-                              >
-                                <Trash2 size={15} />
-                              </button>
+                            <div className="studio-item-actions" style={{ flexWrap: 'wrap' }}>
+                              {isEditing ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="solid-button"
+                                    disabled={isSaving}
+                                    onClick={() => void saveEditedMember()}
+                                  >
+                                    {isSaving ? 'Saving…' : 'Save'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="outline-button"
+                                    disabled={isSaving}
+                                    onClick={cancelEditingMember}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className={m.isLeader ? 'solid-button' : 'outline-button'}
+                                    disabled={isSaving}
+                                    onClick={() =>
+                                      void patchTeamMember(
+                                        m.id,
+                                        { isLeader: !m.isLeader },
+                                        `${m.name} ${m.isLeader ? 'removed from' : 'promoted to'} Team Leader`,
+                                      )
+                                    }
+                                  >
+                                    {m.isLeader ? 'Leader' : 'Make leader'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="outline-button"
+                                    disabled={isSaving}
+                                    onClick={() => startEditingMember(m)}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="outline-button"
+                                    disabled={isSaving}
+                                    onClick={() => {
+                                      const order: ClubTeamMember['status'][] = ['Active', 'Onboarding', 'Alumni']
+                                      const nextStatus = order[(order.indexOf(m.status) + 1) % order.length]
+                                      void patchTeamMember(m.id, { status: nextStatus }, `${m.name} → ${nextStatus}`)
+                                    }}
+                                  >
+                                    {m.status}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-button"
+                                    disabled={isSaving}
+                                    aria-label={`Remove ${m.name}`}
+                                    onClick={() => void removeTeamMember(m.id, m.name)}
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
                         )
                       })}
                   </div>
+                  )}
                 </div>
               </div>
             </>

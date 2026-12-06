@@ -107,6 +107,8 @@ export async function fetchPublicOpportunities() {
   return data
 }
 
+export { fetchPublicCommunityMembers } from './communityMembers'
+
 export async function saveEventMedia(eventId: string, media: EventMediaItem[]) {
   if (!isSupabaseConfigured()) return
   const jsonMedia: Json[] = media.map((item) => ({
