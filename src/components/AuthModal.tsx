@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, CheckCircle2, X } from 'lucide-react'
+import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
 
 export type UserRole = 'member' | 'builder' | 'admin'
 
@@ -19,7 +20,6 @@ interface AuthModalProps {
 }
 
 export const ACCOUNTS_STORAGE_KEY = 'innovanta-accounts-v1'
-export const ADMIN_PASSCODE = import.meta.env.VITE_ADMIN_PASSCODE || 'innovanta-admin'
 
 export function normalizeRole(raw?: string): UserRole {
   const lower = (raw ?? '').toLowerCase()
@@ -38,7 +38,6 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<UserRole>('builder')
-  const [adminCode, setAdminCode] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
@@ -47,7 +46,6 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
     setError('')
     setDone(false)
     setPassword('')
-    setAdminCode('')
   }, [mode])
 
   if (!mode) return null
@@ -62,6 +60,7 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
       return
     }
 
+    ensureDefaultAdminAccounts(ACCOUNTS_STORAGE_KEY)
     let accounts: Array<AuthUser & { password: string }> = []
     try {
       const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
@@ -79,10 +78,12 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
         setError('Password must be at least 6 characters.')
         return
       }
-      if (role === 'admin' && adminCode !== ADMIN_PASSCODE) {
-        setError('Invalid admin passcode for Admin role.')
-        return
-      }
+      const signupRole: UserRole =
+        loadAuthorizedAdminEmails().includes(trimmedEmail)
+          ? 'admin'
+          : role === 'builder'
+            ? 'builder'
+            : 'member'
       const existing = accounts.find((a) => a.email === trimmedEmail)
       if (existing) {
         setError('An account with this email already exists. Try logging in.')
@@ -91,7 +92,7 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
       const newUser: AuthUser & { password: string } = {
         name: name.trim(),
         email: trimmedEmail,
-        role,
+        role: signupRole,
         provider: 'email',
         password,
       }
@@ -107,23 +108,25 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
 
     // Login mode
     const found = accounts.find((a) => a.email === trimmedEmail)
-    if (found && found.password !== password) {
+    if (!found) {
+      setError('No account found for this email. Please sign up first.')
+      return
+    }
+    if (found.password !== password) {
       setError('Incorrect password for this account.')
       return
     }
-    const loggedInUser: AuthUser = found
-      ? {
-          name: found.name,
-          email: found.email,
-          role: normalizeRole(found.role),
-          provider: found.provider ?? 'email',
-        }
-      : {
-          name: trimmedEmail.split('@')[0],
-          email: trimmedEmail,
-          role: 'member',
-          provider: 'email',
-        }
+    const isAuthorizedAdmin = loadAuthorizedAdminEmails().includes(trimmedEmail)
+    const resolvedRole: UserRole =
+      normalizeRole(found.role) === 'admin' || isAuthorizedAdmin
+        ? 'admin'
+        : normalizeRole(found.role)
+    const loggedInUser: AuthUser = {
+      name: found.name,
+      email: found.email,
+      role: resolvedRole,
+      provider: found.provider ?? 'email',
+    }
     setDone(true)
     onSuccess(loggedInUser)
   }
@@ -208,21 +211,8 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
                     <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
                       <option value="member">Member (Events &amp; Community)</option>
                       <option value="builder">Builder (Projects &amp; Collaboration)</option>
-                      <option value="admin">Admin (Manage Events, Passes &amp; Projects)</option>
                     </select>
                   </label>
-                  {role === 'admin' && (
-                    <label>
-                      Admin passcode
-                      <input
-                        required
-                        type="password"
-                        placeholder="Enter admin passcode"
-                        value={adminCode}
-                        onChange={(e) => setAdminCode(e.target.value)}
-                      />
-                    </label>
-                  )}
                 </>
               )}
 

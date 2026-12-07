@@ -21,7 +21,6 @@ import {
   RotateCcw,
   Settings2,
   Trash2,
-  Unlock,
   Users,
   X,
 } from 'lucide-react'
@@ -67,7 +66,6 @@ import type { UserRole } from './AuthModal'
 const STORAGE_KEY = 'innovanta-events-v1'
 const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
 const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
-const ADMIN_PASSCODE = import.meta.env.VITE_ADMIN_PASSCODE || 'innovanta-admin'
 
 type TimelineFilter = 'All' | 'Upcoming' | 'Past'
 type StatusFilter = 'All' | RegistrationStatus
@@ -190,8 +188,6 @@ export function EventsPage({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [galleryTarget, checkInOpen, selectedEvent, adminDrawerOpen, adminOpen])
-  const [passcode, setPasscode] = useState('')
-  const [authError, setAuthError] = useState('')
   const [copied, setCopied] = useState(false)
 
   // Admin form & image upload state
@@ -1140,7 +1136,7 @@ export function EventsPage({
 
       {/* Admin Content Workflow Drawer */}
       <AnimatePresence>
-        {!supabaseEnabled && adminOpen && (
+        {!supabaseEnabled && adminOpen && isAdmin && (
           <motion.div
             className="modal-backdrop"
             initial={{ opacity: 0 }}
@@ -1172,42 +1168,7 @@ export function EventsPage({
                 </button>
               </div>
 
-              {!isAdmin ? (
-                <form
-                  className="admin-add-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (passcode === ADMIN_PASSCODE) {
-                      setIsAdmin(true)
-                      setAuthError('')
-                      setPasscode('')
-                      try {
-                        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true')
-                      } catch {
-                        // ignore
-                      }
-                    } else {
-                      setAuthError('Incorrect admin passcode.')
-                    }
-                  }}
-                >
-                  <p className="admin-hint">
-                    Admin access is required to edit events or add and remove event pictures.
-                  </p>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Enter admin passcode"
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                  />
-                  {authError && <p className="admin-hint form-error">{authError}</p>}
-                  <button type="submit" className="solid-button">
-                    <Unlock size={14} strokeWidth={1.5} /> Unlock admin mode
-                  </button>
-                </form>
-              ) : (
-                <>
+              <>
                   <p className="admin-hint">
                     Add events, cycle statuses, or upload pictures to past events. Export JSON to save into{' '}
                     <code>src/data/events.ts</code>.
@@ -1503,7 +1464,6 @@ export function EventsPage({
                     </button>
                   </form>
                 </>
-              )}
             </motion.aside>
           </motion.div>
         )}

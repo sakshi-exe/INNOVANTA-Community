@@ -431,6 +431,33 @@ export interface Database {
           updated_at?: string
         }
       >
+      admin_audit_logs: Table<
+        {
+          id: string
+          actor: string
+          actor_email: string | null
+          area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action: string
+          created_at: string
+          expires_at: string
+        },
+        {
+          id?: string
+          actor: string
+          actor_email?: string | null
+          area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action: string
+          created_at?: string
+          expires_at?: string
+        },
+        {
+          actor?: string
+          actor_email?: string | null
+          area?: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action?: string
+          expires_at?: string
+        }
+      >
     }
     Views: Record<string, never>
     Functions: {

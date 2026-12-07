@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import {
   ArrowRight, ArrowUp, CalendarDays, Cpu, FlaskConical, GraduationCap,
   Lock, Mail, Menu, Moon, Search, Sun, Rocket, Users, Briefcase,
@@ -19,7 +19,7 @@ import {
   trackEvent,
   trackPageView,
 } from './lib/analytics'
-import { validateAndSaveEnquiry } from './lib/formSecurity'
+import { validateAndSaveEnquiry, sanitizeHttpUrl } from './lib/formSecurity'
 
 const EventsPage = lazy(() =>
   import('./components/EventsPage').then((m) => ({ default: m.EventsPage })),
@@ -136,8 +136,6 @@ function InfinityArt({ compact = false }: { compact?: boolean }) {
   )
 }
 
-const primaryNavItems = nav.filter((item) => item.to !== '/admin')
-
 function Navbar({
   user,
   onAuthSuccess,
@@ -149,6 +147,8 @@ function Navbar({
   onLogout: () => void
   onOpenSearch: () => void
 }) {
+  const isAdmin = Boolean(user && normalizeRole(user.role) === 'admin')
+  const visibleNavItems = nav.filter((item) => item.to !== '/admin' || isAdmin)
   const location = useLocation()
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
@@ -229,7 +229,7 @@ function Navbar({
       <header className="navbar">
         <Logo />
         <nav className="nav-links" aria-label="Primary navigation">
-          {primaryNavItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -324,7 +324,7 @@ function Navbar({
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
-              {primaryNavItems.map((item) => (
+              {visibleNavItems.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -622,9 +622,9 @@ function About() {
                 </div>
               </div>
               <p>{leader.bio}</p>
-              {leader.linkedin && (
+              {sanitizeHttpUrl(leader.linkedin) && (
                 <a
-                  href={leader.linkedin}
+                  href={sanitizeHttpUrl(leader.linkedin)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="exec-linkedin"
@@ -728,9 +728,9 @@ function Opportunities() {
               <p>Eligibility: {item.eligibility}</p>
               <p>Deadline: {item.deadline}</p>
             </div>
-            {item.applicationUrl && (
+            {sanitizeHttpUrl(item.applicationUrl) && (
               <div className="event-below-actions">
-                <a className="solid-button" href={item.applicationUrl} target="_blank" rel="noopener noreferrer">
+                <a className="solid-button" href={sanitizeHttpUrl(item.applicationUrl)} target="_blank" rel="noopener noreferrer">
                   Apply now <ArrowRight size={15} strokeWidth={1.5} />
                 </a>
               </div>
@@ -742,8 +742,8 @@ function Opportunities() {
   )
 }
 
-function Community() {
-  return <CommunityPage PageTitle={PageTitle} />
+function Community({ isAdmin }: { isAdmin: boolean }) {
+  return <CommunityPage PageTitle={PageTitle} isAdmin={isAdmin} />
 }
 
 function AdminHub({ user }: { user: AuthUser | null }) {
@@ -1111,10 +1111,10 @@ function AnimatedRoutes({
     <AnimatePresence mode="wait">
       <motion.div
         key={location.pathname}
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -12 }}
-        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        exit={{ opacity: 0, y: -10 }}
+        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
       >
         <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
           <Routes location={location}>
@@ -1130,7 +1130,7 @@ function AnimatedRoutes({
             />
             <Route path="/projects" element={<Projects userRole={role} />} />
             <Route path="/opportunities" element={<Opportunities />} />
-            <Route path="/community" element={<Community />} />
+            <Route path="/community" element={<Community isAdmin={role === 'admin'} />} />
             <Route path="/collaborate" element={<FormPage type="collaboration" />} />
             <Route
               path="/admin"
@@ -1258,7 +1258,11 @@ function AppShellContent() {
         onLogout={handleLogout}
         onOpenSearch={() => setSearchOpen(true)}
       />
-      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')}
+      />
       {(() => {
         const broadcast = loadClubBroadcast()
         if (!broadcast.active) return null
@@ -1273,8 +1277,8 @@ function AppShellContent() {
           </div>
         )
       })()}
-      <RadialNav />
-      <SiteAssistant />
+      <RadialNav isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')} />
+      <SiteAssistant isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')} />
       <AnimatedRoutes
         user={user}
         onOpenLogin={() => {
@@ -1297,9 +1301,11 @@ function AppShell() {
 
 function App() {
   return (
-    <AuthProvider>
-      <AppShell />
-    </AuthProvider>
+    <MotionConfig reducedMotion="user" transition={{ ease: [0.22, 1, 0.36, 1] }}>
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
+    </MotionConfig>
   )
 }
 

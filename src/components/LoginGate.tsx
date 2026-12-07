@@ -3,11 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, X } from 'lucide-react'
 import {
   ACCOUNTS_STORAGE_KEY,
-  ADMIN_PASSCODE,
   normalizeRole,
   type AuthUser,
   type UserRole,
 } from './AuthModal'
+import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
 
 interface LoginGateProps {
   open: boolean
@@ -45,7 +45,6 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<UserRole>('builder')
-  const [adminCode, setAdminCode] = useState('')
   const [error, setError] = useState('')
 
   if (!open) return null
@@ -86,6 +85,7 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
       return
     }
 
+    ensureDefaultAdminAccounts(ACCOUNTS_STORAGE_KEY)
     let accounts: Array<AuthUser & { password: string }> = []
     try {
       const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
@@ -103,10 +103,12 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
         setError('Password must be at least 6 characters.')
         return
       }
-      if (role === 'admin' && adminCode !== ADMIN_PASSCODE) {
-        setError('Invalid admin passcode for Admin role.')
-        return
-      }
+      const signupRole: UserRole =
+        loadAuthorizedAdminEmails().includes(trimmedEmail)
+          ? 'admin'
+          : role === 'builder'
+            ? 'builder'
+            : 'member'
       if (accounts.some((a) => a.email === trimmedEmail)) {
         setError('An account with this email already exists. Switch to Log in.')
         return
@@ -114,7 +116,7 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
       const created: AuthUser & { password: string } = {
         name: trimmedName,
         email: trimmedEmail,
-        role,
+        role: signupRole,
         provider: 'email',
         password,
       }
@@ -129,23 +131,25 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
 
     // Login mode
     const found = accounts.find((a) => a.email === trimmedEmail)
-    if (found && found.password !== password) {
+    if (!found) {
+      setError('No account found for this email. Please sign up first.')
+      return
+    }
+    if (found.password !== password) {
       setError('Incorrect password for this account.')
       return
     }
-    const loggedIn: AuthUser = found
-      ? {
-          name: found.name,
-          email: found.email,
-          role: normalizeRole(found.role),
-          provider: found.provider ?? 'email',
-        }
-      : {
-          name: trimmedEmail.split('@')[0],
-          email: trimmedEmail,
-          role: 'member',
-          provider: 'email',
-        }
+    const isAuthorizedAdmin = loadAuthorizedAdminEmails().includes(trimmedEmail)
+    const resolvedRole: UserRole =
+      normalizeRole(found.role) === 'admin' || isAuthorizedAdmin
+        ? 'admin'
+        : normalizeRole(found.role)
+    const loggedIn: AuthUser = {
+      name: found.name,
+      email: found.email,
+      role: resolvedRole,
+      provider: found.provider ?? 'email',
+    }
     onSuccess(loggedIn)
   }
 
@@ -273,28 +277,13 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             </label>
 
             {!googleMode && mode === 'signup' && (
-              <>
-                <label>
-                  Role
-                  <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-                    <option value="member">Member (Events &amp; Community)</option>
-                    <option value="builder">Builder (Projects &amp; Collaboration)</option>
-                    <option value="admin">Admin (Manage Events, Passes &amp; Projects)</option>
-                  </select>
-                </label>
-                {role === 'admin' && (
-                  <label>
-                    Admin passcode
-                    <input
-                      required
-                      type="password"
-                      placeholder="Enter admin passcode"
-                      value={adminCode}
-                      onChange={(e) => setAdminCode(e.target.value)}
-                    />
-                  </label>
-                )}
-              </>
+              <label>
+                Role
+                <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
+                  <option value="member">Member (Events &amp; Community)</option>
+                  <option value="builder">Builder (Projects &amp; Collaboration)</option>
+                </select>
+              </label>
             )}
 
             {!googleMode && (

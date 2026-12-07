@@ -27,15 +27,16 @@ const iconMap = {
 const ARC_RADIUS = 144
 const STEP_DEG = 15
 
-export function RadialNav() {
+export function RadialNav({ isAdmin = false }: { isAdmin?: boolean }) {
   const [open, setOpen] = useState(false)
   const [hovered, setHovered] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const visibleItems = nav.filter((item) => item.to !== '/admin' || isAdmin)
 
-  const activeItem = nav.find((item) => item.to === pathname) ?? nav[0]
+  const activeItem = visibleItems.find((item) => item.to === pathname) ?? visibleItems[0]
 
   // Hide radial nav whenever a modal, login gate, or admin drawer is open
   useEffect(() => {
@@ -78,7 +79,7 @@ export function RadialNav() {
       <div className="radial-stage">
         <AnimatePresence>
           {open &&
-            nav.map((item, idx) => {
+            visibleItems.map((item, idx) => {
               const angleRad = (idx * STEP_DEG * Math.PI) / 180
               const x = -Math.round(Math.cos(angleRad) * ARC_RADIUS)
               const y = -Math.round(Math.sin(angleRad) * ARC_RADIUS)
@@ -97,7 +98,7 @@ export function RadialNav() {
                     type: 'spring',
                     stiffness: 380,
                     damping: 26,
-                    delay: open ? idx * 0.04 : (nav.length - 1 - idx) * 0.025,
+                    delay: open ? idx * 0.04 : (visibleItems.length - 1 - idx) * 0.025,
                   }}
                 >
                   <button

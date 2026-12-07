@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { dispatchClubWebhook, loadWebhookConfig } from '../lib/clubStore'
+import { sanitizeHttpUrl } from '../lib/formSecurity'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -15,7 +16,6 @@ import {
   RotateCcw,
   Settings2,
   Trash2,
-  Unlock,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -33,7 +33,6 @@ import {
 import type { UserRole } from './AuthModal'
 
 const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
-const ADMIN_PASSCODE = import.meta.env.VITE_ADMIN_PASSCODE || 'innovanta-admin'
 
 interface ProjectsPageProps {
   Blueprint: React.ComponentType<{ children?: React.ReactNode; className?: string }>
@@ -108,8 +107,6 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [submitOpen, adminOpen])
-  const [passcode, setPasscode] = useState('')
-  const [authError, setAuthError] = useState('')
   const [copied, setCopied] = useState(false)
 
   // Admin add project & add contributor state
@@ -375,17 +372,17 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
               : fallback?.technologies?.length
                 ? fallback.technologies
                 : [project.track || 'Student Build']
-            const demoUrl = project.demoUrl ?? fallback?.demoUrl
-            const repoUrl = project.repoUrl ?? fallback?.repoUrl
+            const demoUrl = sanitizeHttpUrl(project.demoUrl ?? fallback?.demoUrl)
+            const repoUrl = sanitizeHttpUrl(project.repoUrl ?? fallback?.repoUrl)
             const normalizeHref = (raw: string | undefined, kind: 'github' | 'linkedin') => {
               if (!raw) return undefined
               const trimmed = raw.trim().replace(/^@/, '')
               if (!trimmed) return undefined
-              if (/^https?:\/\//i.test(trimmed)) return trimmed
-              if (trimmed.includes('.')) return `https://${trimmed}`
+              if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) return sanitizeHttpUrl(trimmed)
+              if (trimmed.includes('.')) return sanitizeHttpUrl(`https://${trimmed}`)
               return kind === 'github'
-                ? `https://github.com/${trimmed}`
-                : `https://www.linkedin.com/in/${trimmed}`
+                ? `https://github.com/${encodeURIComponent(trimmed)}`
+                : `https://www.linkedin.com/in/${encodeURIComponent(trimmed)}`
             }
 
             return (
@@ -627,7 +624,7 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
 
       {/* Admin Manage Projects & Submissions Drawer */}
       <AnimatePresence>
-        {adminOpen && (
+        {adminOpen && isAdmin && (
           <motion.div
             className="modal-backdrop"
             initial={{ opacity: 0 }}
@@ -659,47 +656,7 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
                 </button>
               </div>
 
-              {!isAdmin ? (
-                <form
-                  className="admin-add-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (passcode === ADMIN_PASSCODE) {
-                      setIsAdmin(true)
-                      setAuthError('')
-                      setPasscode('')
-                      try {
-                        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true')
-                      } catch {
-                        // ignore
-                      }
-                    } else {
-                      setAuthError('Incorrect admin passcode.')
-                    }
-                  }}
-                >
-                  <p className="admin-hint">
-                    Admin access is required to review idea submissions, edit projects, and manage
-                    contributors.
-                  </p>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Enter admin passcode"
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                  />
-                  {authError && (
-                    <p className="admin-hint form-error">
-                      {authError}
-                    </p>
-                  )}
-                  <button type="submit" className="solid-button">
-                    <Unlock size={14} strokeWidth={1.5} /> Unlock admin mode
-                  </button>
-                </form>
-              ) : (
-                <>
+              <>
                   <div className="admin-actions-bar">
                     <button type="button" className="outline-button" onClick={copyJson}>
                       <Copy size={14} strokeWidth={1.5} /> {copied ? 'Copied JSON' : 'Copy JSON'}
@@ -953,7 +910,6 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
                     </>
                   )}
                 </>
-              )}
             </motion.aside>
           </motion.div>
         )}

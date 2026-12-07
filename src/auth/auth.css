@@ -24,8 +24,8 @@
 .auth-card h1 { margin: 0; font: 600 clamp(34px, 6vw, 48px)/1 var(--serif); }
 .auth-intro { margin: 14px 0 26px; color: var(--muted); font: 500 15px/1.65 var(--serif); }
 .auth-form { display: flex; flex-direction: column; gap: 16px; }
-.auth-form label { display: flex; flex-direction: column; gap: 7px; color: var(--muted); font: 500 9px var(--mono); letter-spacing: 1px; text-transform: uppercase; }
-.auth-form input { width: 100%; min-height: 44px; border: 1px solid var(--border); border-radius: 3px; padding: 10px 12px; background: var(--bg); color: var(--text); font: 400 14px 'DM Sans', sans-serif; text-transform: none; letter-spacing: 0; }
+.auth-form label { display: flex; flex-direction: column; gap: 7px; color: var(--muted); font: 500 11px var(--mono); letter-spacing: 1px; text-transform: uppercase; }
+.auth-form input { width: 100%; min-height: 44px; border: 1px solid var(--border); border-radius: 3px; padding: 10px 12px; background: var(--bg); color: var(--text); font: 400 14px var(--heading); text-transform: none; letter-spacing: 0; }
 .auth-form input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .auth-form button { min-height: 46px; margin-top: 5px; }
 .auth-form button:disabled { opacity: .6; cursor: not-allowed; }

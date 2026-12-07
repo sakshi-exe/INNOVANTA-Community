@@ -25,7 +25,7 @@ const STARTER_PROMPTS = [
   'How do I collaborate?',
 ]
 
-function buildAssistantReply(query: string): Omit<ChatMessage, 'id' | 'sender'> {
+function buildAssistantReply(query: string, isAdmin = false): Omit<ChatMessage, 'id' | 'sender'> {
   const q = query.trim().toLowerCase()
   const events = loadUpcomingEvents()
   const projects = loadProjects()
@@ -99,10 +99,14 @@ function buildAssistantReply(query: string): Omit<ChatMessage, 'id' | 'sender'> 
   }
 
   if (q.includes('admin') || q.includes('studio') || q.includes('check-in')) {
-    return {
-      text: 'Club operations, event publishing, team rosters, budgets, and QR check-in live exclusively in the Admin Command Center (/admin) for authorized Admin accounts.',
-      links: [{ label: 'Go to Admin', to: '/admin' }],
-    }
+    return isAdmin
+      ? {
+          text: 'Club operations, event publishing, team rosters, budgets, and QR check-in live in your Admin Command Center (/admin).',
+          links: [{ label: 'Go to Admin', to: '/admin' }],
+        }
+      : {
+          text: 'Admin controls are restricted to authorized Admin accounts only.',
+        }
   }
 
   return {
@@ -115,7 +119,7 @@ function buildAssistantReply(query: string): Omit<ChatMessage, 'id' | 'sender'> 
   }
 }
 
-export function SiteAssistant() {
+export function SiteAssistant({ isAdmin = false }: { isAdmin?: boolean }) {
   const [open, setOpen] = useState(false)
   const [hidden, setHidden] = useState(false)
   const [input, setInput] = useState('')
@@ -162,7 +166,7 @@ export function SiteAssistant() {
     const clean = text.trim()
     if (!clean) return
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, sender: 'user', text: clean }
-    const reply = buildAssistantReply(clean)
+    const reply = buildAssistantReply(clean, isAdmin)
     const botMsg: ChatMessage = {
       id: `a-${Date.now() + 1}`,
       sender: 'assistant',
