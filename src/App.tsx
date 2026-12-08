@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
 import { HeroSection } from './components/HeroSection'
+import { WhatWeDoSection } from './components/WhatWeDoSection'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
 import { RadialNav } from './components/RadialNav'
 import { SiteAssistant } from './components/SiteAssistant'
@@ -423,34 +424,7 @@ function Home() {
         </div>
       </section>
 
-      <section className="section feature-section">
-        <div>
-          <SectionHeading eyebrow="What we do" title="Make ideas impossible to ignore" />
-          <div className="activity-list">
-            {['Build projects', 'Conduct research', 'Host events', 'Develop communities', 'Connect innovators', 'Create opportunities'].map((item, i) => (
-              <motion.div
-                key={item}
-                initial={{ opacity: 0, x: -18 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ delay: i * 0.06, duration: 0.45 }}
-              >
-                <span>0{i + 1}</span>{item}
-              </motion.div>
-            ))}
-          </div>
-        </div>
-        <TiltCard className="orbital-card">
-          <InfinityArt compact />
-          <motion.div
-            className="orbital-label"
-            animate={{ opacity: [0.55, 1, 0.55] }}
-            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            IDEA / EXPERIMENT / IMPACT
-          </motion.div>
-        </TiltCard>
-      </section>
+      <WhatWeDoSection />
 
       <section className="section">
         <SectionHeading eyebrow="Featured events" script="Moments and memories" title="Gather, exchange, build" />
