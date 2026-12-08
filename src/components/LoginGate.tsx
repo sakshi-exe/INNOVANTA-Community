@@ -8,6 +8,7 @@ import {
   type UserRole,
 } from './AuthModal'
 import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
+import { EmailOtpLogin } from './EmailOtpLogin'
 
 interface LoginGateProps {
   open: boolean
@@ -40,6 +41,7 @@ function GoogleMark() {
 
 export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
   const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
   const [googleMode, setGoogleMode] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -53,6 +55,7 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
     setMode(next)
     setGoogleMode(false)
     setError('')
+    if (next === 'signup') setLoginMethod('password')
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -217,6 +220,35 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             </div>
           )}
 
+          {!googleMode && mode === 'login' && (
+            <div className="auth-method-tabs" role="tablist" aria-label="Login method">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={loginMethod === 'password'}
+                className={loginMethod === 'password' ? 'active' : ''}
+                onClick={() => {
+                  setLoginMethod('password')
+                  setError('')
+                }}
+              >
+                Password Login
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={loginMethod === 'otp'}
+                className={loginMethod === 'otp' ? 'active' : ''}
+                onClick={() => {
+                  setLoginMethod('otp')
+                  setError('')
+                }}
+              >
+                Email OTP Login
+              </button>
+            </div>
+          )}
+
           {!googleMode ? (
             <>
               <button
@@ -252,7 +284,20 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             </div>
           )}
 
-          <form className="modal-form" onSubmit={handleSubmit}>
+          {!googleMode && mode === 'login' && loginMethod === 'otp' ? (
+            <EmailOtpLogin
+              headingVariant="modal"
+              onVerified={(verifiedEmail) => {
+                onSuccess({
+                  name: verifiedEmail.split('@')[0] || 'Member',
+                  email: verifiedEmail,
+                  role: loadAuthorizedAdminEmails().includes(verifiedEmail) ? 'admin' : 'member',
+                  provider: 'email',
+                })
+              }}
+            />
+          ) : (
+            <form className="modal-form" onSubmit={handleSubmit}>
             {(googleMode || mode === 'signup') && (
               <label>
                 Full name
@@ -309,7 +354,8 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
                   : 'Create account'}{' '}
               <ArrowRight size={15} strokeWidth={1.5} />
             </button>
-          </form>
+            </form>
+          )}
 
           <button type="button" className="login-skip-link" onClick={onSkip}>
             Browse public pages without signing in

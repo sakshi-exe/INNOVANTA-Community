@@ -19,6 +19,8 @@ interface AuthContextValue {
   error: string | null
   signUp: (name: string, email: string, password: string) => Promise<boolean>
   signIn: (email: string, password: string) => Promise<void>
+  sendEmailOtp: (email: string) => Promise<void>
+  verifyEmailOtp: (email: string, token: string) => Promise<void>
   signOut: () => Promise<void>
   sendPasswordReset: (email: string) => Promise<void>
   updatePassword: (password: string) => Promise<void>
@@ -148,6 +150,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password,
       })
       if (signInError) throw signInError
+    },
+    sendEmailOtp: async (email) => {
+      const { error: otpError } = await getSupabaseClient().auth.signInWithOtp({
+        email: email.trim().toLowerCase(),
+        options: {
+          shouldCreateUser: false,
+        },
+      })
+      if (otpError) throw otpError
+    },
+    verifyEmailOtp: async (email, token) => {
+      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+        email: email.trim().toLowerCase(),
+        token: token.trim(),
+        type: 'email',
+      })
+      if (verifyError) throw verifyError
     },
     signOut: async () => {
       const { error: signOutError } = await getSupabaseClient().auth.signOut()

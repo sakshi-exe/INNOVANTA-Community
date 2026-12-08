@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, CheckCircle2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthProvider'
 import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
+import { EmailOtpLogin } from './EmailOtpLogin'
 
 export type UserRole = 'member' | 'builder' | 'admin'
 
@@ -34,11 +37,32 @@ export function formatRoleLabel(role: UserRole): string {
   return 'Member'
 }
 
+function mapPasswordLoginError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '')
+  const lower = raw.toLowerCase()
+  if (lower.includes('invalid login credentials')) {
+    return 'Incorrect email or password. Please try again.'
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Please verify your email address before logging in.'
+  }
+  if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('429')) {
+    return 'Too many login attempts. Please wait a moment and try again.'
+  }
+  if (lower.includes('failed to fetch') || lower.includes('network')) {
+    return 'Network error while signing in. Please check your connection and try again.'
+  }
+  return 'We could not sign you in. Please check your details and try again.'
+}
+
 export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalProps) {
+  const supaAuth = useAuth()
+  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<UserRole>('builder')
   const [password, setPassword] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
 
@@ -46,12 +70,17 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
     setError('')
     setDone(false)
     setPassword('')
+    setSubmitting(false)
+    if (mode === 'signup') {
+      setLoginMethod('password')
+    }
   }, [mode])
 
   if (!mode) return null
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting) return
     setError('')
     const trimmedEmail = email.trim().toLowerCase()
 
@@ -106,7 +135,26 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
       return
     }
 
-    // Login mode
+    // Login mode (Password Login)
+    if (supaAuth.configured) {
+      setSubmitting(true)
+      try {
+        await supaAuth.signIn(trimmedEmail, password)
+        setDone(true)
+        onSuccess({
+          name: trimmedEmail.split('@')[0] || 'Member',
+          email: trimmedEmail,
+          role: loadAuthorizedAdminEmails().includes(trimmedEmail) ? 'admin' : 'member',
+          provider: 'email',
+        })
+      } catch (caught) {
+        setError(mapPasswordLoginError(caught))
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
+
     const found = accounts.find((a) => a.email === trimmedEmail)
     if (!found) {
       setError('No account found for this email. Please sign up first.')
@@ -171,7 +219,7 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
               </button>
             </div>
           ) : (
-            <form className="modal-form" onSubmit={handleSubmit}>
+            <div className="modal-form">
               <div className="auth-tabs" role="tablist">
                 <button
                   type="button"
@@ -193,58 +241,116 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
                 </button>
               </div>
 
-              <h3>{mode === 'login' ? 'Log in to INNOVANTA' : 'Create your account'}</h3>
-
-              {mode === 'signup' && (
-                <>
-                  <label>
-                    Full name
-                    <input
-                      required
-                      placeholder="Your name"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Role
-                    <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-                      <option value="member">Member (Events &amp; Community)</option>
-                      <option value="builder">Builder (Projects &amp; Collaboration)</option>
-                    </select>
-                  </label>
-                </>
+              {mode === 'login' && (
+                <div className="auth-method-tabs" role="tablist" aria-label="Login method">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={loginMethod === 'password'}
+                    className={loginMethod === 'password' ? 'active' : ''}
+                    onClick={() => {
+                      setLoginMethod('password')
+                      setError('')
+                    }}
+                  >
+                    Password Login
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={loginMethod === 'otp'}
+                    className={loginMethod === 'otp' ? 'active' : ''}
+                    onClick={() => {
+                      setLoginMethod('otp')
+                      setError('')
+                    }}
+                  >
+                    Email OTP Login
+                  </button>
+                </div>
               )}
 
-              <label>
-                Email address
-                <input
-                  required
-                  type="email"
-                  placeholder="you@domain.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+              <h3>{mode === 'login' ? 'Log in to INNOVANTA' : 'Create your account'}</h3>
+
+              {mode === 'login' && loginMethod === 'otp' ? (
+                <EmailOtpLogin
+                  headingVariant="modal"
+                  onVerified={(verifiedEmail) => {
+                    setDone(true)
+                    onSuccess({
+                      name: verifiedEmail.split('@')[0] || 'Member',
+                      email: verifiedEmail,
+                      role: loadAuthorizedAdminEmails().includes(verifiedEmail) ? 'admin' : 'member',
+                      provider: 'email',
+                    })
+                  }}
                 />
-              </label>
+              ) : (
+                <form className="modal-form" onSubmit={(e) => void handleSubmit(e)}>
+                  {mode === 'signup' && (
+                    <>
+                      <label>
+                        Full name
+                        <input
+                          required
+                          placeholder="Your name"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Role
+                        <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
+                          <option value="member">Member (Events &amp; Community)</option>
+                          <option value="builder">Builder (Projects &amp; Collaboration)</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
 
-              <label>
-                Password
-                <input
-                  required
-                  type="password"
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
+                  <label>
+                    Email address
+                    <input
+                      required
+                      type="email"
+                      placeholder="you@domain.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
 
-              {error && <p className="auth-error">{error}</p>}
+                  <label>
+                    Password
+                    <input
+                      required
+                      type="password"
+                      placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </label>
 
-              <button className="solid-button" type="submit">
-                {mode === 'login' ? 'Log in' : 'Create account'}{' '}
-                <ArrowRight size={15} strokeWidth={1.5} />
-              </button>
-            </form>
+                  {mode === 'login' && (
+                    <div className="auth-forgot-row">
+                      <Link className="auth-forgot-link" to="/forgot-password" onClick={onClose}>
+                        Forgot password?
+                      </Link>
+                    </div>
+                  )}
+
+                  {error && <p className="auth-error" role="alert">{error}</p>}
+
+                  <button className="solid-button" type="submit" disabled={submitting}>
+                    {submitting
+                      ? 'Logging in…'
+                      : mode === 'login'
+                        ? 'Log in'
+                        : 'Create account'}{' '}
+                    {!submitting && <ArrowRight size={15} strokeWidth={1.5} />}
+                  </button>
+                </form>
+              )}
+            </div>
           )}
         </motion.div>
       </motion.div>

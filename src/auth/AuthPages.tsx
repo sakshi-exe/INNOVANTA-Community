@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useAuth } from './AuthProvider'
+import { EmailOtpLogin } from '../components/EmailOtpLogin'
 import './auth.css'
 
 function AuthShell({
@@ -54,6 +55,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const destination = useAuthDestination()
   const [searchParams] = useSearchParams()
+  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -86,13 +88,46 @@ export function LoginPage() {
         <FormMessage><CheckCircle2 size={17} /> Your password has been updated. Sign in with the new password.</FormMessage>
       )}
       {error && <FormMessage error>{error}</FormMessage>}
-      <form className="auth-form" onSubmit={submit}>
-        <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-        <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-        <button className="solid-button" type="submit" disabled={!configured || submitting}>
-          {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={15} />
+      <div className="auth-method-tabs" role="tablist" aria-label="Login method" style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={loginMethod === 'password'}
+          className={loginMethod === 'password' ? 'active' : ''}
+          onClick={() => {
+            setLoginMethod('password')
+            setError('')
+          }}
+        >
+          Password Login
         </button>
-      </form>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={loginMethod === 'otp'}
+          className={loginMethod === 'otp' ? 'active' : ''}
+          onClick={() => {
+            setLoginMethod('otp')
+            setError('')
+          }}
+        >
+          Email OTP Login
+        </button>
+      </div>
+      {loginMethod === 'otp' ? (
+        <EmailOtpLogin
+          headingVariant="page"
+          onVerified={() => navigate(destination, { replace: true })}
+        />
+      ) : (
+        <form className="auth-form" onSubmit={submit}>
+          <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+          <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          <button className="solid-button" type="submit" disabled={!configured || submitting}>
+            {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={15} />
+          </button>
+        </form>
+      )}
       <div className="auth-links"><Link to="/forgot-password">Forgot password?</Link><span>New here? <Link to="/signup">Create an account</Link></span></div>
     </AuthShell>
   )
