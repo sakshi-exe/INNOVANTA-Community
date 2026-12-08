@@ -3,13 +3,15 @@ import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import {
-  ArrowRight, ArrowUp, CalendarDays, Cpu, FlaskConical, GraduationCap,
+  ArrowRight, ArrowUp, Cpu, FlaskConical, GraduationCap,
   Lock, Mail, Menu, Moon, Search, Sun, Rocket, Users, Briefcase,
-  MapPin, CheckCircle2, X
+  CheckCircle2, X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
 import { HeroSection } from './components/HeroSection'
+import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
+import { FeaturedEventsSection } from './components/FeaturedEventsSection'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
 import { RadialNav } from './components/RadialNav'
 import { SiteAssistant } from './components/SiteAssistant'
@@ -54,7 +56,6 @@ import {
   addNewsletterSubscriber,
   loadClubBroadcast,
   loadOpportunities,
-  loadUpcomingEvents,
 } from './lib/clubStore'
 import { isSupabaseConfigured } from './lib/supabase'
 import { opportunityCategories } from './data/opportunities'
@@ -386,18 +387,7 @@ function Home() {
     <HeroSection />
 
     <main id="main-content" tabIndex={-1} className="home-main">
-      <section className="intro section">
-        <SectionHeading eyebrow="About INNOVANTA" script="An ecosystem for the curious" title="Where vision meets execution" />
-        <motion.p
-          className="intro-text"
-          initial={{ opacity: 0, x: 24 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.7, delay: 0.12 }}
-        >
-          INNOVANTA is a student-led innovation ecosystem for technology enthusiasts, researchers, builders, entrepreneurs, and creative minds. We turn shared curiosity into real-world experiences.
-        </motion.p>
-      </section>
+      <AboutInnovantaSection />
 
       <section className="section">
         <SectionHeading eyebrow="The six pillars" title="Built around every way ideas grow" />
@@ -426,43 +416,7 @@ function Home() {
 
       <WhatWeDoSection />
 
-      <section className="section">
-        <SectionHeading eyebrow="Featured events" script="Moments and memories" title="Gather, exchange, build" />
-        {(() => {
-          const upcoming = loadUpcomingEvents()
-          const featuredEvent =
-            upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
-          return (
-            <motion.div
-              className="event-preview"
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.65 }}
-            >
-              <article className="poster-card brew">
-                <motion.div
-                  className="poster-orb"
-                  animate={{ scale: [1, 1.18, 1], rotate: [0, 90, 0] }}
-                  transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-                />
-                <span>an innovanta gathering</span>
-                <h3>BREW <b>&amp;</b> BUILD</h3>
-                <small>{featuredEvent.posterTag}</small>
-              </article>
-              <div className="event-detail">
-                <span className="status open"><i className="pulse-dot" />{featuredEvent.status}</span>
-                <span className="eyebrow">UPCOMING GATHERING</span>
-                <h3>{featuredEvent.name}</h3>
-                <p>{featuredEvent.description}</p>
-                <div className="detail-row"><CalendarDays size={17} /> {featuredEvent.date} · {featuredEvent.time}</div>
-                <div className="detail-row"><MapPin size={17} /> {featuredEvent.format} · {featuredEvent.venue}</div>
-                <Link className="outline-button" to="/events">Explore events <ArrowRight size={16} /></Link>
-              </div>
-            </motion.div>
-          )
-        })()}
-      </section>
+      <FeaturedEventsSection />
 
       <section className="join-banner">
         <div className="home-join-frame">
