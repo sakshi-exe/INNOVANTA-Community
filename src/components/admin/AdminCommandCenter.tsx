@@ -1,4 +1,5 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
   ArrowRight,
@@ -6,6 +7,7 @@ import {
   Briefcase,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   FileSpreadsheet,
@@ -23,7 +25,6 @@ import {
   Wallet,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../../auth/AuthProvider'
 import {
   defaultAttendees,
   generateTicketCode,
@@ -50,16 +51,22 @@ import {
   type ProjectSubmission,
 } from '../../data/projects'
 import type { RecruitmentState } from '../../data/recruitmentStatus'
+import { recordSharedAuditLog, syncSharedAuditLogs } from '../../lib/adminAudit'
 import {
-  appendAuditLog,
+  ADMIN_AUDIT_UPDATED_EVENT,
+  AUDIT_RETENTION_DAYS,
+  AUDIT_RETENTION_MS,
+  CLUB_KEYS,
   defaultBroadcast,
   defaultEventOps,
   defaultRecruitmentConfig,
   defaultTeamMembers,
   defaultTeams,
   dispatchClubWebhook,
+  ensureDefaultAdminAccounts,
   loadAttendees,
   loadAuditLog,
+  loadAuthorizedAdminEmails,
   loadClubBroadcast,
   loadEventOpsMap,
   loadOpportunities,
@@ -72,6 +79,7 @@ import {
   loadUpcomingEvents,
   loadWebhookConfig,
   saveAttendees,
+  saveAuthorizedAdminEmails,
   saveClubBroadcast,
   saveEventOpsMap,
   saveOpportunities,
@@ -115,6 +123,9 @@ import {
   updateCommunityTeam,
 } from '../../lib/communityMembers'
 import { isSupabaseConfigured } from '../../lib/supabase'
+import { sanitizeHttpUrl } from '../../lib/formSecurity'
+import { ACCOUNTS_STORAGE_KEY, type AuthUser } from '../AuthModal'
+import { useAuth } from '../../auth/AuthProvider'
 import { CheckInDesk } from '../CheckInDesk'
 import { AdminDashboard } from './AdminDashboard'
 import './admin.css'
@@ -155,6 +166,66 @@ const NEXT_OPP_STATUS: Record<OpportunityStatus, OpportunityStatus> = {
   closed: 'open',
 }
 
+function CollapsiblePanel({
+  eyebrow,
+  title,
+  summary,
+  icon,
+  defaultOpen = false,
+  className = '',
+  style,
+  children,
+}: {
+  eyebrow: string
+  title: string
+  summary?: string
+  icon?: ReactNode
+  defaultOpen?: boolean
+  className?: string
+  style?: CSSProperties
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <section className={`studio-panel studio-collapsible ${open ? 'is-open' : 'is-collapsed'} ${className}`} style={style}>
+      <button
+        type="button"
+        className="studio-collapse-trigger"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+      >
+        <div className="studio-collapse-meta">
+          <span className="eyebrow">{eyebrow}</span>
+          <div className="studio-collapse-title-row">
+            <h2>{title}</h2>
+            {summary && <span className="studio-collapse-badge">{summary}</span>}
+          </div>
+        </div>
+        <span className="studio-collapse-action">
+          {icon}
+          <span className="studio-collapse-pill">
+            {open ? 'Hide' : 'Expand'}
+            <ChevronDown size={15} className={`studio-chevron ${open ? 'is-rotated' : ''}`} />
+          </span>
+        </span>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+            style={{ overflow: 'hidden' }}
+          >
+            <div className="studio-collapse-body">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  )
+}
+
 export function AdminCommandCenter({
   adminName,
   adminEmail,
@@ -162,8 +233,6 @@ export function AdminCommandCenter({
   adminName?: string
   adminEmail?: string
 }) {
-  const { profile } = useAuth()
-  const isAdmin = profile?.role === 'admin'
   const [tab, setTab] = useState<StudioTab>('overview')
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(loadUpcomingEvents)
   const [past, setPast] = useState<PastEventHighlight[]>(loadPastEvents)
@@ -214,8 +283,17 @@ export function AdminCommandCenter({
   } | null>(null)
   const [tmError, setTmError] = useState('')
   const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>(loadAuditLog)
-  const [podFilter, setPodFilter] = useState('All Pods')
+  const [auditAreaFilter, setAuditAreaFilter] = useState<'All' | AdminAuditEntry['area']>('All')
+  const [auditActorFilter, setAuditActorFilter] = useState<string>('All')
+  const [auditNowMs, setAuditNowMs] = useState<number>(() => Date.now())
   const [webhooks, setWebhooks] = useState<WebhookConfig>(loadWebhookConfig)
+  const [adminEmails, setAdminEmails] = useState<string[]>(() => {
+    ensureDefaultAdminAccounts(ACCOUNTS_STORAGE_KEY)
+    return loadAuthorizedAdminEmails()
+  })
+  const [newAdminName, setNewAdminName] = useState('')
+  const [newAdminEmail, setNewAdminEmail] = useState('')
+  const [newAdminPassword, setNewAdminPassword] = useState('')
   const [eventOpsMap, setEventOpsMap] = useState<Record<string, EventOpsData>>(loadEventOpsMap)
   const [budgetEventId, setBudgetEventId] = useState<string>(upcoming[0]?.id ?? '')
   const [budgetLabel, setBudgetLabel] = useState('')
@@ -263,6 +341,10 @@ export function AdminCommandCenter({
 
   const actor = adminName || adminEmail || 'Admin'
   const supabaseReady = isSupabaseConfigured()
+  const { profile } = useAuth()
+  const isSuperAdmin = profile?.role === 'admin'
+  const canManageEvents = isSuperAdmin
+  const canManageProjects = isSuperAdmin
   const teamSelectOptions = supabaseReady
     ? teams.map((team) => team.title)
     : Array.from(
@@ -300,20 +382,67 @@ export function AdminCommandCenter({
     }
   }, [supabaseReady, tmTeam])
 
-  const matchesPod = (value?: string) => {
-    if (podFilter === 'All Pods') return true
-    const v = (value ?? '').toLowerCase()
-    const pod = podFilter.toLowerCase()
-    return v.includes(pod) || pod.includes(v)
+  const scopedUpcoming = upcoming
+  const scopedProjects = projects
+  const scopedSubmissions = submissions
+
+  const handleAddAuthorizedAdmin = (e: FormEvent) => {
+    e.preventDefault()
+    const cleanEmail = newAdminEmail.trim().toLowerCase()
+    const cleanName = newAdminName.trim() || cleanEmail.split('@')[0]
+    if (!cleanEmail) return
+    const nextEmails = Array.from(new Set([...adminEmails, cleanEmail]))
+    setAdminEmails(nextEmails)
+    saveAuthorizedAdminEmails(nextEmails)
+
+    if (newAdminPassword.trim().length >= 6) {
+      try {
+        const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
+        const accounts: Array<AuthUser & { password: string }> = raw ? JSON.parse(raw) : []
+        const existingIdx = accounts.findIndex((a) => a.email.toLowerCase() === cleanEmail)
+        const updatedRecord: AuthUser & { password: string } = {
+          name: cleanName,
+          email: cleanEmail,
+          role: 'admin',
+          provider: 'email',
+          password: newAdminPassword.trim(),
+        }
+        if (existingIdx >= 0) {
+          accounts[existingIdx] = updatedRecord
+        } else {
+          accounts.push(updatedRecord)
+        }
+        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts))
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    setNewAdminName('')
+    setNewAdminEmail('')
+    setNewAdminPassword('')
+    notify(`Authorized admin added: ${cleanEmail}`, 'Club', `Added Super Admin access for ${cleanEmail}`)
   }
 
-  const scopedUpcoming = upcoming.filter((e) => matchesPod(e.category))
-  const scopedProjects = projects.filter((p) => matchesPod(p.track))
-  const scopedSubmissions = submissions.filter((s) => matchesPod(s.kind))
-
-  const updateAdminPod = (pod: string) => {
-    setPodFilter(pod)
-    notify(`Scoped pod to ${pod}`, 'Club', `Pod scope -> ${pod}`)
+  const handleRevokeAdmin = (targetEmail: string) => {
+    const clean = targetEmail.trim().toLowerCase()
+    if (adminEmail && clean === adminEmail.trim().toLowerCase()) return
+    const nextEmails = adminEmails.filter((e) => e !== clean)
+    setAdminEmails(nextEmails)
+    saveAuthorizedAdminEmails(nextEmails)
+    try {
+      const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
+      if (raw) {
+        const accounts: Array<AuthUser & { password?: string }> = JSON.parse(raw)
+        const updated = accounts.map((a) =>
+          a.email.toLowerCase() === clean ? { ...a, role: 'member' as const } : a,
+        )
+        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(updated))
+      }
+    } catch {
+      // ignore
+    }
+    notify(`Revoked admin access for ${clean}`, 'Club', `Revoked Super Admin access for ${clean}`)
   }
 
   const getEventOps = (eventId: string): EventOpsData => {
@@ -365,9 +494,49 @@ export function AdminCommandCenter({
     notify('Dispatched test webhook', 'Club', 'Sent test webhook notification')
   }
 
+  useEffect(() => {
+    let active = true
+    void syncSharedAuditLogs().then((entries) => {
+      if (active) setAuditLog(entries)
+    })
+
+    const refreshFromStore = () => {
+      const now = Date.now()
+      setAuditNowMs(now)
+      setAuditLog(loadAuditLog(now))
+    }
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === CLUB_KEYS.auditLog) {
+        refreshFromStore()
+      }
+    }
+
+    window.addEventListener(ADMIN_AUDIT_UPDATED_EVENT, refreshFromStore)
+    window.addEventListener('storage', handleStorage)
+    const cleanupTimer = window.setInterval(() => {
+      refreshFromStore()
+    }, 60_000)
+
+    return () => {
+      active = false
+      window.removeEventListener(ADMIN_AUDIT_UPDATED_EVENT, refreshFromStore)
+      window.removeEventListener('storage', handleStorage)
+      window.clearInterval(cleanupTimer)
+    }
+  }, [supabaseReady])
+
   const notify = (msg: string, area: AdminAuditEntry['area'], action: string) => {
     setToast(msg)
-    setAuditLog(appendAuditLog({ actor, area, action }))
+    setAuditLog(
+      recordSharedAuditLog({
+        actor,
+        ...(adminEmail ? { actorEmail: adminEmail.toLowerCase() } : {}),
+        area,
+        action,
+      }),
+    )
+    setAuditNowMs(Date.now())
     window.setTimeout(() => setToast(''), 3200)
   }
 
@@ -478,24 +647,15 @@ export function AdminCommandCenter({
   }
 
   const toggleRecruitmentState = (state: RecruitmentState) => {
-    const next = { ...recruitment, state }
-    setRecruitment(next)
-    saveRecruitmentConfig(next)
-    notify(`Recruitment set to ${state.toUpperCase()}`, 'Club', `Recruitment status -> ${state}`)
-  }
-
-  const toggleDepartment = (deptTitle: string) => {
-    const exists = recruitment.openDepartments.includes(deptTitle)
-    const openDepartments = exists
-      ? recruitment.openDepartments.filter((d) => d !== deptTitle)
-      : [...recruitment.openDepartments, deptTitle]
-    const next = { ...recruitment, openDepartments }
+    const openDepartments =
+      state === 'open' ? communityDepartments.map((d) => d.title) : []
+    const next = { ...recruitment, state, openDepartments }
     setRecruitment(next)
     saveRecruitmentConfig(next)
     notify(
-      `${deptTitle} ${exists ? 'paused' : 'opened'} for recruitment`,
+      `Recruitment set to ${state.toUpperCase()} for all teams`,
       'Club',
-      `${exists ? 'Closed' : 'Opened'} ${deptTitle} recruitment`,
+      `Cohort recruitment status -> ${state}`,
     )
   }
 
@@ -508,7 +668,7 @@ export function AdminCommandCenter({
       track: projTrack.trim() || 'Innovation & Projects',
       status: projStatus,
       summary: projSummary.trim() || 'Student-led build in the INNOVANTA ecosystem.',
-      repoUrl: projRepo.trim() || undefined,
+      repoUrl: sanitizeHttpUrl(projRepo),
       contributors: [{ id: `c-${Date.now()}`, name: actor, role: 'Project Lead' }],
     }
     const next = [created, ...projects]
@@ -581,7 +741,7 @@ export function AdminCommandCenter({
       description: oppDesc.trim() || 'Open opportunity shared via INNOVANTA Admin Studio.',
       eligibility: oppEligibility.trim() || 'Open to community members',
       deadline: oppDeadline.trim() || 'Rolling',
-      applicationUrl: oppUrl.trim() || null,
+      applicationUrl: sanitizeHttpUrl(oppUrl) ?? null,
       status: 'open',
     }
     const next = [created, ...opportunities]
@@ -1165,21 +1325,17 @@ export function AdminCommandCenter({
     notify('Reset all club stores to defaults', 'Club', 'Reset all local club stores')
   }
 
-  const allowedTabs = isAdmin ? STUDIO_TABS : []
+  const allowedTabs = STUDIO_TABS.filter((t) => {
+    if (isSuperAdmin) return true
+    if (t.id === 'events' || t.id === 'checkin') return canManageEvents
+    if (t.id === 'projects') return canManageProjects
+    if (t.id === 'teams') return true
+    return false
+  })
   const tabsToRender =
-    supabaseReady && isAdmin
+    supabaseReady && isSuperAdmin
       ? [...allowedTabs, { id: 'supabase' as const, label: 'Supabase Cloud', icon: ShieldCheck }]
       : allowedTabs
-
-  if (!isAdmin) {
-    return (
-      <main className="admin-shell">
-        <div className="admin-error-banner" role="alert">
-          Only authenticated Supabase admins can access the command center.
-        </div>
-      </main>
-    )
-  }
 
   return (
     <main className="admin-shell">
@@ -1228,25 +1384,15 @@ export function AdminCommandCenter({
             <p>All club updates, event hosting, recruitment, and catalog edits are managed exclusively here.</p>
           </div>
           <div className="admin-topbar-actions">
-            <select
-              aria-label="Filter by pod"
-              className="admin-role-select"
-              value={podFilter}
-              onChange={(e) => updateAdminPod(e.target.value)}
-            >
-              <option value="All Pods">All Pods</option>
-              {teams.map((team) => (
-                <option key={team.id} value={team.title}>{team.title}</option>
-              ))}
-            </select>
+            <span className="status open">
+              <ShieldCheck size={13} /> Super Admin
+            </span>
             <button type="button" className="outline-button" onClick={exportFullBackup}>
               <Copy size={14} /> Export backup
             </button>
-            {isAdmin && (
-              <button type="button" className="outline-button" onClick={resetAllLocalClubData}>
-                <RotateCcw size={14} /> Reset defaults
-              </button>
-            )}
+            <button type="button" className="outline-button" onClick={resetAllLocalClubData}>
+              <RotateCcw size={14} /> Reset defaults
+            </button>
           </div>
         </header>
 
@@ -1304,14 +1450,13 @@ export function AdminCommandCenter({
 
               <div className="studio-two-col">
                 {/* Club-Wide Announcement Broadcast */}
-                <form className="studio-panel" onSubmit={handleSaveBroadcast}>
-                  <div className="studio-panel-head">
-                    <div>
-                      <span className="eyebrow">CLUB-WIDE BROADCAST</span>
-                      <h2>Live Announcement Banner</h2>
-                    </div>
-                    <Megaphone size={18} className="studio-accent-icon" />
-                  </div>
+                <CollapsiblePanel
+                  eyebrow="CLUB-WIDE BROADCAST"
+                  title="Live Announcement Banner"
+                  summary={broadcast.active ? 'Live' : 'Hidden'}
+                  icon={<Megaphone size={17} className="studio-accent-icon" />}
+                >
+                <form className="studio-inner-form" onSubmit={handleSaveBroadcast}>
                   <label className="studio-toggle-row">
                     <input
                       type="checkbox"
@@ -1368,16 +1513,18 @@ export function AdminCommandCenter({
                     Save club broadcast
                   </button>
                 </form>
+                </CollapsiblePanel>
 
-                {/* Recruitment & Pod Openings */}
-                <div className="studio-panel">
-                  <div className="studio-panel-head">
-                    <div>
-                      <span className="eyebrow">COHORT OPERATIONS</span>
-                      <h2>Recruitment &amp; Pod Openings</h2>
-                    </div>
-                    <Rocket size={18} className="studio-accent-icon" />
-                  </div>
+                {/* Recruitment Status (Applies to All Teams) */}
+                <CollapsiblePanel
+                  eyebrow="COHORT OPERATIONS"
+                  title="Cohort Recruitment Status"
+                  summary={recruitment.state === 'open' ? 'Open for all teams' : recruitment.state === 'pending' ? 'Opening soon' : 'Closed'}
+                  icon={<Rocket size={17} className="studio-accent-icon" />}
+                >
+                  <p className="studio-muted" style={{ marginTop: 12 }}>
+                    Recruitment opens and closes across all INNOVANTA teams at the same time.
+                  </p>
                   <div className="studio-pill-row">
                     {(['open', 'pending', 'closed'] as RecruitmentState[]).map((st) => (
                       <button
@@ -1386,38 +1533,22 @@ export function AdminCommandCenter({
                         className={recruitment.state === st ? 'solid-button' : 'outline-button'}
                         onClick={() => toggleRecruitmentState(st)}
                       >
-                        {st === 'open' ? 'Open' : st === 'pending' ? 'Opening soon' : 'Closed'}
+                        {st === 'open' ? 'Open (All Teams)' : st === 'pending' ? 'Opening soon' : 'Closed'}
                       </button>
                     ))}
                   </div>
-                  <div className="studio-dept-grid">
-                    {communityDepartments.map((dept) => {
-                      const active = recruitment.openDepartments.includes(dept.title)
-                      return (
-                        <button
-                          key={dept.title}
-                          type="button"
-                          className={`studio-dept-chip ${active ? 'is-on' : ''}`}
-                          onClick={() => toggleDepartment(dept.title)}
-                        >
-                          <span>{dept.title}</span>
-                          <small>{active ? 'Open' : 'Paused'}</small>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
+                </CollapsiblePanel>
               </div>
 
               {/* Webhook Notifications (Super Admin) */}
-              <form className="studio-panel" style={{ marginTop: 24 }} onSubmit={handleSaveWebhooks}>
-                <div className="studio-panel-head">
-                  <div>
-                    <span className="eyebrow">AUTOMATIONS &amp; WEBHOOKS</span>
-                    <h2>Discord &amp; Slack Proposal Alerts</h2>
-                  </div>
-                  <Bell size={18} className="studio-accent-icon" />
-                </div>
+              <CollapsiblePanel
+                eyebrow="AUTOMATIONS & WEBHOOKS"
+                title="Discord & Slack Proposal Alerts"
+                summary={webhooks.discordUrl || webhooks.slackUrl ? 'Configured' : 'Optional'}
+                icon={<Bell size={17} className="studio-accent-icon" />}
+                style={{ marginTop: 18 }}
+              >
+              <form className="studio-inner-form" onSubmit={handleSaveWebhooks}>
                 <div className="studio-form-grid">
                   <label>
                     Discord Webhook URL
@@ -1455,30 +1586,190 @@ export function AdminCommandCenter({
                   </button>
                 </div>
               </form>
+              </CollapsiblePanel>
 
-              {/* Session Audit Log */}
-              <div className="studio-panel" style={{ marginTop: 24 }}>
-                <div className="studio-panel-head">
-                  <div>
-                    <span className="eyebrow">GOVERNANCE</span>
-                    <h2>Recent Admin Activity</h2>
-                  </div>
-                  <Activity size={18} className="studio-accent-icon" />
-                </div>
+              {/* Shared 7-Day Multi-Admin Change History */}
+              <CollapsiblePanel
+                eyebrow={`MULTI-ADMIN GOVERNANCE · AUTO-DELETES AFTER ${AUDIT_RETENTION_DAYS} DAYS`}
+                title="Shared Admin Change History (7-Day Log)"
+                summary={`${auditLog.length} change${auditLog.length === 1 ? '' : 's'} (7d)`}
+                icon={<Activity size={17} className="studio-accent-icon" />}
+                defaultOpen
+                style={{ marginTop: 18 }}
+              >
+                <p className="studio-muted" style={{ marginTop: 12 }}>
+                  Every change made by any admin is visible to all admins for {AUDIT_RETENTION_DAYS} continuous days, then automatically deleted.
+                </p>
                 {auditLog.length === 0 ? (
-                  <p className="studio-muted">No changes recorded in this session yet.</p>
+                  <p className="studio-muted" style={{ marginTop: 10 }}>
+                    No admin changes recorded in the last {AUDIT_RETENTION_DAYS} days.
+                  </p>
                 ) : (
-                  <div className="studio-audit-list">
-                    {auditLog.slice(0, 8).map((entry) => (
-                      <div key={entry.id} className="studio-audit-row">
-                        <span className="ticket-pill">{entry.area}</span>
-                        <strong>{entry.action}</strong>
-                        <small>{new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {entry.actor}</small>
+                  <>
+                    <div className="studio-audit-toolbar">
+                      <div className="studio-pill-row" style={{ marginTop: 0 }}>
+                        {(['All', 'Events', 'Projects', 'Check-In', 'Club', 'Opportunities'] as const).map(
+                          (area) => (
+                            <button
+                              key={area}
+                              type="button"
+                              className={auditAreaFilter === area ? 'solid-button' : 'outline-button'}
+                              onClick={() => setAuditAreaFilter(area)}
+                            >
+                              {area}
+                            </button>
+                          ),
+                        )}
                       </div>
-                    ))}
-                  </div>
+                      <label className="studio-audit-actor-filter">
+                        <span>Admin</span>
+                        <select
+                          value={auditActorFilter}
+                          onChange={(e) => setAuditActorFilter(e.target.value)}
+                        >
+                          <option value="All">All Admins</option>
+                          {Array.from(new Set(auditLog.map((entry) => entry.actor))).map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="studio-audit-list studio-audit-scroll">
+                      {auditLog
+                        .filter(
+                          (entry) =>
+                            (auditAreaFilter === 'All' || entry.area === auditAreaFilter) &&
+                            (auditActorFilter === 'All' || entry.actor === auditActorFilter),
+                        )
+                        .map((entry) => {
+                          const createdMs = Date.parse(entry.timestamp)
+                          const remainingMs = Math.max(0, createdMs + AUDIT_RETENTION_MS - auditNowMs)
+                          const remainingDays = Math.floor(remainingMs / (24 * 60 * 60 * 1000))
+                          const remainingHours = Math.floor(
+                            (remainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000),
+                          )
+                          const retentionLabel =
+                            remainingDays > 0
+                              ? `${remainingDays}d ${remainingHours}h left`
+                              : remainingHours > 0
+                                ? `${remainingHours}h left`
+                                : 'Expiring soon'
+                          const isSelfActor = Boolean(
+                            (adminEmail && entry.actorEmail === adminEmail.toLowerCase()) ||
+                              entry.actor === actor,
+                          )
+                          return (
+                            <div key={entry.id} className="studio-audit-row">
+                              <div className="studio-audit-main">
+                                <span className="ticket-pill">{entry.area}</span>
+                                <div>
+                                  <strong>{entry.action}</strong>
+                                  <small>
+                                    {new Date(entry.timestamp).toLocaleString([], {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}{' '}
+                                    · {entry.actor}
+                                    {entry.actorEmail && entry.actorEmail !== entry.actor.toLowerCase()
+                                      ? ` (${entry.actorEmail})`
+                                      : ''}
+                                    {isSelfActor ? ' · You' : ''}
+                                  </small>
+                                </div>
+                              </div>
+                              <span className="studio-audit-ttl">{retentionLabel}</span>
+                            </div>
+                          )
+                        })}
+                    </div>
+                  </>
                 )}
-              </div>
+              </CollapsiblePanel>
+
+              {/* Authorized Admins */}
+              <CollapsiblePanel
+                eyebrow="ACCESS CONTROL"
+                title="Authorized Super Admins"
+                summary={`${Math.max(1, adminEmails.length)} authorized`}
+                icon={<ShieldCheck size={17} className="studio-accent-icon" />}
+                style={{ marginTop: 18 }}
+              >
+                <p className="studio-muted" style={{ marginTop: 12 }}>
+                  Allow multiple Super Admins to log in with their own credentials. Adding an email grants Admin access on login (and setting a password creates their account immediately).
+                </p>
+                <form className="studio-form-grid" onSubmit={handleAddAuthorizedAdmin} style={{ marginTop: 12 }}>
+                  <label>
+                    Admin name
+                    <input
+                      value={newAdminName}
+                      onChange={(e) => setNewAdminName(e.target.value)}
+                      placeholder="e.g. Sakshi"
+                    />
+                  </label>
+                  <label>
+                    Admin email *
+                    <input
+                      required
+                      type="email"
+                      value={newAdminEmail}
+                      onChange={(e) => setNewAdminEmail(e.target.value)}
+                      placeholder="admin@innovanta.org"
+                    />
+                  </label>
+                  <label>
+                    Password (min 6 chars, optional)
+                    <input
+                      type="password"
+                      minLength={6}
+                      value={newAdminPassword}
+                      onChange={(e) => setNewAdminPassword(e.target.value)}
+                      placeholder="Set login password"
+                    />
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                    <button type="submit" className="solid-button">
+                      <Plus size={14} /> Add Admin
+                    </button>
+                  </div>
+                </form>
+                <div className="studio-item-list" style={{ marginTop: 16 }}>
+                  {adminEmail && !adminEmails.includes(adminEmail.toLowerCase()) && (
+                    <div className="studio-item-row">
+                      <div>
+                        <strong>{adminName || 'Current Admin'}</strong>
+                        <small>{adminEmail} · Active session</small>
+                      </div>
+                      <span className="status open">You</span>
+                    </div>
+                  )}
+                  {adminEmails.map((em) => {
+                    const isSelf = Boolean(adminEmail && em === adminEmail.toLowerCase())
+                    return (
+                      <div key={em} className="studio-item-row">
+                        <div>
+                          <strong>{em}</strong>
+                          <small>{isSelf ? 'Active session · Super Admin' : 'Authorized Super Admin'}</small>
+                        </div>
+                        {isSelf ? (
+                          <span className="status open">You</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="outline-button"
+                            onClick={() => handleRevokeAdmin(em)}
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </CollapsiblePanel>
             </>
           )}
 
@@ -1493,13 +1784,13 @@ export function AdminCommandCenter({
               </div>
 
               <div className="studio-two-col">
-                <form className="studio-panel" onSubmit={handleCreateEvent}>
-                  <div className="studio-panel-head">
-                    <div>
-                      <span className="eyebrow">NEW GATHERING</span>
-                      <h2>Publish Upcoming Event</h2>
-                    </div>
-                  </div>
+                <CollapsiblePanel
+                  eyebrow="NEW GATHERING"
+                  title="Publish Upcoming Event"
+                  summary="Create form"
+                  icon={<CalendarDays size={17} className="studio-accent-icon" />}
+                >
+                <form className="studio-inner-form" onSubmit={handleCreateEvent}>
                   <label className="studio-field">
                     Event title *
                     <input required value={evName} onChange={(e) => setEvName(e.target.value)} placeholder="e.g. Brew &amp; Build Vol. 2" />
@@ -1565,6 +1856,7 @@ export function AdminCommandCenter({
                     <Plus size={14} /> Publish event
                   </button>
                 </form>
+                </CollapsiblePanel>
 
                 <div className="studio-panel">
                   <div className="studio-panel-head">
@@ -1644,14 +1936,13 @@ export function AdminCommandCenter({
                 const totalEst = ops.budgetItems.reduce((sum, i) => sum + i.estimated, 0)
                 const totalAct = ops.budgetItems.reduce((sum, i) => sum + i.actual, 0)
                 return (
-                  <div className="studio-panel" style={{ marginTop: 24 }}>
-                    <div className="studio-panel-head">
-                      <div>
-                        <span className="eyebrow">EVENT READINESS &amp; BUDGET TRACKER</span>
-                        <h2>{targetEv.name} — Pre-Launch &amp; Sponsors</h2>
-                      </div>
-                      <Wallet size={18} className="studio-accent-icon" />
-                    </div>
+                  <CollapsiblePanel
+                    eyebrow="EVENT READINESS & BUDGET TRACKER"
+                    title={`${targetEv.name} — Pre-Launch & Sponsors`}
+                    summary="Checklist & budget"
+                    icon={<Wallet size={17} className="studio-accent-icon" />}
+                    style={{ marginTop: 18 }}
+                  >
 
                     <div className="studio-dept-grid">
                       {(
@@ -1769,7 +2060,7 @@ export function AdminCommandCenter({
                         ))}
                       </div>
                     )}
-                  </div>
+                  </CollapsiblePanel>
                 )
               })()}
             </>
@@ -1862,13 +2153,13 @@ export function AdminCommandCenter({
                   </div>
                 </div>
 
-                <form className="studio-panel" onSubmit={handleCreateProject}>
-                  <div className="studio-panel-head">
-                    <div>
-                      <span className="eyebrow">CATALOG ({projects.length})</span>
-                      <h2>Add / Update Projects</h2>
-                    </div>
-                  </div>
+                <CollapsiblePanel
+                  eyebrow={`CATALOG (${projects.length})`}
+                  title="Add / Update Projects"
+                  summary="Create & status"
+                  icon={<FolderGit2 size={17} className="studio-accent-icon" />}
+                >
+                <form className="studio-inner-form" onSubmit={handleCreateProject}>
                   <label className="studio-field">
                     Project title *
                     <input required value={projTitle} onChange={(e) => setProjTitle(e.target.value)} placeholder="e.g. Campus Energy Twin" />
@@ -1913,6 +2204,7 @@ export function AdminCommandCenter({
                     ))}
                   </div>
                 </form>
+                </CollapsiblePanel>
               </div>
             </>
           )}
@@ -1927,13 +2219,13 @@ export function AdminCommandCenter({
                 </div>
               </div>
               <div className="studio-two-col">
-                <form className="studio-panel" onSubmit={handleCreateOpportunity}>
-                  <div className="studio-panel-head">
-                    <div>
-                      <span className="eyebrow">NEW LISTING</span>
-                      <h2>Post Opportunity</h2>
-                    </div>
-                  </div>
+                <CollapsiblePanel
+                  eyebrow="NEW LISTING"
+                  title="Post Opportunity"
+                  summary="Create form"
+                  icon={<Briefcase size={17} className="studio-accent-icon" />}
+                >
+                <form className="studio-inner-form" onSubmit={handleCreateOpportunity}>
                   <label className="studio-field">
                     Title *
                     <input required value={oppTitle} onChange={(e) => setOppTitle(e.target.value)} placeholder="e.g. Summer AI Research Fellowship" />
@@ -1975,6 +2267,7 @@ export function AdminCommandCenter({
                     <Plus size={14} /> Publish opportunity
                   </button>
                 </form>
+                </CollapsiblePanel>
 
                 <div className="studio-panel">
                   <div className="studio-panel-head">
@@ -2020,17 +2313,13 @@ export function AdminCommandCenter({
                 </div>
               </div>
 
-              <div className="studio-panel" style={{ marginBottom: 20 }}>
-                <div className="studio-panel-head">
-                  <div>
-                    <span className="eyebrow">
-                      EXCEL ROSTER SYNC (.XLSX) ·{' '}
-                      {supabaseReady ? 'SUPABASE SHARED DB' : 'LOCAL MODE (UNCONFIGURED)'}
-                    </span>
-                    <h2>Manage Community Members via Excel</h2>
-                  </div>
-                  <FileSpreadsheet size={18} className="studio-accent-icon" />
-                </div>
+              <CollapsiblePanel
+                eyebrow={`EXCEL ROSTER SYNC (.XLSX) · ${supabaseReady ? 'SUPABASE SHARED DB' : 'LOCAL MODE (UNCONFIGURED)'}`}
+                title="Manage Community Members via Excel"
+                summary=".xlsx Import / Export"
+                icon={<FileSpreadsheet size={17} className="studio-accent-icon" />}
+                style={{ marginBottom: 16 }}
+              >
                 <p className="studio-muted">
                   Upload an Excel workbook (<code>.xlsx</code>) to update the members displayed
                   on the Community page. Required columns:{' '}
@@ -2177,16 +2466,15 @@ export function AdminCommandCenter({
                     {teamExcelInfo}
                   </p>
                 )}
-              </div>
+              </CollapsiblePanel>
 
-              <div className="studio-panel" style={{ marginBottom: 20 }}>
-                <div className="studio-panel-head">
-                  <div>
-                    <span className="eyebrow">MANAGE TEAMS ({teams.length})</span>
-                    <h2>Create, Rename &amp; Organize Teams</h2>
-                  </div>
-                  <Users size={18} className="studio-accent-icon" />
-                </div>
+              <CollapsiblePanel
+                eyebrow={`MANAGE TEAMS (${teams.length})`}
+                title="Create, Rename & Organize Teams"
+                summary={`${teams.length} teams`}
+                icon={<Users size={17} className="studio-accent-icon" />}
+                style={{ marginBottom: 16 }}
+              >
                 <form className="studio-form-grid" onSubmit={handleCreateTeam}>
                   <label>
                     New team name *
@@ -2220,11 +2508,10 @@ export function AdminCommandCenter({
                     {teamMgmtError}
                   </p>
                 )}
-              </div>
+              </CollapsiblePanel>
 
               <div className="studio-team-summary-grid">
                 {teams
-                  .filter((team) => podFilter === 'All Pods' || team.title === podFilter)
                   .map((dept) => {
                     const membersInTeam = teamMembers.filter((m) => m.team === dept.title)
                     const currentLeader = membersInTeam.find((m) => m.isLeader)
@@ -2319,14 +2606,13 @@ export function AdminCommandCenter({
               </div>
 
               <div className="studio-two-col">
-                <form className="studio-panel" onSubmit={handleAddTeamMember}>
-                  <div className="studio-panel-head">
-                    <div>
-                      <span className="eyebrow">ADD PARTICIPANT</span>
-                      <h2>Add Member or Leader</h2>
-                    </div>
-                    <Users size={18} className="studio-accent-icon" />
-                  </div>
+                <CollapsiblePanel
+                  eyebrow="ADD PARTICIPANT"
+                  title="Add Member or Leader"
+                  summary="Quick add"
+                  icon={<Users size={17} className="studio-accent-icon" />}
+                >
+                <form className="studio-inner-form" onSubmit={handleAddTeamMember}>
                   <label className="studio-field">
                     Full name *
                     <input
@@ -2387,6 +2673,7 @@ export function AdminCommandCenter({
                     <Plus size={14} /> {savingMemberId === 'creating' ? 'Adding…' : 'Add to team'}
                   </button>
                 </form>
+                </CollapsiblePanel>
 
                 <div className="studio-panel">
                   <div className="studio-panel-head">
@@ -2461,7 +2748,6 @@ export function AdminCommandCenter({
                   ) : (
                   <div className="studio-item-list">
                     {teamMembers
-                      .filter((m) => podFilter === 'All Pods' || m.team === podFilter)
                       .filter((m) => (teamFilter === 'All Teams' ? true : m.team === teamFilter))
                       .filter((m) => {
                         const q = teamSearch.trim().toLowerCase()

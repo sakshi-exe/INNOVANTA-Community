@@ -1,14 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
+  Camera,
   CheckCircle2,
+  ChevronDown,
   Mail,
   Search,
 } from 'lucide-react'
 import {
   buildOfficialRoleFormUrl,
-  resolveRoleRecruitmentStatus,
   type RoleRecruitmentStatus,
 } from '../data/communityDepartments'
 import {
@@ -19,6 +21,7 @@ import {
   loadTeamMembers,
   loadTeams,
   loadUpcomingEvents,
+  saveTeamMembers,
   type ClubTeam,
   type ClubTeamMember,
 } from '../lib/clubStore'
@@ -28,24 +31,12 @@ import {
   subscribeToCommunityMembers,
 } from '../lib/communityMembers'
 import { isSupabaseConfigured } from '../lib/supabase'
-
-const POD_SKILLS: Record<string, string[]> = {
-  'Technology & AI': ['TypeScript / Python', 'LLM & Agent Workflows', 'Full-Stack Prototyping'],
-  'Innovation & Projects': ['Product Scoping', 'Rapid Prototyping', 'Cross-Team Collaboration'],
-  'Research & Knowledge': ['Paper Breakdowns', 'Technical Writing', 'Experimental Evaluation'],
-  'Entrepreneurship & Startup': ['Problem Discovery', 'User Interviews', 'MVP Validation'],
-  'Events & Community': ['Event Curation', 'Speaker Outreach', 'Member Onboarding'],
-  'Media & Creative': ['Visual Design', 'Photography & Reels', 'Editorial Storytelling'],
-  'Partnerships & Outreach': ['Campus & Industry Relations', 'Sponsorships', 'Community Growth'],
-  'Marketing & Communications': ['Copywriting', 'Campaign Strategy', 'Social Distribution'],
-  'HR / People & Culture': ['Member Onboarding', 'Team Culture', 'Cross-Pod Coordination'],
-  'Operations & Administration': ['Venue & Logistics', 'Check-In Ops', 'Budget Tracking'],
-}
+import { sanitizeHttpUrl } from '../lib/formSecurity'
 
 const STATUS_LABELS: Record<RoleRecruitmentStatus, string> = {
-  open: 'Recruiting',
+  open: 'Recruiting Now',
   upcoming: 'Coming Soon',
-  closed: 'Not Recruiting',
+  closed: 'Recruitment Closed',
 }
 
 const PAGE_SIZE = 24
@@ -63,8 +54,55 @@ function sortTeamMembersLeaderFirst(members: ClubTeamMember[]): ClubTeamMember[]
   })
 }
 
+function normalizeSocialUrl(raw: string | undefined, kind: 'linkedin' | 'github'): string {
+  const cleaned = (raw ?? '').trim().replace(/^@/, '')
+  if (!cleaned) {
+    return kind === 'linkedin' ? 'https://www.linkedin.com/' : 'https://github.com/'
+  }
+  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(cleaned)) {
+    return sanitizeHttpUrl(cleaned) ?? (kind === 'linkedin' ? 'https://www.linkedin.com/' : 'https://github.com/')
+  }
+  if (cleaned.includes('.')) {
+    return sanitizeHttpUrl(`https://${cleaned}`) ?? (kind === 'linkedin' ? 'https://www.linkedin.com/' : 'https://github.com/')
+  }
+  return kind === 'linkedin'
+    ? `https://www.linkedin.com/in/${encodeURIComponent(cleaned)}`
+    : `https://github.com/${encodeURIComponent(cleaned)}`
+}
+
+async function resizeMemberPhotoToDataUrl(file: File): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(new Error('Could not read selected image file.'))
+    reader.readAsDataURL(file)
+  })
+  return new Promise<string>((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      const size = 400
+      const canvas = document.createElement('canvas')
+      canvas.width = size
+      canvas.height = size
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        resolve(rawUrl)
+        return
+      }
+      const minSide = Math.min(img.naturalWidth, img.naturalHeight) || size
+      const sx = (img.naturalWidth - minSide) / 2
+      const sy = (img.naturalHeight - minSide) / 2
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size)
+      resolve(canvas.toDataURL('image/jpeg', 0.84))
+    }
+    img.onerror = () => resolve(rawUrl)
+    img.src = rawUrl
+  })
+}
+
 export function CommunityPage({
   PageTitle,
+  isAdmin = false,
 }: {
   PageTitle: React.ComponentType<{
     eyebrow: string
@@ -73,6 +111,7 @@ export function CommunityPage({
     intro: string
     children?: React.ReactNode
   }>
+  isAdmin?: boolean
 }) {
   const communitySignupUrl =
     'https://docs.google.com/forms/d/e/1FAIpQLSczCWey4lBtcnEA6KGtdr54m03EU6zxE84C6eJOOj3pQwy7nQ/viewform?usp=header'
@@ -91,6 +130,23 @@ export function CommunityPage({
   const openRoles = loadOpenRoles()
   const upcoming = loadUpcomingEvents()
   const nextOpenEvent = upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
+  const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null)
+
+  const handleMemberPhotoUpload = async (memberId: string, e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !isAdmin) return
+    try {
+      const dataUrl = await resizeMemberPhotoToDataUrl(file)
+      setTeamMembers((prev) => {
+        const next = prev.map((m) => (m.id === memberId ? { ...m, photoUrl: dataUrl } : m))
+        saveTeamMembers(next)
+        return next
+      })
+    } catch {
+      // ignore invalid file
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -159,10 +215,6 @@ export function CommunityPage({
   const [memberDeptFilter, setMemberDeptFilter] = useState<string>('All Teams')
   const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE)
 
-  const [selectedPod, setSelectedPod] = useState<string>(() => loadTeams()[0]?.title ?? 'Technology & AI')
-  const [teamQuery, setTeamQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'All' | RoleRecruitmentStatus>('All')
-
   const [newsEmail, setNewsEmail] = useState('')
   const [newsInterest, setNewsInterest] = useState<string>('All Teams')
   const [newsDone, setNewsDone] = useState(false)
@@ -215,47 +267,6 @@ export function CommunityPage({
 
   const hasMoreMembers = filteredMembers.length > shownMemberCount
 
-  const getPodStatus = (deptTitle: string): RoleRecruitmentStatus => {
-    const podRoles = openRoles.filter((r) => r.department === deptTitle)
-    const isPodEnabled = recruitment.openDepartments.includes(deptTitle)
-    const effectiveGlobal =
-      recruitment.state === 'closed' || !isPodEnabled ? 'closed' : recruitment.state
-    if (podRoles.length === 0) {
-      return effectiveGlobal === 'open' ? 'open' : effectiveGlobal === 'pending' ? 'upcoming' : 'closed'
-    }
-    const statuses = podRoles.map((r) => resolveRoleRecruitmentStatus(r, effectiveGlobal))
-    if (statuses.includes('open')) return 'open'
-    if (statuses.includes('upcoming')) return 'upcoming'
-    return 'closed'
-  }
-
-  const filteredDepartments = managedTeams.filter((dept) => {
-    const podStatus = getPodStatus(dept.title)
-    if (statusFilter !== 'All' && podStatus !== statusFilter) return false
-    const q = teamQuery.trim().toLowerCase()
-    if (!q) return true
-    const skills = (POD_SKILLS[dept.title] ?? []).join(' ')
-    const roleText = openRoles
-      .filter((r) => r.department === dept.title)
-      .map((r) => `${r.roleTitle} ${r.skills} ${r.description}`)
-      .join(' ')
-    return `${dept.title} ${dept.description} ${skills} ${roleText}`.toLowerCase().includes(q)
-  })
-
-  const selectedDept =
-    filteredDepartments.find((d) => d.title === selectedPod) ??
-    filteredDepartments[0] ??
-    managedTeams[0] ?? {
-      id: 'fallback',
-      title: 'Technology & AI',
-      description: '',
-    }
-  const selectedDeptMembers = sortTeamMembersLeaderFirst(
-    activeMembers.filter((m) => m.team === selectedDept.title),
-  )
-  const selectedDeptRoles = openRoles.filter((r) => r.department === selectedDept.title)
-  const selectedDeptStatus = getPodStatus(selectedDept.title)
-
   const globalRecruitStatus: RoleRecruitmentStatus =
     recruitment.state === 'open' ? 'open' : recruitment.state === 'closed' ? 'closed' : 'upcoming'
 
@@ -286,6 +297,9 @@ export function CommunityPage({
               </p>
             </div>
             <div className="community-inline-links">
+              <span className={`status ${statusClassName(globalRecruitStatus)}`}>
+                {STATUS_LABELS[globalRecruitStatus]}
+              </span>
               <Link className="community-quiet-link" to="/events">
                 Events <ArrowRight size={13} strokeWidth={1.6} />
               </Link>
@@ -360,60 +374,202 @@ export function CommunityPage({
             <>
               <div className="community-team-groups">
                 {visibleTeamGroups.map(({ team, members }) => {
-                  const leaderCount = members.filter((m) => m.isLeader).length
+                  const leaders = members.filter((m) => m.isLeader)
+                  const regularMembers = members.filter((m) => !m.isLeader)
+                  const isExpanded = expandedTeamId === team.id
+
+                  const renderPortraitCard = (member: ClubTeamMember) => (
+                    <article
+                      key={member.id}
+                      className={`community-portrait-card ${member.isLeader ? 'is-leader' : ''}`}
+                    >
+                      <div className="community-portrait-ring">
+                        {member.photoUrl ? (
+                          <img
+                            src={member.photoUrl}
+                            alt={member.name}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        ) : (
+                          <span className="community-portrait-fallback" aria-hidden="true">
+                            {member.name
+                              .split(/\s+/)
+                              .slice(0, 2)
+                              .map((part) => part[0]?.toUpperCase() ?? '')
+                              .join('')}
+                          </span>
+                        )}
+                      </div>
+
+                      <span className={`community-role-pill ${member.isLeader ? 'is-leader' : ''}`}>
+                        {member.isLeader
+                          ? member.leadershipRole || member.roleTitle || 'Team Leader'
+                          : member.roleTitle || 'Member'}
+                      </span>
+
+                      <h4>{member.name}</h4>
+                      <p className="community-portrait-sub">
+                        {member.skills || member.bio || team.title}
+                      </p>
+
+                      <div className="community-social-btns">
+                        <a
+                          href={normalizeSocialUrl(member.linkedin, 'linkedin')}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="community-social-btn"
+                          aria-label={`${member.name} LinkedIn`}
+                          title="LinkedIn"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+                            <rect x="2" y="9" width="4" height="12" />
+                            <circle cx="4" cy="4" r="2" />
+                          </svg>
+                        </a>
+                        <a
+                          href={normalizeSocialUrl(member.github, 'github')}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="community-social-btn"
+                          aria-label={`${member.name} GitHub`}
+                          title="GitHub"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+                            <path d="M9 18c-4.51 2-5-2-7-2" />
+                          </svg>
+                        </a>
+                      </div>
+
+                      {isAdmin && (
+                        <label className="community-photo-upload-btn">
+                          <Camera size={12} strokeWidth={1.7} />
+                          <span>{member.photoUrl ? 'Change photo' : 'Add photo'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => void handleMemberPhotoUpload(member.id, e)}
+                          />
+                        </label>
+                      )}
+                    </article>
+                  )
+
                   return (
-                    <section key={team.id} className="community-team-group" aria-label={team.title}>
-                      <div className="community-team-group-head">
-                        <div>
+                    <section
+                      key={team.id}
+                      className={`community-team-dropdown ${isExpanded ? 'is-open' : ''}`}
+                      aria-label={team.title}
+                    >
+                      <button
+                        type="button"
+                        className="community-team-dropdown-trigger"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedTeamId((prev) => (prev === team.id ? null : team.id))}
+                      >
+                        <div className="community-team-dropdown-meta">
                           <h3>{team.title}</h3>
                           {team.description && (
                             <p className="community-team-group-desc">{team.description}</p>
                           )}
                         </div>
-                        <span className="community-team-group-count">
-                          {leaderCount > 0
-                            ? `${leaderCount} ${leaderCount === 1 ? 'Leader' : 'Leaders'} · ${members.length - leaderCount} ${members.length - leaderCount === 1 ? 'Member' : 'Members'}`
-                            : `${members.length} ${members.length === 1 ? 'Member' : 'Members'}`}
-                        </span>
-                      </div>
-
-                      {members.length === 0 ? (
-                        <div className="community-empty-box">
-                          <p>No members assigned to {team.title} yet.</p>
+                        <div className="community-team-dropdown-right">
+                          <span className="community-team-group-count">
+                            {leaders.length > 0
+                              ? `${leaders.length} ${leaders.length === 1 ? 'Leader' : 'Leaders'} · ${regularMembers.length} ${regularMembers.length === 1 ? 'Member' : 'Members'}`
+                              : `${members.length} ${members.length === 1 ? 'Member' : 'Members'}`}
+                          </span>
+                          <span className="community-dropdown-pill">
+                            {isExpanded ? 'Hide' : 'View Team'}
+                            <ChevronDown
+                              size={15}
+                              className={`community-chevron ${isExpanded ? 'is-rotated' : ''}`}
+                            />
+                          </span>
                         </div>
-                      ) : (
-                        <div className="community-members-grid">
-                          {members.map((member) => (
-                            <article
-                              key={member.id}
-                              className={`community-member-card ${member.isLeader ? 'is-leader' : ''}`}
-                            >
-                              <div className="community-member-header">
-                                <span className="community-avatar" aria-hidden="true">
-                                  {member.name.slice(0, 1).toUpperCase()}
-                                </span>
-                                <div className="community-member-identity">
-                                  <div className="community-member-name-row">
-                                    <h4>{member.name}</h4>
-                                    {member.isLeader && (
-                                      <span className="community-leader-tag">
-                                        {member.leadershipRole || 'Team Leader'}
+                      </button>
+
+                      <AnimatePresence initial={false}>
+                        {isExpanded && (
+                          <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                            style={{ overflow: 'hidden' }}
+                          >
+                            <div className="community-team-dropdown-body">
+                              {members.length === 0 ? (
+                                <div className="community-empty-box">
+                                  <p>No members assigned to {team.title} yet.</p>
+                                </div>
+                              ) : (
+                                <>
+                                  {leaders.length > 0 && (
+                                    <div className="community-tier-block">
+                                      <span className="community-tier-label">Team Leadership</span>
+                                      <div className="community-leaders-grid">
+                                        {leaders.map(renderPortraitCard)}
+                                      </div>
+                                    </div>
+                                  )}
+                                  {regularMembers.length > 0 && (
+                                    <div className="community-tier-block">
+                                      <span className="community-tier-label">Team Members</span>
+                                      <div className="community-members-grid">
+                                        {regularMembers.map(renderPortraitCard)}
+                                      </div>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+
+                              {(() => {
+                                const teamRole = openRoles.find((r) => r.department === team.title)
+                                const teamFormUrl =
+                                  sanitizeHttpUrl(teamRole?.applyUrl) ||
+                                  buildOfficialRoleFormUrl(
+                                    team.title,
+                                    teamRole?.roleTitle || `${team.title} Member`,
+                                  ) ||
+                                  communitySignupUrl
+                                return (
+                                  <div className="community-team-apply-bar">
+                                    <div className="community-team-apply-info">
+                                      <span className="community-kicker">
+                                        {teamRole ? teamRole.roleTitle : `Join ${team.title}`}
                                       </span>
+                                      <p>
+                                        {teamRole
+                                          ? `${teamRole.skills} · ${teamRole.deadline}`
+                                          : `Open to builders, researchers, and collaborators interested in ${team.title}.`}
+                                      </p>
+                                    </div>
+                                    {globalRecruitStatus === 'open' ? (
+                                      <a
+                                        className="solid-button"
+                                        href={teamFormUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                      >
+                                        Apply for this team <ArrowRight size={15} strokeWidth={1.6} />
+                                      </a>
+                                    ) : globalRecruitStatus === 'upcoming' ? (
+                                      <a className="outline-button" href="#community-dispatch">
+                                        Opening soon · Notify me <ArrowRight size={14} strokeWidth={1.6} />
+                                      </a>
+                                    ) : (
+                                      <span className="status closed">Applications closed</span>
                                     )}
                                   </div>
-                                  <p className="community-member-role">{member.roleTitle}</p>
-                                </div>
-                              </div>
-
-                              {member.status === 'Onboarding' && (
-                                <div className="community-member-meta">
-                                  <span>Onboarding</span>
-                                </div>
-                              )}
-                            </article>
-                          ))}
-                        </div>
-                      )}
+                                )
+                              })()}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </section>
                   )
                 })}
@@ -446,231 +602,7 @@ export function CommunityPage({
           )}
         </section>
 
-        {/* 2. Teams & Open Positions */}
-        <section className="community-section" aria-label="Teams and open roles">
-          <div className="community-section-head">
-            <div>
-              <span className="community-kicker">OPEN ROLES</span>
-              <h2>Departments &amp; Recruitment</h2>
-              <p className="community-subtitle">
-                Select any team to inspect its roster, focus areas, and open application window.
-              </p>
-            </div>
-          </div>
-
-          <div className="community-toolbar" aria-label="Search and filter teams">
-            <div className="community-search-input">
-              <Search size={15} strokeWidth={1.6} />
-              <input
-                type="search"
-                aria-label="Search teams, roles, or skills"
-                placeholder="Search teams, roles, or skills..."
-                value={teamQuery}
-                onChange={(e) => setTeamQuery(e.target.value)}
-              />
-            </div>
-            <div className="filter-row" style={{ margin: 0 }}>
-              {(
-                [
-                  ['All', 'All'],
-                  ['open', STATUS_LABELS.open],
-                  ['upcoming', STATUS_LABELS.upcoming],
-                  ['closed', STATUS_LABELS.closed],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={statusFilter === value ? 'active' : ''}
-                  onClick={() => setStatusFilter(value)}
-                >
-                  <span className="filter-label">{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredDepartments.length === 0 ? (
-            <div className="community-empty-box">
-              <p>
-                No teams match “{teamQuery || (statusFilter !== 'All' ? STATUS_LABELS[statusFilter] : '')}”.
-              </p>
-              <button
-                type="button"
-                className="outline-button"
-                onClick={() => {
-                  setTeamQuery('')
-                  setStatusFilter('All')
-                }}
-              >
-                Reset search
-              </button>
-            </div>
-          ) : (
-            <div className="community-selector-grid" role="tablist" aria-label="Select a team">
-              {filteredDepartments.map(({ id, title }) => {
-                const podStatus = getPodStatus(title)
-                const isSelected = selectedDept.title === title
-                return (
-                  <button
-                    type="button"
-                    key={id}
-                    role="tab"
-                    aria-selected={isSelected}
-                    className={`community-team-tile ${isSelected ? 'is-selected' : ''}`}
-                    onClick={() => setSelectedPod(title)}
-                  >
-                    <strong>{title}</strong>
-                    <span className={`community-status-dot is-${podStatus}`}>
-                      <i aria-hidden="true" />
-                      {STATUS_LABELS[podStatus]}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-
-          {/* Selected Team Details */}
-          <section id="team-panel" className="community-focus-panel" aria-label={selectedDept.title}>
-            <div className="community-focus-head">
-              <div className="community-focus-overview">
-                <span className="community-kicker">SELECTED TEAM</span>
-                <h3>{selectedDept.title}</h3>
-                {selectedDept.description && (
-                  <p className="community-focus-desc">{selectedDept.description}</p>
-                )}
-                {(POD_SKILLS[selectedDept.title] ?? []).length > 0 && (
-                  <div className="community-skill-tags">
-                    {(POD_SKILLS[selectedDept.title] ?? []).map((skill) => (
-                      <span key={skill} className="community-skill-chip">
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <span className={`status ${statusClassName(selectedDeptStatus)}`}>
-                {STATUS_LABELS[selectedDeptStatus]}
-              </span>
-            </div>
-
-            <div className="community-focus-grid">
-              {/* Left: Team Leader first, then Members */}
-              <div className="community-focus-col">
-                <div className="community-col-head">
-                  <span className="community-kicker">TEAM ROSTER</span>
-                  <span className="community-count-text">{selectedDeptMembers.length}</span>
-                </div>
-                {selectedDeptMembers.length === 0 ? (
-                  <p className="community-muted-copy">
-                    No members assigned to this team yet.
-                  </p>
-                ) : (
-                  <ul className="community-roster-list">
-                    {selectedDeptMembers.map((member) => (
-                      <li
-                        key={member.id}
-                        className={`community-roster-row ${member.isLeader ? 'is-leader' : ''}`}
-                      >
-                        <span className="community-avatar is-sm" aria-hidden="true">
-                          {member.name.slice(0, 1).toUpperCase()}
-                        </span>
-                        <div className="community-roster-info">
-                          <div className="community-member-name-row">
-                            <strong>{member.name}</strong>
-                            {member.isLeader && (
-                              <span className="community-leader-tag">
-                                {member.leadershipRole || 'Team Leader'}
-                              </span>
-                            )}
-                          </div>
-                          <small>
-                            {member.roleTitle}
-                            {member.email ? ` · ${member.email}` : ''}
-                          </small>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {/* Right: Available Positions & Application */}
-              <div className="community-focus-col">
-                <div className="community-col-head">
-                  <span className="community-kicker">OPEN POSITIONS</span>
-                  <span className="community-count-text">{selectedDeptRoles.length}</span>
-                </div>
-                {selectedDeptRoles.length === 0 ? (
-                  <p className="community-muted-copy">No open role posted for this team right now.</p>
-                ) : (
-                  selectedDeptRoles.map((role) => {
-                    const effectiveGlobal =
-                      recruitment.state === 'closed' ||
-                      !recruitment.openDepartments.includes(selectedDept.title)
-                        ? 'closed'
-                        : recruitment.state
-                    const roleStatus = resolveRoleRecruitmentStatus(role, effectiveGlobal)
-                    const officialFormHref =
-                      role.applyUrl ||
-                      buildOfficialRoleFormUrl(role.department, role.roleTitle) ||
-                      communitySignupUrl
-
-                    return (
-                      <div key={role.id} className="community-role-block">
-                        <div className="community-role-head">
-                          <h4>{role.roleTitle}</h4>
-                          <span className={`status ${statusClassName(roleStatus)}`}>
-                            {STATUS_LABELS[roleStatus]}
-                          </span>
-                        </div>
-                        <p className="community-role-desc">{role.description}</p>
-                        <dl className="community-role-meta">
-                          <div>
-                            <dt>Eligibility &amp; Skills</dt>
-                            <dd>{role.skills}</dd>
-                          </div>
-                          <div>
-                            <dt>Application Window</dt>
-                            <dd>{role.deadline}</dd>
-                          </div>
-                        </dl>
-                        {roleStatus === 'open' && (
-                          <a
-                            className="solid-button"
-                            href={officialFormHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Apply via Official Form <ArrowRight size={15} strokeWidth={1.5} />
-                          </a>
-                        )}
-                        {roleStatus === 'upcoming' && (
-                          <div className="community-role-notice">
-                            <span>Applications open next cycle — subscribe below for launch updates.</span>
-                            <a className="outline-button" href="#community-dispatch">
-                              Get notified <ArrowRight size={14} strokeWidth={1.5} />
-                            </a>
-                          </div>
-                        )}
-                        {roleStatus === 'closed' && (
-                          <div className="community-role-notice is-closed" role="status">
-                            <span>
-                              Applications for this cycle are closed. Expired forms no longer accept submissions.
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })
-                )}
-              </div>
-            </div>
-          </section>
-        </section>
-
-        {/* 3. Community Updates & General Application */}
+        {/* 2. Community Updates & General Application */}
         <section
           id="community-dispatch"
           className="community-newsletter-card"

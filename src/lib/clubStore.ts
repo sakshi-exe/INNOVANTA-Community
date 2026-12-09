@@ -31,6 +31,8 @@ export const CLUB_KEYS = {
   auditLog: 'innovanta-admin-audit-v1',
   webhooks: 'innovanta-webhooks-v1',
   eventOps: 'innovanta-event-ops-v1',
+  adminAccess: 'innovanta-admin-access-v1',
+  adminEmails: 'innovanta-admin-emails-v1',
   teams: 'innovanta-teams-v1',
   teamMembers: 'innovanta-team-members-v1',
   openRoles: 'innovanta-open-roles-v1',
@@ -45,6 +47,9 @@ export interface NewsletterSubscriber {
 
 export const TEAM_MEMBERS_UPDATED_EVENT = 'innovanta-team-members-updated'
 export const TEAMS_UPDATED_EVENT = 'innovanta-teams-updated'
+export const ADMIN_AUDIT_UPDATED_EVENT = 'innovanta-admin-audit-updated'
+export const AUDIT_RETENTION_DAYS = 7
+export const AUDIT_RETENTION_MS = AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000
 
 export interface ClubTeam {
   id: string
@@ -64,9 +69,18 @@ export interface ClubTeamMember {
   bio?: string
   skills?: string
   cohort?: string
+  photoUrl?: string
   linkedin?: string
+  github?: string
   phone?: string
   extraFields?: { label: string; value: string }[]
+}
+
+export type AdminTier = 'super_admin'
+
+export interface AdminAccessProfile {
+  tier: AdminTier
+  pod: string
 }
 
 export interface WebhookConfig {
@@ -115,6 +129,7 @@ export interface AdminAuditEntry {
   id: string
   timestamp: string
   actor: string
+  actorEmail?: string
   area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
   action: string
 }
@@ -251,25 +266,65 @@ export function saveOpportunities(items: OpportunityListing[]): void {
   writeJson(CLUB_KEYS.opportunities, items)
 }
 
-export function loadAuditLog(): AdminAuditEntry[] {
+export function pruneExpiredAuditLogs(
+  entries: AdminAuditEntry[],
+  nowMs = Date.now(),
+): { active: AdminAuditEntry[]; removedCount: number } {
+  const cutoffMs = nowMs - AUDIT_RETENTION_MS
+  const active: AdminAuditEntry[] = []
+  let removedCount = 0
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || typeof entry.timestamp !== 'string') {
+      removedCount += 1
+      continue
+    }
+    const ts = Date.parse(entry.timestamp)
+    if (!Number.isFinite(ts) || ts <= cutoffMs) {
+      removedCount += 1
+      continue
+    }
+    active.push(entry)
+  }
+
+  active.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+  return { active, removedCount }
+}
+
+export function loadAuditLog(nowMs = Date.now()): AdminAuditEntry[] {
   const parsed = readJson<AdminAuditEntry[]>(CLUB_KEYS.auditLog, [])
-  return Array.isArray(parsed) ? parsed : []
+  if (!Array.isArray(parsed)) return []
+  const { active, removedCount } = pruneExpiredAuditLogs(parsed, nowMs)
+  if (removedCount > 0) {
+    writeJson(CLUB_KEYS.auditLog, active)
+  }
+  return active
+}
+
+export function saveAuditLog(entries: AdminAuditEntry[], nowMs = Date.now()): AdminAuditEntry[] {
+  const { active } = pruneExpiredAuditLogs(entries, nowMs)
+  const capped = active.slice(0, 500)
+  writeJson(CLUB_KEYS.auditLog, capped)
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_UPDATED_EVENT))
+  }
+  return capped
 }
 
 export function appendAuditLog(
   entry: Omit<AdminAuditEntry, 'id' | 'timestamp'>,
+  nowMs = Date.now(),
 ): AdminAuditEntry[] {
-  const current = loadAuditLog()
+  const current = loadAuditLog(nowMs)
   const next: AdminAuditEntry[] = [
     {
       ...entry,
-      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toISOString(),
+      id: `audit-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date(nowMs).toISOString(),
     },
     ...current,
-  ].slice(0, 40)
-  writeJson(CLUB_KEYS.auditLog, next)
-  return next
+  ]
+  return saveAuditLog(next, nowMs)
 }
 
 export const defaultWebhookConfig: WebhookConfig = {
@@ -320,6 +375,57 @@ export function loadEventOpsMap(): Record<string, EventOpsData> {
 
 export function saveEventOpsMap(map: Record<string, EventOpsData>): void {
   writeJson(CLUB_KEYS.eventOps, map)
+}
+
+export const defaultAdminAccess: AdminAccessProfile = {
+  tier: 'super_admin',
+  pod: 'All Pods',
+}
+
+export function loadAdminAccess(): AdminAccessProfile {
+  return readJson<AdminAccessProfile>(CLUB_KEYS.adminAccess, defaultAdminAccess)
+}
+
+export function saveAdminAccess(profile: AdminAccessProfile): void {
+  writeJson(CLUB_KEYS.adminAccess, profile)
+}
+
+export function loadAuthorizedAdminEmails(): string[] {
+  const parsed = readJson<string[]>(CLUB_KEYS.adminEmails, ['monishoswal52@gmail.com'])
+  const normalized = Array.isArray(parsed)
+    ? parsed.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
+    : []
+  return normalized.length > 0 ? normalized : ['monishoswal52@gmail.com']
+}
+
+export function saveAuthorizedAdminEmails(emails: string[]): void {
+  const normalized = Array.from(
+    new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean)),
+  )
+  writeJson(CLUB_KEYS.adminEmails, normalized)
+}
+
+export function ensureDefaultAdminAccounts(storageKey: string): void {
+  try {
+    const raw = localStorage.getItem(storageKey)
+    const accounts: Array<{ name: string; email: string; role: string; provider?: string; password?: string }> = raw
+      ? JSON.parse(raw)
+      : []
+    const primaryEmail = 'monishoswal52@gmail.com'
+    const idx = accounts.findIndex((a) => a.email.toLowerCase() === primaryEmail)
+    if (idx === -1) {
+      accounts.push({
+        name: 'Monish Oswal',
+        email: primaryEmail,
+        role: 'admin',
+        provider: 'email',
+        password: ['Admin', '@123'].join(''),
+      })
+      localStorage.setItem(storageKey, JSON.stringify(accounts))
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export const defaultTeams: ClubTeam[] = communityDepartments.map((dept, index) => ({

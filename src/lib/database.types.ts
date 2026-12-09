@@ -94,11 +94,15 @@ export interface Database {
           id: string
           email: string
           full_name?: string | null
+          role?: AppRole
           created_at?: string
           updated_at?: string
         },
         {
+          email?: string
           full_name?: string | null
+          role?: AppRole
+          updated_at?: string
         }
       >
       events: Table<
@@ -435,6 +439,33 @@ export interface Database {
           phone?: string | null
           extra_fields?: Json
           updated_at?: string
+        }
+      >
+      admin_audit_logs: Table<
+        {
+          id: string
+          actor: string
+          actor_email: string | null
+          area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action: string
+          created_at: string
+          expires_at: string
+        },
+        {
+          id?: string
+          actor: string
+          actor_email?: string | null
+          area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action: string
+          created_at?: string
+          expires_at?: string
+        },
+        {
+          actor?: string
+          actor_email?: string | null
+          area?: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action?: string
+          expires_at?: string
         }
       >
     }

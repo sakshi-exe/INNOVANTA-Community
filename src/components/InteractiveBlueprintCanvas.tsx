@@ -137,6 +137,12 @@ export function InteractiveBlueprintCanvas() {
     document.addEventListener('mouseleave', onMouseLeave)
 
     const tick = () => {
+      if (document.documentElement.dataset.introActive === 'true') {
+        if (!reducedMotion) {
+          rafId = window.requestAnimationFrame(tick)
+        }
+        return
+      }
       ctx.clearRect(0, 0, width, height)
 
       // 1. Update waves

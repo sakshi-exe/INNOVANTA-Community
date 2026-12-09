@@ -1,113 +1,176 @@
-import { useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 
 interface IntroSplashProps {
   onComplete?: () => void
 }
 
-export function IntroSplash({ onComplete }: IntroSplashProps) {
-  const [visible, setVisible] = useState(true)
+type IntroPhase = 'playing' | 'fading' | 'done'
+
+const INTRO_VIDEO_SRC = '/assets/innovanta-intro.mp4'
+const FALLBACK_LOGO_SRC = '/assets/innovanta-wordmark.png'
+const PLAYBACK_RATE = 1.18
+const FADE_DURATION_MS = 300
+const LOAD_TIMEOUT_MS = 6000
+const FALLBACK_HOLD_MS = 800
+
+// Prevent replaying during client-side navigation or component remounts in the same app session
+let hasPlayedIntro = false
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export const IntroSplash = memo(function IntroSplash({ onComplete }: IntroSplashProps) {
+  const shouldSkipImmediately = hasPlayedIntro || prefersReducedMotion()
+  const [phase, setPhase] = useState<IntroPhase>(shouldSkipImmediately ? 'done' : 'playing')
+  const [videoFailed, setVideoFailed] = useState(false)
+
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const onCompleteRef = useRef(onComplete)
+  const fadingStartedRef = useRef(false)
+  const videoReadyRef = useRef(false)
+  const fadeTimerRef = useRef<number | null>(null)
+  const loadTimerRef = useRef<number | null>(null)
+  const fallbackTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setVisible(false)
-      onComplete?.()
-    }, 2400)
-    return () => window.clearTimeout(timer)
+    onCompleteRef.current = onComplete
   }, [onComplete])
 
-  const dismiss = () => {
-    setVisible(false)
-    onComplete?.()
+  const clearTimers = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current)
+      fadeTimerRef.current = null
+    }
+    if (loadTimerRef.current !== null) {
+      window.clearTimeout(loadTimerRef.current)
+      loadTimerRef.current = null
+    }
+    if (fallbackTimerRef.current !== null) {
+      window.clearTimeout(fallbackTimerRef.current)
+      fallbackTimerRef.current = null
+    }
+  }, [])
+
+  const beginFadeOut = useCallback(() => {
+    if (fadingStartedRef.current) return
+    fadingStartedRef.current = true
+    hasPlayedIntro = true
+    delete document.documentElement.dataset.introActive
+    clearTimers()
+    setPhase('fading')
+
+    fadeTimerRef.current = window.setTimeout(() => {
+      setPhase('done')
+      onCompleteRef.current?.()
+    }, FADE_DURATION_MS)
+  }, [clearTimers])
+
+  const triggerFallback = useCallback(() => {
+    if (fadingStartedRef.current) return
+    setVideoFailed((prev) => {
+      if (prev) return prev
+      fallbackTimerRef.current = window.setTimeout(() => {
+        beginFadeOut()
+      }, FALLBACK_HOLD_MS)
+      return true
+    })
+  }, [beginFadeOut])
+
+  useEffect(() => {
+    if (shouldSkipImmediately) {
+      hasPlayedIntro = true
+      delete document.documentElement.dataset.introActive
+      onCompleteRef.current?.()
+      return
+    }
+
+    document.documentElement.dataset.introActive = 'true'
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        beginFadeOut()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+
+    const video = videoRef.current
+    if (video) {
+      video.muted = true
+      video.playsInline = true
+      video.defaultPlaybackRate = PLAYBACK_RATE
+      video.playbackRate = PLAYBACK_RATE
+
+      if (video.paused) {
+        const playPromise = video.play()
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            triggerFallback()
+          })
+        }
+      }
+    }
+
+    loadTimerRef.current = window.setTimeout(() => {
+      if (!videoReadyRef.current) {
+        triggerFallback()
+      }
+    }, LOAD_TIMEOUT_MS)
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      delete document.documentElement.dataset.introActive
+      clearTimers()
+    }
+  }, [shouldSkipImmediately, beginFadeOut, triggerFallback, clearTimers])
+
+  if (phase === 'done') {
+    return null
   }
 
   return (
-    <AnimatePresence>
-      {visible && (
-        <motion.div
-          className="intro-splash"
-          initial={{ opacity: 1 }}
-          exit={{
-            opacity: 0,
-            transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] },
+    <div
+      className={`intro-splash${phase === 'fading' ? ' intro-splash--fading' : ''}`}
+      role="status"
+      aria-label="INNOVANTA intro"
+      aria-hidden={phase === 'fading'}
+    >
+      {!videoFailed ? (
+        <video
+          key="intro-video"
+          ref={videoRef}
+          className="intro-splash__video"
+          src={INTRO_VIDEO_SRC}
+          autoPlay
+          muted
+          playsInline
+          preload="auto"
+          disablePictureInPicture
+          controlsList="nodownload nofullscreen noremoteplayback"
+          onLoadedMetadata={(e) => {
+            e.currentTarget.defaultPlaybackRate = PLAYBACK_RATE
+            e.currentTarget.playbackRate = PLAYBACK_RATE
           }}
-          aria-label="INNOVANTA intro"
-        >
-          {/* Purple & White Infinity Loop behind INNOVANTA */}
-          <motion.div
-            className="splash-infinity"
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 800 420" fill="none">
-              <defs>
-                <linearGradient id="splash-purple-white" x1="80" y1="100" x2="720" y2="320" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#7c3aed" />
-                  <stop offset="48%" stopColor="#ffffff" />
-                  <stop offset="100%" stopColor="#a855f7" />
-                </linearGradient>
-              </defs>
-
-              <circle
-                cx="400"
-                cy="210"
-                r="190"
-                stroke="#ffffff"
-                strokeOpacity="0.08"
-                strokeWidth="1"
-              />
-              <circle
-                cx="400"
-                cy="210"
-                r="150"
-                stroke="#a855f7"
-                strokeOpacity="0.16"
-                strokeWidth="1"
-                strokeDasharray="4 8"
-              />
-
-              <motion.path
-                d="M400 210C334 86 212 66 124 128C36 190 50 324 168 344C288 365 344 286 400 210C456 134 512 55 632 76C750 96 764 230 676 292C588 354 466 334 400 210Z"
-                stroke="url(#splash-purple-white)"
-                strokeWidth="18"
-                strokeLinecap="round"
-                initial={{ pathLength: 0, opacity: 0.4 }}
-                animate={{ pathLength: 1, opacity: 0.95 }}
-                transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }}
-              />
-
-              <motion.path
-                d="M400 210C334 86 212 66 124 128C36 190 50 324 168 344C288 365 344 286 400 210C456 134 512 55 632 76C750 96 764 230 676 292C588 354 466 334 400 210Z"
-                stroke="#ffffff"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeOpacity="0.5"
-                initial={{ pathLength: 0 }}
-                animate={{ pathLength: 1 }}
-                transition={{ duration: 1.25, ease: [0.22, 1, 0.36, 1] }}
-              />
-            </svg>
-          </motion.div>
-
-          {/* INNOVANTA in front */}
-          <motion.div
-            className="splash-foreground"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.25, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className="splash-eyebrow">Open innovation ecosystem</div>
-            <h1 className="splash-title">INNOVANTA</h1>
-            <div className="splash-tagline">Manifest. Build. Impact.</div>
-          </motion.div>
-
-          <button className="splash-skip" onClick={dismiss} type="button">
-            Skip intro
-          </button>
-        </motion.div>
+          onLoadedData={() => {
+            videoReadyRef.current = true
+            if (loadTimerRef.current !== null) {
+              window.clearTimeout(loadTimerRef.current)
+              loadTimerRef.current = null
+            }
+          }}
+          onEnded={beginFadeOut}
+          onError={triggerFallback}
+        />
+      ) : (
+        <img
+          className="intro-splash__fallback"
+          src={FALLBACK_LOGO_SRC}
+          alt="INNOVANTA"
+        />
       )}
-    </AnimatePresence>
+    </div>
   )
-}
+})

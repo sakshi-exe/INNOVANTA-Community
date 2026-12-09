@@ -14,6 +14,7 @@ import {
   ImageOff,
   ImagePlus,
   Loader2,
+  Lock,
   MapPin,
   Plus,
   QrCode,
@@ -60,15 +61,18 @@ import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 import { EventPosterVisual } from './EventPosterVisual'
 import { TurnstileChallenge } from './TurnstileChallenge'
+import type { UserRole } from './AuthModal'
 
 const STORAGE_KEY = 'innovanta-events-v1'
 const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
+const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
 
 type TimelineFilter = 'All' | 'Upcoming' | 'Past'
 type StatusFilter = 'All' | RegistrationStatus
 
 export function EventsPage({
   PageTitle,
+  userRole,
 }: {
   PageTitle: React.ComponentType<{
     eyebrow: string
@@ -77,10 +81,10 @@ export function EventsPage({
     intro: string
     children?: React.ReactNode
   }>
+  userRole?: UserRole
 }) {
   const supabaseEnabled = isSupabaseConfigured()
   const { profile, user } = useAuth()
-  const isAdmin = profile?.role === 'admin'
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
     if (supabaseEnabled) return defaultUpcomingEvents
     try {
@@ -149,6 +153,28 @@ export function EventsPage({
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [isAdmin, setIsAdmin] = useState(() => {
+    if (profile?.role === 'admin') return true
+    if (userRole === 'admin') return true
+    if (supabaseEnabled) return false
+    try {
+      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    if (supabaseEnabled) {
+      setIsAdmin(profile?.role === 'admin' || userRole === 'admin')
+      return
+    }
+    if (profile?.role === 'admin' || userRole === 'admin') {
+      setIsAdmin(true)
+    } else if (profile || userRole) {
+      setIsAdmin(false)
+    }
+  }, [profile, supabaseEnabled, userRole])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -653,6 +679,7 @@ export function EventsPage({
   }
 
   return (
+    <>
     <PageTitle
       eyebrow="Events"
       script="Moments and memories"
@@ -960,6 +987,7 @@ export function EventsPage({
           </div>
         </section>
       )}
+    </PageTitle>
 
       {/* Registration Modal */}
       <AnimatePresence>
@@ -1110,9 +1138,9 @@ export function EventsPage({
 
       {/* Admin Content Workflow Drawer */}
       <AnimatePresence>
-        {!supabaseEnabled && adminOpen && (
+        {!supabaseEnabled && adminOpen && isAdmin && (
           <motion.div
-            className="modal-backdrop"
+            className="modal-backdrop admin-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1142,12 +1170,7 @@ export function EventsPage({
                 </button>
               </div>
 
-              {!isAdmin ? (
-                <p className="admin-hint">
-                  Sign in with a Supabase admin account to manage events and gallery images.
-                </p>
-              ) : (
-                <>
+              <>
                   <p className="admin-hint">
                     Add events, cycle statuses, or upload pictures to past events. Export JSON to save into{' '}
                     <code>src/data/events.ts</code>.
@@ -1181,9 +1204,16 @@ export function EventsPage({
                     <button
                       type="button"
                       className="outline-button"
-                      onClick={() => setAdminOpen(false)}
+                      onClick={() => {
+                        setIsAdmin(false)
+                        try {
+                          sessionStorage.removeItem(ADMIN_SESSION_KEY)
+                        } catch {
+                          // ignore
+                        }
+                      }}
                     >
-                      <X size={14} strokeWidth={1.5} /> Close manager
+                      <Lock size={14} strokeWidth={1.5} /> Lock
                     </button>
                   </div>
 
@@ -1436,7 +1466,6 @@ export function EventsPage({
                     </button>
                   </form>
                 </>
-              )}
             </motion.aside>
           </motion.div>
         )}
@@ -1462,7 +1491,6 @@ export function EventsPage({
           onOpenCheckIn={() => void openCheckInDesk()}
         />
       )}
-
-    </PageTitle>
+    </>
   )
 }

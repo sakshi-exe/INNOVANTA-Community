@@ -19,7 +19,8 @@ interface AuthContextValue {
   error: string | null
   signUp: (name: string, email: string, password: string) => Promise<boolean>
   signIn: (email: string, password: string) => Promise<void>
-  signInWithGoogle: () => Promise<void>
+  sendPhoneOtp: (phone: string) => Promise<void>
+  verifyPhoneOtp: (phone: string, token: string) => Promise<void>
   signOut: () => Promise<void>
   sendPasswordReset: (email: string) => Promise<void>
   updatePassword: (password: string) => Promise<void>
@@ -150,12 +151,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       if (signInError) throw signInError
     },
-    signInWithGoogle: async () => {
-      const { error: signInError } = await getSupabaseClient().auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: window.location.href },
+    sendPhoneOtp: async (phone) => {
+      const { error: otpError } = await getSupabaseClient().auth.signInWithOtp({
+        phone: phone.trim(),
+        options: {
+          shouldCreateUser: false,
+        },
       })
-      if (signInError) throw signInError
+      if (otpError) throw otpError
+    },
+    verifyPhoneOtp: async (phone, token) => {
+      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+        phone: phone.trim(),
+        token: token.trim(),
+        type: 'sms',
+      })
+      if (verifyError) throw verifyError
     },
     signOut: async () => {
       const { error: signOutError } = await getSupabaseClient().auth.signOut()

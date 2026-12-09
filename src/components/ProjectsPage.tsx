@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { dispatchClubWebhook, loadWebhookConfig } from '../lib/clubStore'
+import { sanitizeHttpUrl } from '../lib/formSecurity'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -10,6 +11,7 @@ import {
   ExternalLink,
   FolderGit2,
   Globe,
+  Lock,
   Plus,
   RotateCcw,
   Settings2,
@@ -28,16 +30,17 @@ import {
   type ProjectSubmission,
   type SubmissionKind,
 } from '../data/projects'
-import { useAuth } from '../auth/AuthProvider'
+import type { UserRole } from './AuthModal'
+
+const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
 
 interface ProjectsPageProps {
   Blueprint: React.ComponentType<{ children?: React.ReactNode; className?: string }>
   InfinityArt: React.ComponentType<{ compact?: boolean }>
+  userRole?: UserRole
 }
 
-export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
-  const { profile } = useAuth()
-  const isAdmin = profile?.role === 'admin'
+export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageProps) {
   const [projects, setProjects] = useState<ProjectItem[]>(() => {
     try {
       const saved = localStorage.getItem(PROJECTS_STORAGE_KEY)
@@ -78,6 +81,22 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
   // Admin state
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminTab, setAdminTab] = useState<'submissions' | 'projects'>('submissions')
+  const [isAdmin, setIsAdmin] = useState(() => {
+    if (userRole === 'admin') return true
+    try {
+      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    if (userRole === 'admin') {
+      setIsAdmin(true)
+    } else if (userRole) {
+      setIsAdmin(false)
+    }
+  }, [userRole])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -308,7 +327,7 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
             ))}
           </div>
 
-          {isAdmin && (
+          {userRole === 'admin' && (
             <Link className="outline-button admin-trigger" to="/admin">
               <Settings2 size={15} strokeWidth={1.5} /> Admin Studio
               {pendingCount > 0 ? ` (${pendingCount})` : ''}
@@ -353,17 +372,17 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
               : fallback?.technologies?.length
                 ? fallback.technologies
                 : [project.track || 'Student Build']
-            const demoUrl = project.demoUrl ?? fallback?.demoUrl
-            const repoUrl = project.repoUrl ?? fallback?.repoUrl
+            const demoUrl = sanitizeHttpUrl(project.demoUrl ?? fallback?.demoUrl)
+            const repoUrl = sanitizeHttpUrl(project.repoUrl ?? fallback?.repoUrl)
             const normalizeHref = (raw: string | undefined, kind: 'github' | 'linkedin') => {
               if (!raw) return undefined
               const trimmed = raw.trim().replace(/^@/, '')
               if (!trimmed) return undefined
-              if (/^https?:\/\//i.test(trimmed)) return trimmed
-              if (trimmed.includes('.')) return `https://${trimmed}`
+              if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) return sanitizeHttpUrl(trimmed)
+              if (trimmed.includes('.')) return sanitizeHttpUrl(`https://${trimmed}`)
               return kind === 'github'
-                ? `https://github.com/${trimmed}`
-                : `https://www.linkedin.com/in/${trimmed}`
+                ? `https://github.com/${encodeURIComponent(trimmed)}`
+                : `https://www.linkedin.com/in/${encodeURIComponent(trimmed)}`
             }
 
             return (
@@ -605,7 +624,7 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
 
       {/* Admin Manage Projects & Submissions Drawer */}
       <AnimatePresence>
-        {adminOpen && (
+        {adminOpen && isAdmin && (
           <motion.div
             className="modal-backdrop"
             initial={{ opacity: 0 }}
@@ -637,12 +656,7 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
                 </button>
               </div>
 
-              {!isAdmin ? (
-                <p className="admin-hint">
-                  Sign in with a Supabase admin account to review submissions and manage projects.
-                </p>
-              ) : (
-                <>
+              <>
                   <div className="admin-actions-bar">
                     <button type="button" className="outline-button" onClick={copyJson}>
                       <Copy size={14} strokeWidth={1.5} /> {copied ? 'Copied JSON' : 'Copy JSON'}
@@ -661,9 +675,16 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
                     <button
                       type="button"
                       className="outline-button"
-                      onClick={() => setAdminOpen(false)}
+                      onClick={() => {
+                        setIsAdmin(false)
+                        try {
+                          sessionStorage.removeItem(ADMIN_SESSION_KEY)
+                        } catch {
+                          // ignore
+                        }
+                      }}
                     >
-                      <X size={14} strokeWidth={1.5} /> Close manager
+                      <Lock size={14} strokeWidth={1.5} /> Lock
                     </button>
                   </div>
 
@@ -889,7 +910,6 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
                     </>
                   )}
                 </>
-              )}
             </motion.aside>
           </motion.div>
         )}
