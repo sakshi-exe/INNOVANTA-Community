@@ -1,9 +1,10 @@
 import type { AuthUser, UserRole } from '../components/AuthModal'
-import { ensureDefaultAdminAccounts } from './clubStore'
+import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from './clubStore'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
 export const ACCOUNTS_STORAGE_KEY = 'innovanta-accounts-v1'
 export const SESSION_STORAGE_KEY = 'innovanta-session-v1'
+export const SESSION_UPDATED_EVENT = 'innovanta-session-updated'
 const LOCAL_OTP_KEY = 'innovanta-pending-phone-otp-v1'
 const OTP_TTL_MS = 5 * 60 * 1000
 const MAX_OTP_ATTEMPTS = 5
@@ -170,8 +171,49 @@ export function updateAccountVerifiedPhone(
 export function saveLocalSessionUser(user: AuthUser): void {
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user))
+    if (user.role === 'admin') {
+      sessionStorage.setItem('innovanta-admin-unlocked', 'true')
+    } else {
+      sessionStorage.removeItem('innovanta-admin-unlocked')
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(SESSION_UPDATED_EVENT))
+    }
   } catch {
     // ignore storage errors
+  }
+}
+
+export function authenticateLocalAccount(
+  emailRaw: string,
+  password: string,
+): { ok: true; user: AuthUser } | { ok: false; error: string } {
+  const cleanEmail = normalizeEmail(emailRaw)
+  const accounts = loadStoredAccounts()
+  const found = accounts.find((a) => normalizeEmail(a.email) === cleanEmail)
+  if (!found) {
+    return { ok: false, error: 'No account found for this email. Please sign up first.' }
+  }
+  if (found.password !== password) {
+    return { ok: false, error: 'Incorrect password for this account.' }
+  }
+  const isAuthorizedAdmin = loadAuthorizedAdminEmails().includes(cleanEmail)
+  const resolvedRole: UserRole =
+    found.role === 'admin' || isAuthorizedAdmin
+      ? 'admin'
+      : found.role === 'builder'
+        ? 'builder'
+        : 'member'
+  return {
+    ok: true,
+    user: {
+      name: found.name,
+      email: found.email,
+      phone: found.phone,
+      phoneVerified: found.phoneVerified,
+      role: resolvedRole,
+      provider: found.provider ?? 'email',
+    },
   }
 }
 

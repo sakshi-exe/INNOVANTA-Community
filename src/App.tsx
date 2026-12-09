@@ -57,9 +57,11 @@ const VerifyEmailPage = lazy(() =>
 )
 import {
   addNewsletterSubscriber,
+  loadAuthorizedAdminEmails,
   loadClubBroadcast,
   loadOpportunities,
 } from './lib/clubStore'
+import { SESSION_STORAGE_KEY, SESSION_UPDATED_EVENT } from './lib/accountRegistry'
 import { isSupabaseConfigured } from './lib/supabase'
 import { opportunityCategories } from './data/opportunities'
 import {
@@ -1120,6 +1122,20 @@ function AppShellContent() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  useEffect(() => {
+    const syncLocalSession = () => {
+      try {
+        const saved = localStorage.getItem(SESSION_STORAGE_KEY)
+        setLocalUser(saved ? (JSON.parse(saved) as AuthUser) : null)
+      } catch {
+        setLocalUser(null)
+      }
+    }
+    window.addEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
+    return () => window.removeEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
+  }, [])
+
+  const supaEmail = (supaAuth.user?.email ?? '').trim().toLowerCase()
   const user: AuthUser | null =
     isSupabaseConfigured() && supaAuth.user
       ? {
@@ -1128,7 +1144,9 @@ function AppShellContent() {
             supaAuth.user.email?.split('@')[0] ||
             'Member',
           email: supaAuth.user.email ?? '',
-          role: normalizeRole(supaAuth.profile?.role),
+          role: loadAuthorizedAdminEmails().includes(supaEmail)
+            ? 'admin'
+            : normalizeRole(supaAuth.profile?.role),
           provider: 'email',
         }
       : localUser

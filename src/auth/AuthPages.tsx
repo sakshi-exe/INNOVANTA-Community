@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useAuth } from './AuthProvider'
 import {
+  authenticateLocalAccount,
   findAccountByEmail,
   findAccountByPhone,
   normalizeEmail,
@@ -75,10 +76,33 @@ export function LoginPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
+    const cleanEmail = normalizeEmail(email)
     setSubmitting(true)
     try {
-      await signIn(email, password)
-      navigate(destination, { replace: true })
+      if (configured) {
+        try {
+          await signIn(cleanEmail, password)
+          const isAdminEmail = loadAuthorizedAdminEmails().includes(cleanEmail)
+          navigate(isAdminEmail ? '/admin' : destination, { replace: true })
+          return
+        } catch (supaCaught) {
+          const localFallback = authenticateLocalAccount(cleanEmail, password)
+          if (localFallback.ok) {
+            saveLocalSessionUser(localFallback.user)
+            navigate(localFallback.user.role === 'admin' ? '/admin' : destination, { replace: true })
+            return
+          }
+          throw supaCaught
+        }
+      }
+
+      const localAuth = authenticateLocalAccount(cleanEmail, password)
+      if (!localAuth.ok) {
+        setError(localAuth.error)
+        return
+      }
+      saveLocalSessionUser(localAuth.user)
+      navigate(localAuth.user.role === 'admin' ? '/admin' : destination, { replace: true })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'We could not sign you in. Please try again.')
     } finally {
@@ -147,7 +171,7 @@ export function LoginPage() {
         <form className="auth-form" onSubmit={submit}>
           <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
           <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-          <button className="solid-button" type="submit" disabled={!configured || submitting}>
+          <button className="solid-button" type="submit" disabled={submitting}>
             {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={15} />
           </button>
         </form>
