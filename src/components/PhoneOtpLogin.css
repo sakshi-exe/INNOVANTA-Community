@@ -1,4 +1,4 @@
-/* Scoped Email OTP Login & Method Selector Styles */
+/* Scoped Phone OTP Login & Method Selector Styles */
 .auth-method-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -77,7 +77,7 @@
   font-weight: 600;
 }
 
-.otp-email-label {
+.otp-phone-label {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -85,8 +85,14 @@
   color: var(--text);
 }
 
-.otp-email-label input {
-  width: 100%;
+.otp-phone-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+
+.otp-country-select,
+.otp-phone-row input {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
@@ -95,7 +101,18 @@
   outline: none;
 }
 
-.otp-email-label input:focus {
+.otp-country-select {
+  font: 500 13px var(--mono);
+  cursor: pointer;
+}
+
+.otp-phone-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+.otp-country-select:focus,
+.otp-phone-row input:focus {
   border-color: var(--gold);
 }
 

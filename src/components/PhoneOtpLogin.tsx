@@ -1,30 +1,64 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { ArrowRight, MailCheck } from 'lucide-react'
-import { useAuth } from '../auth/AuthProvider'
-import './EmailOtpLogin.css'
+import { ArrowRight, MessageSquareCheck } from 'lucide-react'
+import {
+  dispatchPhoneVerificationOtp,
+  isPhoneNumberTaken,
+  normalizeE164,
+  verifyPhoneVerificationOtp,
+} from '../lib/accountRegistry'
+import './PhoneOtpLogin.css'
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const E164_PHONE_PATTERN = /^\+[1-9]\d{7,14}$/
 const OTP_LENGTH = 6
 const RESEND_COOLDOWN_SECONDS = 60
 
-interface EmailOtpLoginProps {
-  onVerified: (email: string) => void
+const COUNTRY_CODES = [
+  { code: '+91', label: 'IN +91' },
+  { code: '+1', label: 'US +1' },
+  { code: '+44', label: 'UK +44' },
+  { code: '+61', label: 'AU +61' },
+  { code: '+65', label: 'SG +65' },
+  { code: '+971', label: 'AE +971' },
+] as const
+
+interface PhoneOtpLoginProps {
+  onVerified: (phone: string) => void
   headingVariant?: 'modal' | 'page'
+  mode?: 'login' | 'signup' | 'phone_change'
+  excludeEmail?: string
+  title?: string
+  subtitle?: string
+  verifyButtonLabel?: string
+  onBack?: () => void
+  backLabel?: string
 }
 
-export function maskEmailAddress(email: string): string {
-  const trimmed = email.trim()
-  const atIndex = trimmed.indexOf('@')
-  if (atIndex <= 0) return trimmed
-  const local = trimmed.slice(0, atIndex)
-  const domain = trimmed.slice(atIndex)
-  if (local.length <= 2) return `${local[0]}***${domain}`
-  return `${local.slice(0, 2)}***${domain}`
+export function normalizePhoneNumber(countryCode: string, rawPhone: string): string {
+  return normalizeE164(countryCode, rawPhone)
 }
 
-export function mapOtpAuthError(error: unknown, phase: 'send' | 'verify'): string {
+export function maskPhoneNumber(phone: string): string {
+  const trimmed = phone.trim()
+  if (trimmed.length <= 6) return trimmed
+  const prefixMatch = trimmed.match(/^\+\d{1,3}/)
+  const prefix = prefixMatch ? prefixMatch[0] : ''
+  const rest = trimmed.slice(prefix.length)
+  if (rest.length <= 4) return `${prefix} ****`
+  return `${prefix} ${'*'.repeat(Math.max(4, rest.length - 4))}${rest.slice(-4)}`
+}
+
+export function mapPhoneOtpAuthError(error: unknown, phase: 'send' | 'verify'): string {
   const rawMessage = error instanceof Error ? error.message : String(error ?? '')
   const lower = rawMessage.toLowerCase()
+
+  if (
+    lower.includes('already registered') ||
+    lower.includes('already in use') ||
+    lower.includes('no registered account') ||
+    lower.includes('only be used once')
+  ) {
+    return rawMessage
+  }
 
   if (
     lower.includes('rate limit') ||
@@ -32,7 +66,7 @@ export function mapOtpAuthError(error: unknown, phase: 'send' | 'verify'): strin
     lower.includes('security purposes') ||
     lower.includes('429')
   ) {
-    return 'Too many verification requests. Please wait a minute before trying again.'
+    return 'Too many SMS verification requests. Please wait a minute before trying again.'
   }
 
   if (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('timeout')) {
@@ -43,28 +77,42 @@ export function mapOtpAuthError(error: unknown, phase: 'send' | 'verify'): strin
     if (
       lower.includes('signups not allowed') ||
       lower.includes('user not found') ||
-      lower.includes('otp_disabled')
+      lower.includes('otp_disabled') ||
+      lower.includes('phone_provider_disabled')
     ) {
-      return 'Unable to send a verification code to this email. Please check your registered email or use Password Login.'
+      return 'Unable to send an SMS code to this phone number. Check your registered number or use Password Login.'
     }
-    return 'Unable to send the verification code right now. Please try again.'
+    if (lower.includes('invalid') && lower.includes('phone')) {
+      return 'Please enter a valid mobile number with country code.'
+    }
+    return rawMessage || 'Unable to send the SMS verification code right now. Please try again.'
   }
 
   if (lower.includes('expired')) {
     return 'This verification code has expired. Please request a new code.'
   }
 
-  if (lower.includes('invalid') || lower.includes('token') || lower.includes('otp')) {
+  if (lower.includes('invalid') || lower.includes('token') || lower.includes('otp') || lower.includes('incorrect')) {
     return 'The verification code is incorrect or expired. Please check the 6 digits and try again.'
   }
 
-  return 'Verification failed. Please try again.'
+  return rawMessage || 'Phone verification failed. Please try again.'
 }
 
-export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtpLoginProps) {
-  const { configured, sendEmailOtp, verifyEmailOtp } = useAuth()
-  const [step, setStep] = useState<'email' | 'verify'>('email')
-  const [email, setEmail] = useState('')
+export function PhoneOtpLogin({
+  onVerified,
+  headingVariant = 'modal',
+  mode = 'login',
+  excludeEmail,
+  title,
+  subtitle,
+  verifyButtonLabel,
+  onBack,
+  backLabel = 'Back',
+}: PhoneOtpLoginProps) {
+  const [step, setStep] = useState<'phone' | 'verify'>('phone')
+  const [countryCode, setCountryCode] = useState<string>('+91')
+  const [phoneInput, setPhoneInput] = useState('')
   const [digits, setDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(''))
   const [cooldown, setCooldown] = useState(0)
   const [sending, setSending] = useState(false)
@@ -88,8 +136,22 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
     }
   }, [step])
 
-  const trimmedEmail = email.trim().toLowerCase()
+  const normalizedPhone = normalizePhoneNumber(countryCode, phoneInput)
   const otpValue = digits.join('')
+
+  const defaultTitle =
+    mode === 'signup'
+      ? 'Verify your mobile number'
+      : mode === 'phone_change'
+        ? 'Verify new mobile number'
+        : 'Login with Phone OTP'
+
+  const defaultSubtitle =
+    mode === 'signup'
+      ? 'Complete account creation with a 6-digit SMS OTP. Each mobile number can only be used once.'
+      : mode === 'phone_change'
+        ? 'Enter your new mobile number. We will send a 6-digit OTP to confirm it belongs to you.'
+        : 'Verify with your registered mobile number to prevent fake accounts. We will send a 6-digit SMS code.'
 
   const handleSendOtp = async (e?: FormEvent) => {
     e?.preventDefault()
@@ -97,25 +159,29 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
     setError('')
     setNotice('')
 
-    if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      setError('Please enter a valid email address.')
+    if (!E164_PHONE_PATTERN.test(normalizedPhone)) {
+      setError('Please enter a valid mobile number (8 to 15 digits with country code).')
       return
     }
 
-    if (!configured) {
-      setError('Email OTP login requires Supabase Auth to be configured. Please use Password Login or configure Supabase.')
+    if ((mode === 'signup' || mode === 'phone_change') && isPhoneNumberTaken(normalizedPhone, excludeEmail)) {
+      setError('This mobile number is already registered. Each phone number can only be used once.')
       return
     }
 
     setSending(true)
     try {
-      await sendEmailOtp(trimmedEmail)
+      const { devCode } = await dispatchPhoneVerificationOtp(normalizedPhone, { mode })
       setDigits(Array(OTP_LENGTH).fill(''))
       setStep('verify')
       setCooldown(RESEND_COOLDOWN_SECONDS)
-      setNotice('A 6-digit verification code has been sent to your email.')
+      setNotice(
+        devCode
+          ? `Verification code (Local preview): ${devCode}`
+          : 'A 6-digit SMS verification code has been sent to your phone.',
+      )
     } catch (caught) {
-      setError(mapOtpAuthError(caught, 'send'))
+      setError(mapPhoneOtpAuthError(caught, 'send'))
     } finally {
       setSending(false)
     }
@@ -126,20 +192,19 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
     setError('')
     setNotice('')
 
-    if (!configured) {
-      setError('Email OTP login requires Supabase Auth to be configured.')
-      return
-    }
-
     setSending(true)
     try {
-      await sendEmailOtp(trimmedEmail)
+      const { devCode } = await dispatchPhoneVerificationOtp(normalizedPhone, { mode })
       setDigits(Array(OTP_LENGTH).fill(''))
       setCooldown(RESEND_COOLDOWN_SECONDS)
-      setNotice('A new 6-digit verification code has been sent.')
+      setNotice(
+        devCode
+          ? `New verification code (Local preview): ${devCode}`
+          : 'A new 6-digit SMS verification code has been sent.',
+      )
       inputRefs.current[0]?.focus()
     } catch (caught) {
-      setError(mapOtpAuthError(caught, 'send'))
+      setError(mapPhoneOtpAuthError(caught, 'send'))
     } finally {
       setSending(false)
     }
@@ -158,7 +223,6 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
       return
     }
 
-    // Handle multi-digit paste or autofill into a single input
     if (cleaned.length > 1) {
       const pasted = cleaned.slice(0, OTP_LENGTH).split('')
       setDigits((prev) => {
@@ -225,64 +289,82 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
     e.preventDefault()
     if (verifying || sending) return
     setError('')
-    setNotice('')
 
     if (otpValue.length !== OTP_LENGTH || !/^\d{6}$/.test(otpValue)) {
       setError('Please enter the complete 6-digit verification code.')
       return
     }
 
-    if (!configured) {
-      setError('Email OTP login requires Supabase Auth to be configured.')
+    if ((mode === 'signup' || mode === 'phone_change') && isPhoneNumberTaken(normalizedPhone, excludeEmail)) {
+      setError('This mobile number is already registered. Each phone number can only be used once.')
       return
     }
 
     setVerifying(true)
     try {
-      await verifyEmailOtp(trimmedEmail, otpValue)
-      onVerified(trimmedEmail)
+      await verifyPhoneVerificationOtp(normalizedPhone, otpValue, mode)
+      onVerified(normalizedPhone)
     } catch (caught) {
-      setError(mapOtpAuthError(caught, 'verify'))
+      setError(mapPhoneOtpAuthError(caught, 'verify'))
     } finally {
       setVerifying(false)
     }
   }
 
-  const handleChangeEmail = () => {
+  const handleChangePhone = () => {
     if (sending || verifying) return
-    setStep('email')
+    setStep('phone')
     setDigits(Array(OTP_LENGTH).fill(''))
     setError('')
     setNotice('')
   }
 
-  if (step === 'email') {
+  if (step === 'phone') {
     return (
       <form className="otp-form" onSubmit={(e) => void handleSendOtp(e)} noValidate>
         <div className="otp-header">
           {headingVariant === 'modal' ? (
-            <h4>Login with Email OTP</h4>
+            <h4>{title ?? defaultTitle}</h4>
           ) : (
-            <h2>Login with Email OTP</h2>
+            <h2>{title ?? defaultTitle}</h2>
           )}
-          <p>Enter your registered email address and we&apos;ll send you a verification code.</p>
+          <p>{subtitle ?? defaultSubtitle}</p>
         </div>
 
-        <label className="otp-email-label">
-          Email address
-          <input
-            required
-            type="email"
-            autoComplete="email"
-            placeholder="you@domain.com"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value)
-              if (error) setError('')
-            }}
-            disabled={sending}
-          />
-        </label>
+        <div className="otp-phone-label">
+          <span>Mobile number</span>
+          <div className="otp-phone-row">
+            <select
+              aria-label="Country code"
+              className="otp-country-select"
+              value={countryCode}
+              onChange={(e) => {
+                setCountryCode(e.target.value)
+                if (error) setError('')
+              }}
+              disabled={sending}
+            >
+              {COUNTRY_CODES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <input
+              required
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              placeholder="98765 43210"
+              value={phoneInput}
+              onChange={(e) => {
+                setPhoneInput(e.target.value)
+                if (error) setError('')
+              }}
+              disabled={sending}
+            />
+          </div>
+        </div>
 
         {error && (
           <p className="auth-error" role="alert">
@@ -290,10 +372,17 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
           </p>
         )}
 
-        <button className="solid-button" type="submit" disabled={sending}>
-          {sending ? 'Sending OTP…' : 'Send OTP'}{' '}
-          {!sending && <ArrowRight size={15} strokeWidth={1.5} />}
-        </button>
+        <div className="otp-actions" style={{ justifyContent: onBack ? 'space-between' : 'flex-start' }}>
+          {onBack && (
+            <button type="button" className="otp-link-btn" onClick={onBack} disabled={sending}>
+              {backLabel}
+            </button>
+          )}
+          <button className="solid-button" type="submit" disabled={sending} style={{ flex: onBack ? '0 1 auto' : 1 }}>
+            {sending ? 'Sending SMS OTP…' : 'Send OTP'}{' '}
+            {!sending && <ArrowRight size={15} strokeWidth={1.5} />}
+          </button>
+        </div>
       </form>
     )
   }
@@ -302,24 +391,24 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
     <form className="otp-form" onSubmit={(e) => void handleVerify(e)} noValidate>
       <div className="otp-header">
         {headingVariant === 'modal' ? (
-          <h4>Verify your email</h4>
+          <h4>Verify your phone</h4>
         ) : (
-          <h2>Verify your email</h2>
+          <h2>Verify your phone</h2>
         )}
         <p>
-          Enter the 6-digit verification code sent to{' '}
-          <strong className="otp-masked-email">{maskEmailAddress(trimmedEmail)}</strong>.
+          Enter the 6-digit SMS verification code sent to{' '}
+          <strong className="otp-masked-email">{maskPhoneNumber(normalizedPhone)}</strong>.
         </p>
       </div>
 
       {notice && (
         <p className="otp-notice" role="status">
-          <MailCheck size={15} strokeWidth={1.6} aria-hidden="true" />
+          <MessageSquareCheck size={15} strokeWidth={1.6} aria-hidden="true" />
           <span>{notice}</span>
         </p>
       )}
 
-      <div className="otp-boxes" role="group" aria-label="6-digit verification code">
+      <div className="otp-boxes" role="group" aria-label="6-digit SMS verification code">
         {digits.map((digit, index) => (
           <input
             key={index}
@@ -353,7 +442,14 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
         type="submit"
         disabled={verifying || sending || otpValue.length !== OTP_LENGTH}
       >
-        {verifying ? 'Verifying…' : 'Verify & Login'}{' '}
+        {verifying
+          ? 'Verifying…'
+          : verifyButtonLabel ??
+            (mode === 'signup'
+              ? 'Verify & Create Account'
+              : mode === 'phone_change'
+                ? 'Verify & Update Phone'
+                : 'Verify & Login')}{' '}
         {!verifying && <ArrowRight size={15} strokeWidth={1.5} />}
       </button>
 
@@ -373,10 +469,10 @@ export function EmailOtpLogin({ onVerified, headingVariant = 'modal' }: EmailOtp
         <button
           type="button"
           className="otp-link-btn"
-          onClick={handleChangeEmail}
+          onClick={handleChangePhone}
           disabled={sending || verifying}
         >
-          Change email
+          Change phone number
         </button>
       </div>
     </form>

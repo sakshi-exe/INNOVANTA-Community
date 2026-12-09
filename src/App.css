@@ -89,11 +89,10 @@ a { color: inherit; text-decoration: none; }
   background: var(--purple);
 }
 
-.navbar { height: 64px; padding: 0 28px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.14); }
+.navbar { height: 64px; padding: 0 28px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.14); }
 .logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; }
 .logo img { width: 48px; height: 48px; object-fit: contain; display: block; background: transparent; border: none; clip-path: inset(18% 0 28% 0); }
-.nav-links { display: flex; align-items: center; justify-content: center; justify-self: center; gap: 2px; min-width: 0; }
-.nav-actions { justify-self: end; gap: 8px; }
+.nav-links { display: flex; align-items: center; justify-content: center; justify-self: center; gap: 2px; min-width: 0; max-width: 100%; overflow: hidden; }
 .nav-link {
   position: relative;
   display: inline-flex;
@@ -134,7 +133,7 @@ a { color: inherit; text-decoration: none; }
 .nav-link.active::after {
   transform: scaleX(1);
 }
-.nav-actions { display:flex; justify-content:flex-end; align-items:center; gap:12px; flex-wrap:nowrap; }
+.nav-actions { display:flex; justify-content:flex-end; align-items:center; justify-self:end; gap:10px; flex-wrap:nowrap; flex-shrink:0; }
 .nav-actions a, .nav-actions button { white-space:nowrap; }
 .nav-menu-toggle { display: none; }
 .nav-drawer-backdrop {
@@ -426,10 +425,12 @@ footer { position:relative; z-index:2; border-top: 1px solid #352b25; padding: 3
 .sr-only-honeypot { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .route-loading { min-height: 45vh; display: grid; place-items: center; font: 500 12px var(--mono); color: var(--muted); }
 
-@media (max-width:900px) {
-  .navbar { grid-template-columns:1fr auto; gap:12px; }
+@media (max-width:1120px) {
+  .navbar { grid-template-columns:auto 1fr; gap:12px; }
   .nav-links { display:none; }
   .nav-menu-toggle { display:grid; }
+}
+@media (max-width:900px) {
   .hero { min-height:590px; }.hero h1 { letter-spacing:2px; }.parallax-infinity-wrap { width:115vw; }.hero-copy > p { max-width:520px; }
   .intro,.feature-section { grid-template-columns:1fr; }.intro-text { max-width:650px; }.pillar-grid { grid-template-columns:repeat(2,1fr); }.orbital-card { height:430px; }.event-preview { grid-template-columns:1fr; }.poster-card { border-right:0; border-bottom:1px solid var(--border); }.event-row { grid-template-columns:200px 1fr; }.event-row button { grid-column:2; justify-self:start; }.about-grid,.benefit-grid { grid-template-columns:1fr; }.about-card,.benefit-card { border-right:0; }.join-banner { margin-inline:28px; }
   .footer-inner { grid-template-columns: 1fr; gap: 28px; }
@@ -1065,7 +1066,7 @@ html.theme-transitioning .pillar-card {
 /* Role-Based Access Pill & Guard */
 .user-pill { display:inline-flex; align-items:center; gap:6px; max-width:136px; overflow:hidden; }
 .user-pill > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-@media (max-width: 1360px) { .user-pill { display:none; } .nav-link { padding: 6px 8px; font-size: 12.5px; } }
+@media (max-width: 1280px) { .nav-link { padding: 6px 7px; font-size: 12.5px; } }
 @media (max-width: 600px) { .navbar .user-pill { display:none; } }
 .role-tag { font-style:normal; font:500 10px var(--mono); padding:2px 6px; border-radius:4px; border:1px solid var(--border); color:var(--muted); background:var(--bg); }
 .role-tag.role-admin { color:#28705c; border-color:color-mix(in srgb, #28705c 45%, var(--border)); }

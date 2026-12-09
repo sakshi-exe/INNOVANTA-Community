@@ -37,6 +37,9 @@ const CommunityPage = lazy(() =>
 const AdminCommandCenter = lazy(() =>
   import('./components/admin/AdminCommandCenter').then((m) => ({ default: m.AdminCommandCenter })),
 )
+const AccountSection = lazy(() =>
+  import('./components/AccountSection').then((m) => ({ default: m.AccountSection })),
+)
 const LoginPage = lazy(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.LoginPage })),
 )
@@ -274,12 +277,17 @@ function Navbar({
           </motion.button>
           {user ? (
             <>
-              <span className="user-pill" title={`${user.email} (${formatRoleLabel(normalizeRole(user.role))})`}>
+              <Link
+                to="/account"
+                className="user-pill"
+                style={{ textDecoration: 'none' }}
+                title={`${user.email} · Manage account`}
+              >
                 <span>{user.name}</span>
                 <em className={`role-tag role-${normalizeRole(user.role)}`}>
                   {formatRoleLabel(normalizeRole(user.role))}
                 </em>
-              </span>
+              </Link>
               <button type="button" className="outline-button" onClick={onLogout}>
                 Log out
               </button>
@@ -339,6 +347,16 @@ function Navbar({
                   <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
                 </NavLink>
               ))}
+              {user && (
+                <NavLink
+                  to="/account"
+                  className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
+                  onClick={() => setMobileMenuPath(null)}
+                >
+                  <span>Account &amp; Verification</span>
+                  <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
+                </NavLink>
+              )}
             </motion.nav>
           </>
         )}
@@ -908,6 +926,10 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     title: 'Admin Command Center — INNOVANTA',
     description: 'Manage INNOVANTA events, projects, applications, and community broadcasts.',
   },
+  '/account': {
+    title: 'Account & Verification — INNOVANTA',
+    description: 'Update your email ID freely or change your verified mobile number via OTP.',
+  },
   '/login': {
     title: 'Log In — INNOVANTA',
     description: 'Sign in to your INNOVANTA member or builder account.',
@@ -1003,9 +1025,11 @@ function ProtectedRoute({
 function AnimatedRoutes({
   user,
   onOpenLogin,
+  onUpdateUser,
 }: {
   user: AuthUser | null
   onOpenLogin: () => void
+  onUpdateUser: (nextUser: AuthUser) => void
 }) {
   const location = useLocation()
   const role = user ? normalizeRole(user.role) : undefined
@@ -1039,6 +1063,14 @@ function AnimatedRoutes({
               element={
                 <ProtectedRoute user={user} allowedRoles={['admin']} onOpenLogin={onOpenLogin}>
                   <AdminHub user={user} />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/account"
+              element={
+                <ProtectedRoute user={user} allowedRoles={['member', 'builder', 'admin']} onOpenLogin={onOpenLogin}>
+                  {user ? <AccountSection user={user} onUpdateUser={onUpdateUser} /> : null}
                 </ProtectedRoute>
               }
             />
@@ -1187,6 +1219,7 @@ function AppShellContent() {
           setLoginRequested(true)
           setEventsGateDismissed(false)
         }}
+        onUpdateUser={handleAuthSuccess}
       />
       <Footer onOpenSearch={() => setSearchOpen(true)} />
     </>

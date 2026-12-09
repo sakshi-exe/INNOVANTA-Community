@@ -2,13 +2,19 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, X } from 'lucide-react'
 import {
-  ACCOUNTS_STORAGE_KEY,
   normalizeRole,
   type AuthUser,
   type UserRole,
 } from './AuthModal'
-import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
-import { EmailOtpLogin } from './EmailOtpLogin'
+import {
+  findAccountByEmail,
+  findAccountByPhone,
+  loadStoredAccounts,
+  normalizeEmail,
+  registerVerifiedAccount,
+} from '../lib/accountRegistry'
+import { loadAuthorizedAdminEmails } from '../lib/clubStore'
+import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
 
 interface LoginGateProps {
   open: boolean
@@ -48,12 +54,19 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<UserRole>('builder')
   const [error, setError] = useState('')
+  const [pendingSignup, setPendingSignup] = useState<{
+    name: string
+    email: string
+    role: UserRole
+    password: string
+  } | null>(null)
 
   if (!open) return null
 
   const switchMode = (next: 'login' | 'signup') => {
     setMode(next)
     setGoogleMode(false)
+    setPendingSignup(null)
     setError('')
     if (next === 'signup') setLoginMethod('password')
   }
@@ -61,7 +74,7 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
-    const trimmedEmail = email.trim().toLowerCase()
+    const trimmedEmail = normalizeEmail(email)
     const trimmedName = name.trim()
 
     if (!trimmedEmail) {
@@ -88,18 +101,15 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
       return
     }
 
-    ensureDefaultAdminAccounts(ACCOUNTS_STORAGE_KEY)
-    let accounts: Array<AuthUser & { password: string }> = []
-    try {
-      const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
-      if (raw) accounts = JSON.parse(raw)
-    } catch {
-      accounts = []
-    }
+    const accounts = loadStoredAccounts()
 
     if (mode === 'signup') {
       if (!trimmedName) {
         setError('Please enter your full name.')
+        return
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setError('Please enter a valid email address.')
         return
       }
       if (password.length < 6) {
@@ -112,28 +122,21 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
           : role === 'builder'
             ? 'builder'
             : 'member'
-      if (accounts.some((a) => a.email === trimmedEmail)) {
+      if (findAccountByEmail(trimmedEmail)) {
         setError('An account with this email already exists. Switch to Log in.')
         return
       }
-      const created: AuthUser & { password: string } = {
+      setPendingSignup({
         name: trimmedName,
         email: trimmedEmail,
         role: signupRole,
-        provider: 'email',
         password,
-      }
-      try {
-        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify([...accounts, created]))
-      } catch {
-        // ignore
-      }
-      onSuccess({ name: created.name, email: created.email, role: created.role, provider: 'email' })
+      })
       return
     }
 
     // Login mode
-    const found = accounts.find((a) => a.email === trimmedEmail)
+    const found = accounts.find((a) => normalizeEmail(a.email) === trimmedEmail)
     if (!found) {
       setError('No account found for this email. Please sign up first.')
       return
@@ -150,10 +153,39 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
     const loggedIn: AuthUser = {
       name: found.name,
       email: found.email,
+      phone: found.phone,
+      phoneVerified: found.phoneVerified,
       role: resolvedRole,
       provider: found.provider ?? 'email',
     }
     onSuccess(loggedIn)
+  }
+
+  const handleVerifiedSignupPhone = (verifiedPhone: string) => {
+    if (!pendingSignup) return
+    setError('')
+    const res = registerVerifiedAccount({
+      name: pendingSignup.name,
+      email: pendingSignup.email,
+      phone: verifiedPhone,
+      phoneVerified: true,
+      role: pendingSignup.role,
+      provider: 'email',
+      password: pendingSignup.password,
+    })
+    if (!res.ok || !res.account) {
+      setError(res.error ?? 'Could not complete account registration.')
+      return
+    }
+    setPendingSignup(null)
+    onSuccess({
+      name: res.account.name,
+      email: res.account.email,
+      phone: res.account.phone,
+      phoneVerified: true,
+      role: res.account.role,
+      provider: 'phone',
+    })
   }
 
   return (
@@ -244,7 +276,7 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
                   setError('')
                 }}
               >
-                Email OTP Login
+                Phone OTP Login
               </button>
             </div>
           )}
@@ -284,15 +316,37 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             </div>
           )}
 
-          {!googleMode && mode === 'login' && loginMethod === 'otp' ? (
-            <EmailOtpLogin
+          {!googleMode && mode === 'signup' && pendingSignup ? (
+            <>
+              {error && <p className="auth-error">{error}</p>}
+              <PhoneOtpLogin
+                headingVariant="modal"
+                mode="signup"
+                onBack={() => {
+                  setPendingSignup(null)
+                  setError('')
+                }}
+                backLabel="Edit details"
+                onVerified={handleVerifiedSignupPhone}
+              />
+            </>
+          ) : !googleMode && mode === 'login' && loginMethod === 'otp' ? (
+            <PhoneOtpLogin
               headingVariant="modal"
-              onVerified={(verifiedEmail) => {
+              mode="login"
+              onVerified={(verifiedPhone) => {
+                const matched = findAccountByPhone(verifiedPhone)
+                const resolvedEmail = matched?.email || verifiedPhone
+                const isAuthorizedAdmin = matched?.email
+                  ? loadAuthorizedAdminEmails().includes(normalizeEmail(matched.email))
+                  : false
                 onSuccess({
-                  name: verifiedEmail.split('@')[0] || 'Member',
-                  email: verifiedEmail,
-                  role: loadAuthorizedAdminEmails().includes(verifiedEmail) ? 'admin' : 'member',
-                  provider: 'email',
+                  name: matched?.name || maskPhoneNumber(verifiedPhone),
+                  email: resolvedEmail,
+                  phone: verifiedPhone,
+                  phoneVerified: true,
+                  role: isAuthorizedAdmin ? 'admin' : matched?.role ?? 'member',
+                  provider: 'phone',
                 })
               }}
             />

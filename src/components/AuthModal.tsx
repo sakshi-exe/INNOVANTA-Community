@@ -3,16 +3,25 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, CheckCircle2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
-import { EmailOtpLogin } from './EmailOtpLogin'
+import {
+  findAccountByEmail,
+  findAccountByPhone,
+  loadStoredAccounts,
+  normalizeEmail,
+  registerVerifiedAccount,
+} from '../lib/accountRegistry'
+import { loadAuthorizedAdminEmails } from '../lib/clubStore'
+import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
 
 export type UserRole = 'member' | 'builder' | 'admin'
 
 export interface AuthUser {
   name: string
   email: string
+  phone?: string
+  phoneVerified?: boolean
   role: UserRole
-  provider?: 'google' | 'email'
+  provider?: 'google' | 'email' | 'phone'
 }
 
 interface AuthModalProps {
@@ -65,12 +74,19 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const [pendingSignup, setPendingSignup] = useState<{
+    name: string
+    email: string
+    role: UserRole
+    password: string
+  } | null>(null)
 
   useEffect(() => {
     setError('')
     setDone(false)
     setPassword('')
     setSubmitting(false)
+    setPendingSignup(null)
     if (mode === 'signup') {
       setLoginMethod('password')
     }
@@ -82,25 +98,22 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
     e.preventDefault()
     if (submitting) return
     setError('')
-    const trimmedEmail = email.trim().toLowerCase()
+    const trimmedEmail = normalizeEmail(email)
 
     if (!trimmedEmail || !password.trim()) {
       setError('Please enter your email and password.')
       return
     }
 
-    ensureDefaultAdminAccounts(ACCOUNTS_STORAGE_KEY)
-    let accounts: Array<AuthUser & { password: string }> = []
-    try {
-      const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
-      if (raw) accounts = JSON.parse(raw)
-    } catch {
-      accounts = []
-    }
+    const accounts = loadStoredAccounts()
 
     if (mode === 'signup') {
       if (!name.trim()) {
         setError('Please enter your full name.')
+        return
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setError('Please enter a valid email address.')
         return
       }
       if (password.length < 6) {
@@ -113,25 +126,16 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
           : role === 'builder'
             ? 'builder'
             : 'member'
-      const existing = accounts.find((a) => a.email === trimmedEmail)
-      if (existing) {
+      if (findAccountByEmail(trimmedEmail)) {
         setError('An account with this email already exists. Try logging in.')
         return
       }
-      const newUser: AuthUser & { password: string } = {
+      setPendingSignup({
         name: name.trim(),
         email: trimmedEmail,
         role: signupRole,
-        provider: 'email',
         password,
-      }
-      try {
-        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify([...accounts, newUser]))
-      } catch {
-        // ignore storage errors
-      }
-      setDone(true)
-      onSuccess({ name: newUser.name, email: newUser.email, role: newUser.role, provider: 'email' })
+      })
       return
     }
 
@@ -140,10 +144,13 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
       setSubmitting(true)
       try {
         await supaAuth.signIn(trimmedEmail, password)
+        const existingLocal = findAccountByEmail(trimmedEmail)
         setDone(true)
         onSuccess({
-          name: trimmedEmail.split('@')[0] || 'Member',
+          name: existingLocal?.name || trimmedEmail.split('@')[0] || 'Member',
           email: trimmedEmail,
+          phone: existingLocal?.phone,
+          phoneVerified: existingLocal?.phoneVerified,
           role: loadAuthorizedAdminEmails().includes(trimmedEmail) ? 'admin' : 'member',
           provider: 'email',
         })
@@ -155,7 +162,7 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
       return
     }
 
-    const found = accounts.find((a) => a.email === trimmedEmail)
+    const found = accounts.find((a) => normalizeEmail(a.email) === trimmedEmail)
     if (!found) {
       setError('No account found for this email. Please sign up first.')
       return
@@ -172,11 +179,48 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
     const loggedInUser: AuthUser = {
       name: found.name,
       email: found.email,
+      phone: found.phone,
+      phoneVerified: found.phoneVerified,
       role: resolvedRole,
       provider: found.provider ?? 'email',
     }
     setDone(true)
     onSuccess(loggedInUser)
+  }
+
+  const handleVerifiedSignupPhone = async (verifiedPhone: string) => {
+    if (!pendingSignup) return
+    setError('')
+    const res = registerVerifiedAccount({
+      name: pendingSignup.name,
+      email: pendingSignup.email,
+      phone: verifiedPhone,
+      phoneVerified: true,
+      role: pendingSignup.role,
+      provider: 'email',
+      password: pendingSignup.password,
+    })
+    if (!res.ok || !res.account) {
+      setError(res.error ?? 'Could not complete account registration.')
+      return
+    }
+    if (supaAuth.configured) {
+      try {
+        await supaAuth.signUp(pendingSignup.name, pendingSignup.email, pendingSignup.password)
+      } catch {
+        // Local verified record saved; Supabase email signup is best-effort if already verified by phone
+      }
+    }
+    setPendingSignup(null)
+    setDone(true)
+    onSuccess({
+      name: res.account.name,
+      email: res.account.email,
+      phone: res.account.phone,
+      phoneVerified: true,
+      role: res.account.role,
+      provider: 'phone',
+    })
   }
 
   return (
@@ -265,23 +309,45 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
                       setError('')
                     }}
                   >
-                    Email OTP Login
+                    Phone OTP Login
                   </button>
                 </div>
               )}
 
               <h3>{mode === 'login' ? 'Log in to INNOVANTA' : 'Create your account'}</h3>
 
-              {mode === 'login' && loginMethod === 'otp' ? (
-                <EmailOtpLogin
+              {mode === 'signup' && pendingSignup ? (
+                <>
+                  {error && <p className="auth-error" role="alert">{error}</p>}
+                  <PhoneOtpLogin
+                    headingVariant="modal"
+                    mode="signup"
+                    onBack={() => {
+                      setPendingSignup(null)
+                      setError('')
+                    }}
+                    backLabel="Edit details"
+                    onVerified={(verifiedPhone) => void handleVerifiedSignupPhone(verifiedPhone)}
+                  />
+                </>
+              ) : mode === 'login' && loginMethod === 'otp' ? (
+                <PhoneOtpLogin
                   headingVariant="modal"
-                  onVerified={(verifiedEmail) => {
+                  mode="login"
+                  onVerified={(verifiedPhone) => {
+                    const matched = findAccountByPhone(verifiedPhone)
+                    const resolvedEmail = matched?.email || verifiedPhone
+                    const isAuthorizedAdmin = matched?.email
+                      ? loadAuthorizedAdminEmails().includes(normalizeEmail(matched.email))
+                      : false
                     setDone(true)
                     onSuccess({
-                      name: verifiedEmail.split('@')[0] || 'Member',
-                      email: verifiedEmail,
-                      role: loadAuthorizedAdminEmails().includes(verifiedEmail) ? 'admin' : 'member',
-                      provider: 'email',
+                      name: matched?.name || maskPhoneNumber(verifiedPhone),
+                      email: resolvedEmail,
+                      phone: verifiedPhone,
+                      phoneVerified: true,
+                      role: isAuthorizedAdmin ? 'admin' : matched?.role ?? 'member',
+                      provider: 'phone',
                     })
                   }}
                 />
