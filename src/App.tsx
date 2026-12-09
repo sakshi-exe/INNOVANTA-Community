@@ -61,6 +61,12 @@ import {
   loadOpportunities,
 } from './lib/clubStore'
 import { isSupabaseConfigured } from './lib/supabase'
+import {
+  purgeLegacyAuthStorage,
+  resolveAdminAccess,
+  resolveIdentity,
+  type AdminAccess,
+} from './auth/identity'
 import { opportunityCategories } from './data/opportunities'
 import {
   aboutMission,
@@ -975,14 +981,36 @@ function ScrollToTop() {
 function ProtectedRoute({
   user,
   allowedRoles,
+  access,
   onOpenLogin,
   children,
 }: {
   user: AuthUser | null
   allowedRoles?: UserRole[]
+  /** Trusted authorization verdict computed from the Supabase session and profile. */
+  access?: AdminAccess
   onOpenLogin: () => void
   children: React.ReactNode
 }) {
+  if (access && !access.allowed) {
+    return (
+      <PageTitle
+        eyebrow="Role-based access"
+        title="Access restricted"
+        intro={access.message}
+      >
+        <div className="empty-state">
+          <Lock size={32} strokeWidth={1.5} />
+          <h2>Admin workspace unavailable</h2>
+          <p>{access.message}</p>
+          <button type="button" className="solid-button" onClick={onOpenLogin}>
+            Log in or sign up <ArrowRight size={15} strokeWidth={1.5} />
+          </button>
+        </div>
+      </PageTitle>
+    )
+  }
+
   if (!user) {
     return (
       <PageTitle
@@ -1024,10 +1052,12 @@ function ProtectedRoute({
 
 function AnimatedRoutes({
   user,
+  adminAccess,
   onOpenLogin,
   onUpdateUser,
 }: {
   user: AuthUser | null
+  adminAccess: AdminAccess
   onOpenLogin: () => void
   onUpdateUser: (nextUser: AuthUser) => void
 }) {
@@ -1061,7 +1091,12 @@ function AnimatedRoutes({
             <Route
               path="/admin"
               element={
-                <ProtectedRoute user={user} allowedRoles={['admin']} onOpenLogin={onOpenLogin}>
+                <ProtectedRoute
+                  user={user}
+                  allowedRoles={['admin']}
+                  access={adminAccess}
+                  onOpenLogin={onOpenLogin}
+                >
                   <AdminHub user={user} />
                 </ProtectedRoute>
               }
@@ -1094,7 +1129,9 @@ function AppShellContent() {
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const supaAuth = useAuth()
+  const legacySessionEnabled = !isSupabaseConfigured()
   const [localUser, setLocalUser] = useState<AuthUser | null>(() => {
+    if (!legacySessionEnabled) return null
     try {
       const saved = localStorage.getItem('innovanta-session-v1')
       return saved ? (JSON.parse(saved) as AuthUser) : null
@@ -1102,6 +1139,12 @@ function AppShellContent() {
       return null
     }
   })
+
+  // Drop any legacy client-side session/admin keys left in browsers that used
+  // the pre-Supabase auth flow; they must never authorize anything again.
+  useEffect(() => {
+    if (isSupabaseConfigured()) purgeLegacyAuthStorage()
+  }, [])
 
   useEffect(() => {
     if (location.pathname !== '/events') {
@@ -1120,33 +1163,33 @@ function AppShellContent() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const user: AuthUser | null =
-    isSupabaseConfigured() && supaAuth.user
-      ? {
-          name:
-            supaAuth.profile?.full_name ||
-            supaAuth.user.email?.split('@')[0] ||
-            'Member',
-          email: supaAuth.user.email ?? '',
-          role: normalizeRole(supaAuth.profile?.role),
-          provider: 'email',
-        }
-      : localUser
+  // Admin authorization is resolved from the Supabase session and the profile row
+  // loaded under RLS. It fails closed, so a forged localStorage session cannot
+  // unlock /admin.
+  const adminAccess = resolveAdminAccess({
+    configured: supaAuth.configured,
+    error: supaAuth.error,
+    user: supaAuth.user,
+    profile: supaAuth.profile,
+  })
+
+  // The trusted Supabase identity wins whenever a backend is configured; the
+  // legacy localStorage session is only a local demo fallback.
+  const user: AuthUser | null = isSupabaseConfigured()
+    ? resolveIdentity(supaAuth.user, supaAuth.profile)
+    : localUser
 
   const handleAuthSuccess = (nextUser: AuthUser) => {
     const normalized: AuthUser = { ...nextUser, role: normalizeRole(nextUser.role) }
     setLocalUser(normalized)
     setEventsGateDismissed(true)
     setLoginRequested(false)
-    try {
-      localStorage.setItem('innovanta-session-v1', JSON.stringify(normalized))
-      if (normalized.role === 'admin') {
-        sessionStorage.setItem('innovanta-admin-unlocked', 'true')
-      } else {
-        sessionStorage.removeItem('innovanta-admin-unlocked')
+    if (!isSupabaseConfigured()) {
+      try {
+        localStorage.setItem('innovanta-session-v1', JSON.stringify(normalized))
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
   }
 
@@ -1215,6 +1258,7 @@ function AppShellContent() {
       <SiteAssistant isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')} />
       <AnimatedRoutes
         user={user}
+        adminAccess={adminAccess}
         onOpenLogin={() => {
           setLoginRequested(true)
           setEventsGateDismissed(false)
