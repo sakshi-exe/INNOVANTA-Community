@@ -390,3 +390,110 @@
   .studio-form-grid,
   .studio-dept-grid { grid-template-columns: 1fr; }
 }
+
+/* Site Control / Kill Switches */
+.site-control-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.site-control-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.site-control-card.is-off {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+}
+.site-control-card.is-warning {
+  border-color: color-mix(in srgb, var(--gold) 65%, var(--border));
+  background: color-mix(in srgb, var(--gold) 7%, var(--bg));
+}
+.site-control-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.site-control-top strong {
+  display: block;
+  font: 600 14px var(--heading);
+  color: var(--text);
+}
+.site-control-surface {
+  display: block;
+  margin-top: 2px;
+  font: 500 11px var(--mono);
+  color: var(--muted);
+}
+.site-control-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.site-control-source,
+.site-control-state {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 10px var(--mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  border: 1px solid var(--border);
+}
+.site-control-source {
+  color: var(--muted);
+  background: var(--card);
+}
+.site-control-source.source-env {
+  color: #e58b80;
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+}
+.site-control-source.source-supabase {
+  color: var(--gold);
+  border-color: color-mix(in srgb, var(--gold) 50%, var(--border));
+}
+.site-control-source.source-local {
+  color: var(--purple);
+  border-color: color-mix(in srgb, var(--purple) 50%, var(--border));
+}
+.site-control-state.is-true {
+  color: #28705c;
+  border-color: color-mix(in srgb, #28705c 45%, var(--border));
+}
+.site-control-state.is-false {
+  color: var(--muted);
+}
+.site-control-desc {
+  margin: 0;
+  color: var(--muted);
+  font: 400 12px/1.55 var(--heading);
+}
+.site-control-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.site-control-env {
+  font: 500 10px var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.site-control-foot .solid-button,
+.site-control-foot .outline-button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 11px;
+}
+@media (max-width: 960px) {
+  .site-control-grid { grid-template-columns: 1fr; }
+}

@@ -115,6 +115,14 @@ import {
   updateCommunityTeam,
 } from '../../lib/communityMembers'
 import { isSupabaseConfigured } from '../../lib/supabase'
+import {
+  resetAllSiteFeatureFlags,
+  setSiteFeatureFlag,
+  SITE_FEATURE_CATALOG,
+  useSiteControl,
+  type SiteFeatureKey,
+  type SiteFeatureSource,
+} from '../../lib/siteControl'
 import { CheckInDesk } from '../CheckInDesk'
 import { AdminDashboard } from './AdminDashboard'
 import './admin.css'
@@ -162,8 +170,10 @@ export function AdminCommandCenter({
   adminName?: string
   adminEmail?: string
 }) {
-  const { profile } = useAuth()
+  const { profile, user } = useAuth()
   const isAdmin = profile?.role === 'admin'
+  const siteFlags = useSiteControl()
+  const [siteControlBusyKey, setSiteControlBusyKey] = useState<string | null>(null)
   const [tab, setTab] = useState<StudioTab>('overview')
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(loadUpcomingEvents)
   const [past, setPast] = useState<PastEventHighlight[]>(loadPastEvents)
@@ -363,6 +373,50 @@ export function AdminCommandCenter({
     }
     await dispatchClubWebhook(`🔔 **INNOVANTA Admin Studio:** Test notification from ${actor}`)
     notify('Dispatched test webhook', 'Club', 'Sent test webhook notification')
+  }
+
+  const formatSourceLabel = (source: SiteFeatureSource): string => {
+    if (source === 'env') return 'Env'
+    if (source === 'supabase') return 'Supabase'
+    if (source === 'local') return 'Local'
+    return 'Default'
+  }
+
+  const handleToggleSiteFlag = async (key: SiteFeatureKey, label: string) => {
+    const current = siteFlags[key]
+    if (current.source === 'env') {
+      setToast(`${label} is locked off by an environment kill switch.`)
+      return
+    }
+    const nextEnabled = !current.enabled
+    setSiteControlBusyKey(key)
+    try {
+      const { syncedRemote } = await setSiteFeatureFlag(key, nextEnabled, user?.id)
+      const modeWord = key === 'maintenanceMode'
+        ? nextEnabled ? 'activated' : 'deactivated'
+        : nextEnabled ? 'enabled' : 'disabled'
+      notify(
+        `${label} ${modeWord}${syncedRemote ? ' (synced to Supabase)' : ' (saved locally)'}`,
+        'Club',
+        `Site Control: ${label} -> ${nextEnabled ? 'ON' : 'OFF'}`,
+      )
+    } finally {
+      setSiteControlBusyKey(null)
+    }
+  }
+
+  const handleResetSiteFlags = async () => {
+    setSiteControlBusyKey('__reset__')
+    try {
+      const { syncedRemote } = await resetAllSiteFeatureFlags(user?.id)
+      notify(
+        `Reset all Site Control flags to defaults${syncedRemote ? ' (synced to Supabase)' : ''}`,
+        'Club',
+        'Site Control: reset all flags to defaults',
+      )
+    } finally {
+      setSiteControlBusyKey(null)
+    }
   }
 
   const notify = (msg: string, area: AdminAuditEntry['area'], action: string) => {
@@ -1406,6 +1460,92 @@ export function AdminCommandCenter({
                       )
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* Site Control / Kill Switches */}
+              <div className="studio-panel" style={{ marginTop: 24 }}>
+                <div className="studio-panel-head">
+                  <div>
+                    <span className="eyebrow">SITE CONTROL &amp; KILL SWITCHES</span>
+                    <h2>Feature Flags &amp; Maintenance</h2>
+                    <p className="studio-muted">
+                      Toggle individual features on or off without redeploying. Resolution priority: Env kill switch &gt;
+                      Supabase &gt; Local override &gt; Default.
+                    </p>
+                  </div>
+                  <div className="studio-item-actions">
+                    <button
+                      type="button"
+                      className="outline-button"
+                      disabled={siteControlBusyKey !== null}
+                      onClick={() => void handleResetSiteFlags()}
+                    >
+                      <RotateCcw size={14} /> Reset to defaults
+                    </button>
+                  </div>
+                </div>
+                <div className="site-control-grid">
+                  {SITE_FEATURE_CATALOG.map((item) => {
+                    const resolution = siteFlags[item.key]
+                    const isEnvLocked = resolution.source === 'env'
+                    const isBusy = siteControlBusyKey === item.key || siteControlBusyKey === '__reset__'
+                    const isMaintenance = item.key === 'maintenanceMode'
+                    const activeState = resolution.enabled
+                    const stateLabel = isMaintenance
+                      ? activeState ? 'Active' : 'Off'
+                      : activeState ? 'Enabled' : 'Disabled'
+                    return (
+                      <div
+                        key={item.key}
+                        className={`site-control-card ${
+                          isMaintenance
+                            ? activeState ? 'is-warning' : ''
+                            : activeState ? 'is-on' : 'is-off'
+                        }`}
+                      >
+                        <div className="site-control-top">
+                          <div>
+                            <strong>{item.label}</strong>
+                            <span className="site-control-surface">{item.surface}</span>
+                          </div>
+                          <div className="site-control-badges">
+                            <span className={`site-control-source source-${resolution.source}`}>
+                              {formatSourceLabel(resolution.source)}
+                            </span>
+                            <span className={`site-control-state ${activeState ? 'is-true' : 'is-false'}`}>
+                              {stateLabel}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="site-control-desc">{item.description}</p>
+                        <div className="site-control-foot">
+                          <code className="site-control-env" title="Hard kill-switch environment variable">
+                            {item.envVar}=true
+                          </code>
+                          <button
+                            type="button"
+                            className={activeState && !isMaintenance ? 'outline-button' : 'solid-button'}
+                            disabled={isEnvLocked || isBusy}
+                            title={
+                              isEnvLocked
+                                ? `Locked by ${item.envVar}=true in environment variables`
+                                : `Toggle ${item.label}`
+                            }
+                            onClick={() => void handleToggleSiteFlag(item.key, item.label)}
+                          >
+                            {isEnvLocked
+                              ? 'Locked by Env'
+                              : isBusy
+                                ? 'Updating…'
+                                : activeState
+                                  ? 'Turn off'
+                                  : 'Turn on'}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
 

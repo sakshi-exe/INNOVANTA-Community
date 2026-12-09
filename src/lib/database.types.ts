@@ -437,6 +437,30 @@ export interface Database {
           updated_at?: string
         }
       >
+      site_feature_flags: Table<
+        {
+          key: string
+          enabled: boolean
+          description: string
+          updated_by: string | null
+          created_at: string
+          updated_at: string
+        },
+        {
+          key: string
+          enabled: boolean
+          description?: string
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        },
+        {
+          enabled?: boolean
+          description?: string
+          updated_by?: string | null
+          updated_at?: string
+        }
+      >
     }
     Views: {
       community_members_public: Table<

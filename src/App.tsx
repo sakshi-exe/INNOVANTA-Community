@@ -10,8 +10,10 @@ import {
 import { IntroSplash } from './components/IntroSplash'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
 import { SiteAssistant } from './components/SiteAssistant'
+import { FeatureBoundary } from './components/FeatureBoundary'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { ProtectedRoute as AuthProtectedRoute } from './auth/ProtectedRoute'
+import { useSiteControl, useSiteFeature } from './lib/siteControl'
 import {
   getAnalyticsConsent,
   isDoNotTrackEnabled,
@@ -98,7 +100,9 @@ function Blueprint({ children, className = '' }: { children?: React.ReactNode; c
   return (
     <div className={`blueprint ${className}`}>
       <div className="grain" />
-      <InteractiveBlueprintCanvas />
+      <FeatureBoundary feature="blueprintCanvas" silent>
+        <InteractiveBlueprintCanvas />
+      </FeatureBoundary>
       {children}
     </div>
   )
@@ -152,6 +156,7 @@ function Navbar({
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
   const [logoutError, setLogoutError] = useState('')
+  const { enabled: globalSearchEnabled } = useSiteFeature('globalSearch')
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -234,15 +239,17 @@ function Navbar({
           ))}
         </nav>
         <div className="nav-actions">
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onOpenSearch}
-            aria-label="Search website (Ctrl+K)"
-            title="Search website (Ctrl+K)"
-          >
-            <Search size={16} strokeWidth={1.6} />
-          </button>
+          {globalSearchEnabled && (
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onOpenSearch}
+              aria-label="Search website (Ctrl+K)"
+              title="Search website (Ctrl+K)"
+            >
+              <Search size={16} strokeWidth={1.6} />
+            </button>
+          )}
           <motion.button
             className="icon-button theme-toggle"
             onClick={toggleTheme}
@@ -325,7 +332,9 @@ function Home() {
   return <>
     <div className="home-motion-bg blueprint" aria-hidden="true">
       <div className="grain" />
-      <InteractiveBlueprintCanvas />
+      <FeatureBoundary feature="blueprintCanvas" silent>
+        <InteractiveBlueprintCanvas />
+      </FeatureBoundary>
     </div>
     <section className="hero home-hero-surface">
       <div className="parallax-infinity-wrap">
@@ -761,6 +770,7 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const [subscribed, setSubscribed] = useState(false)
   const [analyticsOn, setAnalyticsOn] = useState(() => getAnalyticsConsent())
   const dntActive = isDoNotTrackEnabled()
+  const { enabled: globalSearchEnabled } = useSiteFeature('globalSearch')
 
   const handleSubscribe = (e: React.FormEvent) => {
     e.preventDefault()
@@ -789,23 +799,28 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
             A student-led ecosystem building ideas into engineering, design, and ventures.
           </p>
           <span className="footer-news-label">Community Dispatch</span>
-          {subscribed ? (
-            <p className="footer-news-ok">Subscribed to INNOVANTA community updates.</p>
-          ) : (
-            <form className="footer-newsletter" onSubmit={handleSubscribe}>
-              <input
-                type="email"
-                required
-                aria-label="Subscribe to INNOVANTA newsletter"
-                placeholder="you@domain.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <button type="submit" className="outline-button">
-                Subscribe <ArrowRight size={13} />
-              </button>
-            </form>
-          )}
+          <FeatureBoundary
+            feature="newsletter"
+            fallback={<p className="footer-tagline">Newsletter signups are temporarily paused.</p>}
+          >
+            {subscribed ? (
+              <p className="footer-news-ok">Subscribed to INNOVANTA community updates.</p>
+            ) : (
+              <form className="footer-newsletter" onSubmit={handleSubscribe}>
+                <input
+                  type="email"
+                  required
+                  aria-label="Subscribe to INNOVANTA newsletter"
+                  placeholder="you@domain.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <button type="submit" className="outline-button">
+                  Subscribe <ArrowRight size={13} />
+                </button>
+              </form>
+            )}
+          </FeatureBoundary>
         </div>
 
         <div className="footer-links">
@@ -858,7 +873,7 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
           <a className="footer-contact-link" href="mailto:hello@innovanta.org">
             <Mail size={15} strokeWidth={1.7} /> hello@innovanta.org
           </a>
-          {onOpenSearch && (
+          {onOpenSearch && globalSearchEnabled && (
             <button type="button" className="footer-link-btn" onClick={onOpenSearch}>
               <Search size={14} /> Search site
             </button>
@@ -1007,14 +1022,64 @@ function AnimatedRoutes({
               path="/events"
               element={
                 <AuthProtectedRoute onRequestLogin={onOpenLogin}>
-                  <Events />
+                  <FeatureBoundary
+                    feature="events"
+                    title="Events & RSVP paused"
+                    message="Event registration, schedules, and passes are temporarily paused."
+                  >
+                    <Events />
+                  </FeatureBoundary>
                 </AuthProtectedRoute>
               }
             />
-            <Route path="/projects" element={<Projects />} />
-            <Route path="/opportunities" element={<Opportunities />} />
-            <Route path="/community" element={<Community />} />
-            <Route path="/collaborate" element={<FormPage type="collaboration" />} />
+            <Route
+              path="/projects"
+              element={
+                <FeatureBoundary
+                  feature="projects"
+                  title="Projects catalog paused"
+                  message="The student Projects catalog and idea submissions are temporarily paused."
+                >
+                  <Projects />
+                </FeatureBoundary>
+              }
+            />
+            <Route
+              path="/opportunities"
+              element={
+                <FeatureBoundary
+                  feature="opportunities"
+                  title="Opportunities board paused"
+                  message="The Opportunities board is temporarily paused. Check back soon."
+                >
+                  <Opportunities />
+                </FeatureBoundary>
+              }
+            />
+            <Route
+              path="/community"
+              element={
+                <FeatureBoundary
+                  feature="communityDirectory"
+                  title="Community directory paused"
+                  message="The live Community directory and recruitment board are temporarily paused."
+                >
+                  <Community />
+                </FeatureBoundary>
+              }
+            />
+            <Route
+              path="/collaborate"
+              element={
+                <FeatureBoundary
+                  feature="contactForms"
+                  title="Collaboration form paused"
+                  message="Online collaboration enquiries are temporarily paused. Email hello@innovanta.org instead."
+                >
+                  <FormPage type="collaboration" />
+                </FeatureBoundary>
+              }
+            />
             <Route
               path="/admin"
               element={
@@ -1028,7 +1093,18 @@ function AnimatedRoutes({
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/contact" element={<FormPage type="contact" />} />
+            <Route
+              path="/contact"
+              element={
+                <FeatureBoundary
+                  feature="contactForms"
+                  title="Contact form paused"
+                  message="Online contact enquiries are temporarily paused. Email hello@innovanta.org instead."
+                >
+                  <FormPage type="contact" />
+                </FeatureBoundary>
+              }
+            />
           </Routes>
         </Suspense>
       </motion.div>
@@ -1043,6 +1119,15 @@ function AppShellContent() {
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const supaAuth = useAuth()
+  const siteFlags = useSiteControl()
+  const globalSearchEnabled = siteFlags.globalSearch.enabled
+  const maintenanceActive = siteFlags.maintenanceMode.enabled
+  const isControlOrAuthRoute =
+    location.pathname.startsWith('/admin') ||
+    ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email'].includes(
+      location.pathname,
+    )
+  const showMaintenanceScreen = maintenanceActive && !isControlOrAuthRoute
 
   useEffect(() => {
     if (location.pathname !== '/events') {
@@ -1051,6 +1136,7 @@ function AppShellContent() {
   }, [location.pathname])
 
   useEffect(() => {
+    if (!globalSearchEnabled) return
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -1059,7 +1145,7 @@ function AppShellContent() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [globalSearchEnabled])
 
   const user: AuthenticatedUser | null =
     supaAuth.user && supaAuth.profile
@@ -1085,9 +1171,24 @@ function AppShellContent() {
         Skip to main content
       </a>
       <RouteMetaAndAnalytics />
-      <IntroSplash onComplete={() => setIntroDone(true)} />
+      {maintenanceActive && (
+        <div className="maintenance-banner" role="status">
+          <span className="ticket-pill">MAINTENANCE MODE</span>
+          <span>Public routes are currently in scheduled maintenance mode.</span>
+          {isControlOrAuthRoute && <Link to="/admin">Manage in Admin</Link>}
+        </div>
+      )}
+      <FeatureBoundary feature="introSplash" silent>
+        <IntroSplash onComplete={() => setIntroDone(true)} />
+      </FeatureBoundary>
       <LoginGate
-        open={introDone && !supaAuth.loading && !supaAuth.user && (loginRequested || (isEventsRoute && !eventsGateDismissed))}
+        open={
+          !showMaintenanceScreen &&
+          (introDone || !siteFlags.introSplash.enabled) &&
+          !supaAuth.loading &&
+          !supaAuth.user &&
+          (loginRequested || (isEventsRoute && !eventsGateDismissed))
+        }
         onSuccess={handleAuthComplete}
         onSkip={() => {
           setLoginRequested(false)
@@ -1101,7 +1202,12 @@ function AppShellContent() {
         onLogout={handleLogout}
         onOpenSearch={() => setSearchOpen(true)}
       />
-      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <FeatureBoundary feature="globalSearch" silent>
+        <GlobalSearchModal
+          open={searchOpen && globalSearchEnabled}
+          onClose={() => setSearchOpen(false)}
+        />
+      </FeatureBoundary>
       {(() => {
         const broadcast = loadClubBroadcast()
         if (!broadcast.active) return null
@@ -1116,14 +1222,34 @@ function AppShellContent() {
           </div>
         )
       })()}
-      <SiteAssistant />
-      <AnimatedRoutes
-        user={user}
-        onOpenLogin={() => {
-          setLoginRequested(true)
-          setEventsGateDismissed(false)
-        }}
-      />
+      {!showMaintenanceScreen && (
+        <FeatureBoundary feature="siteAssistant" silent>
+          <SiteAssistant />
+        </FeatureBoundary>
+      )}
+      {showMaintenanceScreen ? (
+        <main id="main-content" tabIndex={-1} className="maintenance-screen" role="status">
+          <span className="eyebrow">SCHEDULED MAINTENANCE</span>
+          <h1>INNOVANTA is updating its workspace.</h1>
+          <p>
+            Public sections are temporarily paused while our team performs maintenance. Check back shortly, or
+            sign in if you are an administrator.
+          </p>
+          <div className="feature-boundary-actions">
+            <Link className="outline-button" to="/login">
+              Admin sign in
+            </Link>
+          </div>
+        </main>
+      ) : (
+        <AnimatedRoutes
+          user={user}
+          onOpenLogin={() => {
+            setLoginRequested(true)
+            setEventsGateDismissed(false)
+          }}
+        />
+      )}
       <Footer onOpenSearch={() => setSearchOpen(true)} />
     </>
   )

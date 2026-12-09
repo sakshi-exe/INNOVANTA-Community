@@ -2171,3 +2171,54 @@ html.theme-transitioning .pillar-card {
   .calendar-board { padding:14px; }
   .calendar-cell { min-height:62px; padding:4px; }
 }
+
+.feature-boundary-notice,
+.maintenance-screen {
+  max-width: 680px;
+  margin: 56px auto;
+  padding: clamp(28px, 4vw, 44px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.feature-boundary-notice h1,
+.feature-boundary-notice h2,
+.maintenance-screen h1 {
+  margin: 0;
+  font: 600 clamp(24px, 3vw, 34px)/1.15 var(--heading);
+}
+.feature-boundary-notice p,
+.maintenance-screen p {
+  margin: 0;
+  color: var(--muted);
+  font: 400 15px/1.6 var(--serif);
+}
+.feature-boundary-notice svg { color: var(--gold); }
+.feature-boundary-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.maintenance-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 4.2%;
+  border-bottom: 1px solid color-mix(in srgb, var(--gold) 45%, var(--border));
+  background: color-mix(in srgb, var(--gold) 12%, var(--card));
+  color: var(--text);
+  font: 500 12px var(--heading);
+}
+.maintenance-banner a {
+  color: var(--gold);
+  font-weight: 600;
+}

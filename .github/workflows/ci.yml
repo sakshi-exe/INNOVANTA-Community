@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-build:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc -b --noEmit
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+  supabase-sql-check:
+    name: Supabase SQL Sanity Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate SQL migrations and proposals
+        run: |
+          set -euo pipefail
+
+          shopt -s nullglob
+          migrations=(supabase/migrations/*.sql)
+          proposals=(supabase/proposals/*.sql)
+
+          if [ "${#migrations[@]}" -eq 0 ]; then
+            echo "Error: No .sql files found in supabase/migrations/."
+            exit 1
+          fi
+
+          for file in "${migrations[@]}"; do
+            base="$(basename "$file")"
+            if [[ ! "$base" =~ ^[0-9]{14}_[a-z0-9_]+\.sql$ ]]; then
+              echo "Error: Invalid migration filename '$file'. Expected YYYYMMDDHHMMSS_name.sql."
+              exit 1
+            fi
+            if ! grep -q '[^[:space:]]' "$file"; then
+              echo "Error: Migration file '$file' is empty."
+              exit 1
+            fi
+            echo "OK migration: $file"
+          done
+
+          for file in "${proposals[@]}"; do
+            base="$(basename "$file")"
+            if [[ ! "$base" =~ ^[a-z0-9_]+\.sql$ ]]; then
+              echo "Error: Invalid proposal filename '$file'. Expected lowercase snake_case .sql."
+              exit 1
+            fi
+            if ! grep -q '[^[:space:]]' "$file"; then
+              echo "Error: Proposal file '$file' is empty."
+              exit 1
+            fi
+            echo "OK proposal: $file"
+          done

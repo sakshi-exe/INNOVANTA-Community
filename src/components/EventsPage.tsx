@@ -59,6 +59,7 @@ import { EventAdminDrawer } from './EventAdminDrawer'
 import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 import { EventPosterVisual } from './EventPosterVisual'
+import { FeatureBoundary } from './FeatureBoundary'
 import { TurnstileChallenge } from './TurnstileChallenge'
 
 const STORAGE_KEY = 'innovanta-events-v1'
@@ -1073,14 +1074,16 @@ export function EventsPage({
       </AnimatePresence>
 
       {/* Event Photo Gallery & Upload Modal */}
-      <EventGalleryModal
-        target={galleryTarget}
-        media={galleryTarget ? getMediaForEvent(galleryTarget.eventId) : []}
-        isAdmin={isAdmin}
-        onClose={() => setGalleryTarget(null)}
-        onAddMedia={handleAddMedia}
-        onRemoveMedia={handleRemoveMedia}
-      />
+      <FeatureBoundary feature="eventGallery" silent>
+        <EventGalleryModal
+          target={galleryTarget}
+          media={galleryTarget ? getMediaForEvent(galleryTarget.eventId) : []}
+          isAdmin={isAdmin}
+          onClose={() => setGalleryTarget(null)}
+          onAddMedia={handleAddMedia}
+          onRemoveMedia={handleRemoveMedia}
+        />
+      </FeatureBoundary>
 
       {/* Admin Door Check-in Desk */}
       <CheckInDesk
