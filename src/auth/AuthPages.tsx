@@ -80,20 +80,10 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       if (configured) {
-        try {
-          await signIn(cleanEmail, password)
-          const isAdminEmail = loadAuthorizedAdminEmails().includes(cleanEmail)
-          navigate(isAdminEmail ? '/admin' : destination, { replace: true })
-          return
-        } catch (supaCaught) {
-          const localFallback = authenticateLocalAccount(cleanEmail, password)
-          if (localFallback.ok) {
-            saveLocalSessionUser(localFallback.user)
-            navigate(localFallback.user.role === 'admin' ? '/admin' : destination, { replace: true })
-            return
-          }
-          throw supaCaught
-        }
+        await signIn(cleanEmail, password)
+        const isAdminEmail = loadAuthorizedAdminEmails().includes(cleanEmail)
+        navigate(isAdminEmail ? '/admin' : destination, { replace: true })
+        return
       }
 
       const localAuth = authenticateLocalAccount(cleanEmail, password)

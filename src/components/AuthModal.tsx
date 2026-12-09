@@ -154,12 +154,6 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
         })
         return
       } catch (caught) {
-        const localFallback = authenticateLocalAccount(trimmedEmail, password)
-        if (localFallback.ok) {
-          setDone(true)
-          onSuccess(localFallback.user)
-          return
-        }
         setError(mapPasswordLoginError(caught))
         return
       } finally {
