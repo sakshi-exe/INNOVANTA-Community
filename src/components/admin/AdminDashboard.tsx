@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
+import { endAuthenticatedSession } from '../../auth/identity'
 import { isValidImageUrl, probeImageLoad, uploadEventImage } from '../../lib/imageUpload'
 import {
   adminResources,
@@ -69,7 +70,7 @@ function displayValue(value: string | number | boolean | null | undefined, key?:
 }
 
 export function AdminDashboard() {
-  const { profile, signOut } = useAuth()
+  const { clearLocalAuthState, profile, signOut } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const activeSection = currentSection(location.pathname)
@@ -79,7 +80,19 @@ export function AdminDashboard() {
   async function logout() {
     setLogoutError('')
     try {
-      await signOut()
+      // Local identity is cleared even if server-side revocation fails, so the
+      // admin workspace cannot stay reachable after a logout attempt.
+      const outcome = await endAuthenticatedSession(signOut, clearLocalAuthState)
+      if (!outcome.serverSignedOut) {
+        navigate('/', {
+          replace: true,
+          state: {
+            logoutWarning:
+              'You have been signed out on this device, but the server could not confirm the session ended. Check your connection before signing in again.',
+          },
+        })
+        return
+      }
       navigate('/', { replace: true })
     } catch (caught) {
       setLogoutError(caught instanceof Error ? caught.message : 'Could not sign out. Please try again.')

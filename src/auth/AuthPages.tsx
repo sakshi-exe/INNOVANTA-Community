@@ -2,16 +2,8 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useAuth } from './AuthProvider'
-import {
-  authenticateLocalAccount,
-  findAccountByEmail,
-  findAccountByPhone,
-  normalizeEmail,
-  registerVerifiedAccount,
-  saveLocalSessionUser,
-} from '../lib/accountRegistry'
-import { loadAuthorizedAdminEmails } from '../lib/clubStore'
-import { maskPhoneNumber, PhoneOtpLogin } from '../components/PhoneOtpLogin'
+import { resolveAdminAccess } from './identity'
+import { PhoneOtpLogin } from '../components/PhoneOtpLogin'
 import './auth.css'
 
 function AuthShell({
@@ -60,7 +52,7 @@ function useAuthDestination() {
 }
 
 export function LoginPage() {
-  const { signIn, user, profile, loading, configured } = useAuth()
+  const { signIn, user, profile, loading, configured, error: authError } = useAuth()
   const navigate = useNavigate()
   const destination = useAuthDestination()
   const [searchParams] = useSearchParams()
@@ -69,30 +61,19 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
 
   if (loading) return <AuthLoading />
-  if (user && profile) return <Navigate to={profile.role === 'admin' ? '/admin' : destination} replace />
+  if (user && profile) return <Navigate to={adminAccess.allowed ? '/admin' : destination} replace />
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
-    const cleanEmail = normalizeEmail(email)
+    const cleanEmail = email.trim().toLowerCase()
     setSubmitting(true)
     try {
-      if (configured) {
-        await signIn(cleanEmail, password)
-        const isAdminEmail = loadAuthorizedAdminEmails().includes(cleanEmail)
-        navigate(isAdminEmail ? '/admin' : destination, { replace: true })
-        return
-      }
-
-      const localAuth = authenticateLocalAccount(cleanEmail, password)
-      if (!localAuth.ok) {
-        setError(localAuth.error)
-        return
-      }
-      saveLocalSessionUser(localAuth.user)
-      navigate(localAuth.user.role === 'admin' ? '/admin' : destination, { replace: true })
+      await signIn(cleanEmail, password)
+      navigate(destination, { replace: true })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'We could not sign you in. Please try again.')
     } finally {
@@ -140,20 +121,7 @@ export function LoginPage() {
         <PhoneOtpLogin
           headingVariant="page"
           mode="login"
-          onVerified={(verifiedPhone) => {
-            const matched = findAccountByPhone(verifiedPhone)
-            const resolvedEmail = matched?.email || verifiedPhone
-            const isAuthorizedAdmin = matched?.email
-              ? loadAuthorizedAdminEmails().includes(normalizeEmail(matched.email))
-              : false
-            saveLocalSessionUser({
-              name: matched?.name || maskPhoneNumber(verifiedPhone),
-              email: resolvedEmail,
-              phone: verifiedPhone,
-              phoneVerified: true,
-              role: isAuthorizedAdmin ? 'admin' : matched?.role ?? 'member',
-              provider: 'phone',
-            })
+          onVerified={() => {
             navigate(destination, { replace: true })
           }}
         />
@@ -161,7 +129,7 @@ export function LoginPage() {
         <form className="auth-form" onSubmit={submit}>
           <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
           <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-          <button className="solid-button" type="submit" disabled={submitting}>
+          <button className="solid-button" type="submit" disabled={!configured || submitting}>
             {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={15} />
           </button>
         </form>
@@ -172,7 +140,7 @@ export function LoginPage() {
 }
 
 export function SignupPage() {
-  const { signUp, user, profile, loading, configured } = useAuth()
+  const { signUp, user, profile, loading, configured, error: authError } = useAuth()
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -180,29 +148,21 @@ export function SignupPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [pendingDetails, setPendingDetails] = useState<{
-    name: string
-    email: string
-    password: string
-  } | null>(null)
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
 
   if (loading) return <AuthLoading />
-  if (user && profile) return <Navigate to={profile.role === 'admin' ? '/admin' : '/community'} replace />
+  if (user && profile) return <Navigate to={adminAccess.allowed ? '/admin' : '/community'} replace />
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
-    const cleanEmail = normalizeEmail(email)
+    const cleanEmail = email.trim().toLowerCase()
     if (!name.trim()) {
       setError('Please enter your full name.')
       return
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setError('Please enter a valid email address.')
-      return
-    }
-    if (findAccountByEmail(cleanEmail)) {
-      setError('An account with this email already exists. Try logging in.')
       return
     }
     if (password.length < 8) {
@@ -213,43 +173,13 @@ export function SignupPage() {
       setError('The passwords do not match.')
       return
     }
-    setPendingDetails({ name: name.trim(), email: cleanEmail, password })
-  }
-
-  async function completeSignup(verifiedPhone: string) {
-    if (!pendingDetails) return
-    setError('')
     setSubmitting(true)
     try {
-      const res = registerVerifiedAccount({
-        name: pendingDetails.name,
-        email: pendingDetails.email,
-        phone: verifiedPhone,
-        phoneVerified: true,
-        role: loadAuthorizedAdminEmails().includes(pendingDetails.email) ? 'admin' : 'member',
-        provider: 'email',
-        password: pendingDetails.password,
-      })
-      if (!res.ok || !res.account) {
-        setError(res.error ?? 'Could not complete account registration.')
-        return
-      }
-      saveLocalSessionUser({
-        name: res.account.name,
-        email: res.account.email,
-        phone: res.account.phone,
-        phoneVerified: true,
-        role: res.account.role,
-        provider: 'phone',
-      })
-      if (configured) {
-        const hasSession = await signUp(pendingDetails.name, pendingDetails.email, pendingDetails.password)
-        navigate(hasSession ? '/community' : `/verify-email?email=${encodeURIComponent(pendingDetails.email)}`, {
-          replace: true,
-        })
-        return
-      }
-      navigate('/community', { replace: true })
+      const hasSession = await signUp(name.trim(), cleanEmail, password)
+      navigate(
+        hasSession ? '/community' : `/verify-email?email=${encodeURIComponent(cleanEmail)}`,
+        { replace: true },
+      )
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'We could not create your account. Please try again.')
     } finally {
@@ -258,31 +188,18 @@ export function SignupPage() {
   }
 
   return (
-    <AuthShell eyebrow="JOIN THE COMMUNITY" title="Start with an idea." intro="Create your member account and verify your mobile number via OTP.">
+    <AuthShell eyebrow="JOIN THE COMMUNITY" title="Start with an idea." intro="Create your member account with email and password. You can verify your mobile number from your account page.">
       <SupabaseSetupNotice />
       {error && <FormMessage error>{error}</FormMessage>}
-      {pendingDetails ? (
-        <PhoneOtpLogin
-          headingVariant="page"
-          mode="signup"
-          onBack={() => {
-            setPendingDetails(null)
-            setError('')
-          }}
-          backLabel="Edit details"
-          onVerified={(verifiedPhone) => void completeSignup(verifiedPhone)}
-        />
-      ) : (
-        <form className="auth-form" onSubmit={submit}>
-          <label>Full name<input type="text" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></label>
-          <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-          <label>Password<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
-          <label>Confirm password<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required /></label>
-          <button className="solid-button" type="submit" disabled={submitting}>
-            {submitting ? 'Creating account…' : 'Create account'} <ArrowRight size={15} />
-          </button>
-        </form>
-      )}
+      <form className="auth-form" onSubmit={(event) => void submit(event)}>
+        <label>Full name<input type="text" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></label>
+        <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <label>Password<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
+        <label>Confirm password<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required /></label>
+        <button className="solid-button" type="submit" disabled={!configured || submitting}>
+          {submitting ? 'Creating account…' : 'Create account'} <ArrowRight size={15} />
+        </button>
+      </form>
       <div className="auth-links"><span>Already a member? <Link to="/login">Sign in</Link></span></div>
     </AuthShell>
   )
