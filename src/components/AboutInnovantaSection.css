@@ -88,6 +88,23 @@
   color: var(--text);
 }
 
+.about-innovanta__media {
+  width: 100%;
+  height: clamp(180px, 24vw, 270px);
+  margin-bottom: 24px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.about-innovanta__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 /* Bottom Five Categories */
 .about-innovanta__categories {
   display: grid;

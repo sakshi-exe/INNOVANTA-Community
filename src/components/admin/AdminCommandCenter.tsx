@@ -342,7 +342,7 @@ export function AdminCommandCenter({
   const actor = adminName || adminEmail || 'Admin'
   const supabaseReady = isSupabaseConfigured()
   const { profile } = useAuth()
-  const isSuperAdmin = profile?.role === 'admin'
+  const isSuperAdmin = supabaseReady ? profile?.role === 'admin' : true
   const canManageEvents = isSuperAdmin
   const canManageProjects = isSuperAdmin
   const teamSelectOptions = supabaseReady

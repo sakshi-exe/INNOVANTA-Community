@@ -44,6 +44,14 @@ export function AboutInnovantaSection() {
           </div>
         </div>
 
+        <div className="about-innovanta__media">
+          <img
+            src="/assets/about-studio.jpg"
+            alt="INNOVANTA student builders, designers, and researchers collaborating in studio"
+            loading="lazy"
+          />
+        </div>
+
         <div className="about-innovanta__categories" role="list" aria-label="Community disciplines">
           {ECOSYSTEM_CATEGORIES.map((category) => (
             <div key={category.number} className="about-innovanta__cat" role="listitem">

@@ -433,8 +433,21 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }:
                 : `https://www.linkedin.com/in/${encodeURIComponent(trimmed)}`
             }
 
+            const trackLower = (project.track ?? '').toLowerCase()
+            const titleLower = (project.title ?? '').toLowerCase()
+            const fallbackCover =
+              project.coverImage ||
+              (trackLower.includes('event') || titleLower.includes('portal')
+                ? '/assets/projects/innovanta-events-portal.jpg'
+                : trackLower.includes('innovation') || titleLower.includes('synthesizer')
+                  ? '/assets/projects/open-hardware-bench.jpg'
+                  : '/assets/projects/campus-pulse-ai.jpg')
+
             return (
               <article key={project.id} className="project-card">
+                <div className="project-cover">
+                  <img src={fallbackCover} alt={`${project.title} preview`} loading="lazy" />
+                </div>
                 <div className="project-card-top">
                   <div className="event-badges">
                     <span

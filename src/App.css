@@ -913,6 +913,11 @@ html.theme-transitioning .pillar-card {
 
 .projects-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
 .project-card { background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--border); border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 16px; transition: border-color .32s cubic-bezier(.22,1,.36,1), transform .32s cubic-bezier(.22,1,.36,1), box-shadow .32s cubic-bezier(.22,1,.36,1); }
+.project-cover { width: 100%; aspect-ratio: 16 / 9; max-height: 205px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--bg); }
+.project-cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .45s cubic-bezier(.22,1,.36,1); }
+.project-card:hover .project-cover img { transform: scale(1.03); }
+.opp-banner-frame { width: 100%; aspect-ratio: 21 / 9; max-height: 220px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); margin-bottom: 18px; background: var(--bg); }
+.opp-banner-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .project-card:hover { border-color: color-mix(in srgb, var(--gold) 52%, var(--border)); transform: translateY(-2px); }
 .project-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .project-repo-link { display: inline-flex; align-items: center; gap: 6px; font: 500 12px var(--mono); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; background: var(--bg); transition: color .2s ease, border-color .2s ease; }

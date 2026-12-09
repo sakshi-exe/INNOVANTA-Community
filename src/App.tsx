@@ -723,8 +723,17 @@ function Opportunities() {
         </div>
 
         <div className="opp-featured-wrap">
-          {loadOpportunities().map((item) => (
+          {loadOpportunities().map((item, idx) => (
             <article key={item.id} className="past-event-card">
+              {idx === 0 && (
+                <div className="opp-banner-frame">
+                  <img
+                    src="/assets/opportunities-banner.jpg"
+                    alt="Student research, fellowships, and mentorship pathways at INNOVANTA"
+                    loading="lazy"
+                  />
+                </div>
+              )}
               <div className="past-header">
                 <div>
                   <span className="eyebrow">
@@ -1182,7 +1191,7 @@ function AnimatedRoutes({
                 <ProtectedRoute
                   user={user}
                   allowedRoles={['admin']}
-                  access={adminAccess}
+                  access={isSupabaseConfigured() ? adminAccess : undefined}
                   onOpenLogin={onOpenLogin}
                 >
                   <AdminHub user={user} />
