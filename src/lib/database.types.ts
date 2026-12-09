@@ -87,6 +87,8 @@ export interface Database {
           email: string
           full_name: string | null
           role: AppRole
+          phone: string | null
+          phone_verified_at: string | null
           created_at: string
           updated_at: string
         },
@@ -95,6 +97,8 @@ export interface Database {
           email: string
           full_name?: string | null
           role?: AppRole
+          phone?: string | null
+          phone_verified_at?: string | null
           created_at?: string
           updated_at?: string
         },
@@ -102,6 +106,8 @@ export interface Database {
           email?: string
           full_name?: string | null
           role?: AppRole
+          phone?: string | null
+          phone_verified_at?: string | null
           updated_at?: string
         }
       >

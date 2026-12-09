@@ -4,9 +4,9 @@ import { ArrowRight, CheckCircle2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import {
+  authenticateLocalAccount,
   findAccountByEmail,
   findAccountByPhone,
-  loadStoredAccounts,
   normalizeEmail,
   registerVerifiedAccount,
 } from '../lib/accountRegistry'
@@ -105,8 +105,6 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
       return
     }
 
-    const accounts = loadStoredAccounts()
-
     if (mode === 'signup') {
       if (!name.trim()) {
         setError('Please enter your full name.')
@@ -154,38 +152,28 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
           role: loadAuthorizedAdminEmails().includes(trimmedEmail) ? 'admin' : 'member',
           provider: 'email',
         })
+        return
       } catch (caught) {
+        const localFallback = authenticateLocalAccount(trimmedEmail, password)
+        if (localFallback.ok) {
+          setDone(true)
+          onSuccess(localFallback.user)
+          return
+        }
         setError(mapPasswordLoginError(caught))
+        return
       } finally {
         setSubmitting(false)
       }
-      return
     }
 
-    const found = accounts.find((a) => normalizeEmail(a.email) === trimmedEmail)
-    if (!found) {
-      setError('No account found for this email. Please sign up first.')
+    const localAuth = authenticateLocalAccount(trimmedEmail, password)
+    if (!localAuth.ok) {
+      setError(localAuth.error)
       return
-    }
-    if (found.password !== password) {
-      setError('Incorrect password for this account.')
-      return
-    }
-    const isAuthorizedAdmin = loadAuthorizedAdminEmails().includes(trimmedEmail)
-    const resolvedRole: UserRole =
-      normalizeRole(found.role) === 'admin' || isAuthorizedAdmin
-        ? 'admin'
-        : normalizeRole(found.role)
-    const loggedInUser: AuthUser = {
-      name: found.name,
-      email: found.email,
-      phone: found.phone,
-      phoneVerified: found.phoneVerified,
-      role: resolvedRole,
-      provider: found.provider ?? 'email',
     }
     setDone(true)
-    onSuccess(loggedInUser)
+    onSuccess(localAuth.user)
   }
 
   const handleVerifiedSignupPhone = async (verifiedPhone: string) => {

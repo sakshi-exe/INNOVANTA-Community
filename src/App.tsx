@@ -60,6 +60,7 @@ import {
   loadClubBroadcast,
   loadOpportunities,
 } from './lib/clubStore'
+import { SESSION_STORAGE_KEY, SESSION_UPDATED_EVENT } from './lib/accountRegistry'
 import { isSupabaseConfigured } from './lib/supabase'
 import {
   purgeLegacyAuthStorage,
@@ -1161,6 +1162,19 @@ function AppShellContent() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  useEffect(() => {
+    const syncLocalSession = () => {
+      try {
+        const saved = localStorage.getItem(SESSION_STORAGE_KEY)
+        setLocalUser(saved ? (JSON.parse(saved) as AuthUser) : null)
+      } catch {
+        setLocalUser(null)
+      }
+    }
+    window.addEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
+    return () => window.removeEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
   }, [])
 
   // Admin authorization is resolved from the Supabase session and the profile row
