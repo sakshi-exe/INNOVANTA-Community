@@ -2,9 +2,19 @@
 .pj-hero-wrap {
   max-width: 1180px;
   margin: 0 auto;
-  padding: clamp(28px, 4vw, 52px) 28px 36px;
+  padding: clamp(24px, 3.6vw, 44px) 28px 24px;
   position: relative;
   z-index: 2;
+}
+
+.pj-hero-card .community-quiet-link {
+  color: #4B2870;
+  border-color: rgba(114, 72, 166, 0.28);
+}
+
+.pj-hero-card .community-quiet-link:hover {
+  color: #241712;
+  border-color: rgba(114, 72, 166, 0.55);
 }
 
 .pj-hero-card {
