@@ -8,7 +8,7 @@ type IntroPhase = 'playing' | 'fading' | 'done'
 
 const INTRO_VIDEO_SRC = '/assets/innovanta-intro.mp4'
 const FALLBACK_LOGO_SRC = '/assets/innovanta-wordmark.png'
-const PLAYBACK_RATE = 1.18
+const PLAYBACK_RATE = 2.0
 const FADE_DURATION_MS = 300
 const LOAD_TIMEOUT_MS = 6000
 const FALLBACK_HOLD_MS = 800
@@ -152,6 +152,9 @@ export const IntroSplash = memo(function IntroSplash({ onComplete }: IntroSplash
           controlsList="nodownload nofullscreen noremoteplayback"
           onLoadedMetadata={(e) => {
             e.currentTarget.defaultPlaybackRate = PLAYBACK_RATE
+            e.currentTarget.playbackRate = PLAYBACK_RATE
+          }}
+          onPlay={(e) => {
             e.currentTarget.playbackRate = PLAYBACK_RATE
           }}
           onLoadedData={() => {
