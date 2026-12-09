@@ -1,4 +1,4 @@
-/* Scoped Email OTP Login & Method Selector Styles */
+/* Scoped Phone OTP Login & Method Selector Styles */
 .auth-method-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -72,12 +72,12 @@
   color: var(--muted);
 }
 
-.otp-masked-email {
+.otp-masked-phone {
   color: var(--text);
   font-weight: 600;
 }
 
-.otp-email-label {
+.otp-phone-label {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -85,8 +85,29 @@
   color: var(--text);
 }
 
-.otp-email-label input {
+.otp-phone-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.otp-country-select {
+  width: auto !important;
+  min-width: 108px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 12px 10px;
+  font: 500 13px var(--heading);
+  outline: none;
+  cursor: pointer;
+}
+
+.otp-phone-row input {
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
@@ -95,7 +116,8 @@
   outline: none;
 }
 
-.otp-email-label input:focus {
+.otp-country-select:focus,
+.otp-phone-row input:focus {
   border-color: var(--gold);
 }
 
@@ -176,6 +198,10 @@
 }
 
 @media (max-width: 420px) {
+  .otp-phone-row {
+    grid-template-columns: 1fr;
+  }
+
   .otp-boxes {
     gap: 6px;
   }

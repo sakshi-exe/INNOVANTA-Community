@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useAuth } from './AuthProvider'
-import { EmailOtpLogin } from '../components/EmailOtpLogin'
+import { PhoneOtpLogin } from '../components/PhoneOtpLogin'
 import './auth.css'
 
 function AuthShell({
@@ -111,11 +111,11 @@ export function LoginPage() {
             setError('')
           }}
         >
-          Email OTP Login
+          Phone OTP Login
         </button>
       </div>
       {loginMethod === 'otp' ? (
-        <EmailOtpLogin
+        <PhoneOtpLogin
           headingVariant="page"
           onVerified={() => navigate(destination, { replace: true })}
         />

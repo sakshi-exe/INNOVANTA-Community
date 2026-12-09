@@ -4,7 +4,7 @@ import { ArrowRight, CheckCircle2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
-import { EmailOtpLogin } from './EmailOtpLogin'
+import { PhoneOtpLogin } from './PhoneOtpLogin'
 
 export type UserRole = 'member' | 'builder' | 'admin'
 
@@ -265,7 +265,7 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
                       setError('')
                     }}
                   >
-                    Email OTP Login
+                    Phone OTP Login
                   </button>
                 </div>
               )}
@@ -273,14 +273,14 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
               <h3>{mode === 'login' ? 'Log in to INNOVANTA' : 'Create your account'}</h3>
 
               {mode === 'login' && loginMethod === 'otp' ? (
-                <EmailOtpLogin
+                <PhoneOtpLogin
                   headingVariant="modal"
-                  onVerified={(verifiedEmail) => {
+                  onVerified={(verifiedPhone) => {
                     setDone(true)
                     onSuccess({
-                      name: verifiedEmail.split('@')[0] || 'Member',
-                      email: verifiedEmail,
-                      role: loadAuthorizedAdminEmails().includes(verifiedEmail) ? 'admin' : 'member',
+                      name: supaAuth.profile?.full_name || verifiedPhone,
+                      email: supaAuth.user?.email ?? '',
+                      role: 'member',
                       provider: 'email',
                     })
                   }}

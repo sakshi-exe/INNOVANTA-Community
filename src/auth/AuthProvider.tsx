@@ -19,8 +19,10 @@ interface AuthContextValue {
   error: string | null
   signUp: (name: string, email: string, password: string) => Promise<boolean>
   signIn: (email: string, password: string) => Promise<void>
-  sendEmailOtp: (email: string) => Promise<void>
-  verifyEmailOtp: (email: string, token: string) => Promise<void>
+  sendPhoneOtp: (phoneE164: string) => Promise<void>
+  verifyPhoneOtp: (phoneE164: string, token: string) => Promise<void>
+  requestPhoneLinkOtp: (phoneE164: string) => Promise<void>
+  verifyPhoneLinkOtp: (phoneE164: string, token: string) => Promise<void>
   signOut: () => Promise<void>
   sendPasswordReset: (email: string) => Promise<void>
   updatePassword: (password: string) => Promise<void>
@@ -151,20 +153,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       if (signInError) throw signInError
     },
-    sendEmailOtp: async (email) => {
+    sendPhoneOtp: async (phoneE164) => {
       const { error: otpError } = await getSupabaseClient().auth.signInWithOtp({
-        email: email.trim().toLowerCase(),
+        phone: phoneE164.trim(),
         options: {
           shouldCreateUser: false,
         },
       })
       if (otpError) throw otpError
     },
-    verifyEmailOtp: async (email, token) => {
+    verifyPhoneOtp: async (phoneE164, token) => {
       const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
-        email: email.trim().toLowerCase(),
+        phone: phoneE164.trim(),
         token: token.trim(),
-        type: 'email',
+        type: 'sms',
+      })
+      if (verifyError) throw verifyError
+    },
+    requestPhoneLinkOtp: async (phoneE164) => {
+      const { error: linkError } = await getSupabaseClient().auth.updateUser({
+        phone: phoneE164.trim(),
+      })
+      if (linkError) throw linkError
+    },
+    verifyPhoneLinkOtp: async (phoneE164, token) => {
+      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+        phone: phoneE164.trim(),
+        token: token.trim(),
+        type: 'phone_change',
       })
       if (verifyError) throw verifyError
     },

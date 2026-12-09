@@ -8,7 +8,7 @@ import {
   type UserRole,
 } from './AuthModal'
 import { ensureDefaultAdminAccounts, loadAuthorizedAdminEmails } from '../lib/clubStore'
-import { EmailOtpLogin } from './EmailOtpLogin'
+import { PhoneOtpLogin } from './PhoneOtpLogin'
 
 interface LoginGateProps {
   open: boolean
@@ -244,7 +244,7 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
                   setError('')
                 }}
               >
-                Email OTP Login
+                Phone OTP Login
               </button>
             </div>
           )}
@@ -285,13 +285,13 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
           )}
 
           {!googleMode && mode === 'login' && loginMethod === 'otp' ? (
-            <EmailOtpLogin
+            <PhoneOtpLogin
               headingVariant="modal"
-              onVerified={(verifiedEmail) => {
+              onVerified={(verifiedPhone) => {
                 onSuccess({
-                  name: verifiedEmail.split('@')[0] || 'Member',
-                  email: verifiedEmail,
-                  role: loadAuthorizedAdminEmails().includes(verifiedEmail) ? 'admin' : 'member',
+                  name: verifiedPhone,
+                  email: '',
+                  role: 'member',
                   provider: 'email',
                 })
               }}
