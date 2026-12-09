@@ -18,6 +18,7 @@ export interface ProjectItem {
   problemStatement?: string
   proposedSolution?: string
   technologies?: string[]
+  coverImage?: string
   contributors: ProjectContributor[]
   repoUrl?: string
   demoUrl?: string
@@ -52,6 +53,7 @@ export const defaultProjects: ProjectItem[] = [
     proposedSolution:
       'A lightweight retrieval assistant indexing verified club notes and schedules with source citations.',
     technologies: ['TypeScript', 'Python', 'RAG', 'Vector Search'],
+    coverImage: '/assets/projects/campus-pulse-ai.jpg',
     repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
     demoUrl: 'https://innovanta-community.vercel.app/',
     contributors: [
@@ -83,6 +85,7 @@ export const defaultProjects: ProjectItem[] = [
     proposedSolution:
       'Plug-and-play open-schematic sensor nodes paired with a zero-install WebSerial telemetry dashboard.',
     technologies: ['ESP32', 'WebSerial', 'KiCad', 'React'],
+    coverImage: '/assets/projects/open-hardware-bench.jpg',
     repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
     contributors: [
       {
@@ -113,6 +116,7 @@ export const defaultProjects: ProjectItem[] = [
     proposedSolution:
       'Unified event calendar, instant digital QR passes, and offline-ready door scanner with live attendance counts.',
     technologies: ['React', 'TypeScript', 'Supabase', 'QR Check-In'],
+    coverImage: '/assets/projects/innovanta-events-portal.jpg',
     repoUrl: 'https://github.com/sakshi-exe/INNOVANTA-Community',
     demoUrl: 'https://innovanta-community.vercel.app/events',
     contributors: [

@@ -1,18 +1,22 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import {
-  ArrowRight, ArrowUp, CalendarDays, Cpu, FlaskConical, GraduationCap,
-  Mail, Moon, Search, Sun, Rocket, Users, Briefcase,
-  MapPin, CheckCircle2
+  ArrowRight, ArrowUp, Cpu, FlaskConical, GraduationCap,
+  Lock, Mail, Menu, Moon, Search, Sun, Rocket, Users, Briefcase,
+  CheckCircle2, X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
+import { HeroSection } from './components/HeroSection'
+import { AboutInnovantaSection } from './components/AboutInnovantaSection'
+import { WhatWeDoSection } from './components/WhatWeDoSection'
+import { FeaturedEventsSection } from './components/FeaturedEventsSection'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
+import { RadialNav } from './components/RadialNav'
 import { SiteAssistant } from './components/SiteAssistant'
 import { FeatureBoundary } from './components/FeatureBoundary'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
-import { ProtectedRoute as AuthProtectedRoute } from './auth/ProtectedRoute'
 import { useSiteControl, useSiteFeature } from './lib/siteControl'
 import {
   getAnalyticsConsent,
@@ -21,7 +25,7 @@ import {
   trackEvent,
   trackPageView,
 } from './lib/analytics'
-import { validateAndSaveEnquiry } from './lib/formSecurity'
+import { validateAndSaveEnquiry, sanitizeHttpUrl } from './lib/formSecurity'
 
 const EventsPage = lazy(() =>
   import('./components/EventsPage').then((m) => ({ default: m.EventsPage })),
@@ -34,6 +38,9 @@ const CommunityPage = lazy(() =>
 )
 const AdminCommandCenter = lazy(() =>
   import('./components/admin/AdminCommandCenter').then((m) => ({ default: m.AdminCommandCenter })),
+)
+const AccountSection = lazy(() =>
+  import('./components/AccountSection').then((m) => ({ default: m.AccountSection })),
 )
 const LoginPage = lazy(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.LoginPage })),
@@ -54,8 +61,17 @@ import {
   addNewsletterSubscriber,
   loadClubBroadcast,
   loadOpportunities,
-  loadUpcomingEvents,
 } from './lib/clubStore'
+import {
+  endAuthenticatedSession,
+  formatRoleLabel,
+  normalizeRole,
+  resolveAdminAccess,
+  resolveIdentity,
+  type AdminAccess,
+  type AuthUser,
+  type UserRole,
+} from './auth/identity'
 import { opportunityCategories } from './data/opportunities'
 import {
   aboutMission,
@@ -66,28 +82,19 @@ import {
   longTermVisionStatement,
 } from './data/about'
 import { AuthModal } from './components/AuthModal'
-import type { AppRole } from './lib/database.types'
 import { LoginGate } from './components/LoginGate'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
 import { nav } from './data/nav'
 import './App.css'
-
-interface AuthenticatedUser {
-  name: string
-  email: string
-  role: AppRole
-}
-
-function formatRoleLabel(role: AppRole) {
-  return role === 'admin' ? 'Admin' : 'Member'
-}
+import './components/ProjectsHero.css'
+import './components/CreativeHeroes.css'
 
 function Logo() {
   return (
     <Link className="logo" to="/" aria-label="INNOVANTA home">
       <motion.img
-        src="/favicon.png"
+        src="/assets/innovanta-symbol.png"
         alt=""
         whileHover={{ rotate: 8, scale: 1.06 }}
         transition={{ type: 'spring', stiffness: 320, damping: 18 }}
@@ -146,17 +153,40 @@ function InfinityArt({ compact = false }: { compact?: boolean }) {
 
 function Navbar({
   user,
+  isAdmin,
+  onAuthSuccess,
   onLogout,
   onOpenSearch,
 }: {
-  user: AuthenticatedUser | null
-  onLogout: () => Promise<void>
+  user: AuthUser | null
+  isAdmin: boolean
+  onAuthSuccess: () => void
+  onLogout: () => void
   onOpenSearch: () => void
 }) {
+  const visibleNavItems = nav.filter((item) => item.to !== '/admin' || isAdmin)
+  const location = useLocation()
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
-  const [logoutError, setLogoutError] = useState('')
   const { enabled: globalSearchEnabled } = useSiteFeature('globalSearch')
+  const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null)
+  const mobileMenuOpen = mobileMenuPath === location.pathname
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuPath(null)
+    }
+    const onResize = () => {
+      if (window.innerWidth > 900) setMobileMenuPath(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [mobileMenuOpen])
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -211,28 +241,17 @@ function Navbar({
     })
   }
 
-  const handleLogout = async () => {
-    setLogoutError('')
-    try {
-      await onLogout()
-    } catch (caught) {
-      setLogoutError(caught instanceof Error ? caught.message : 'Could not sign out. Please try again.')
-    }
-  }
-
-  const visibleNavItems = nav.filter((item) => item.to !== '/admin' || user?.role === 'admin')
-
   return (
     <>
       <header className="navbar">
         <Logo />
-        <nav className="primary-nav" aria-label="Primary navigation">
+        <nav className="nav-links" aria-label="Primary navigation">
           {visibleNavItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === '/'}
-              className={({ isActive }) => `primary-nav-link${isActive ? ' active' : ''}`}
+              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
             >
               {item.label}
             </NavLink>
@@ -269,16 +288,20 @@ function Navbar({
               </motion.span>
             </AnimatePresence>
           </motion.button>
-          {logoutError && <span className="form-error" role="alert">{logoutError}</span>}
           {user ? (
             <>
-              <span className="user-pill" title={`${user.email} (${formatRoleLabel(user.role)})`}>
+              <Link
+                to="/account"
+                className="user-pill"
+                style={{ textDecoration: 'none' }}
+                title={`${user.email} · Manage account`}
+              >
                 <span>{user.name}</span>
-                <em className={`role-tag role-${user.role}`}>
-                  {formatRoleLabel(user.role)}
+                <em className={`role-tag role-${normalizeRole(user.role)}`}>
+                  {formatRoleLabel(normalizeRole(user.role))}
                 </em>
-              </span>
-              <button type="button" className="outline-button" onClick={() => void handleLogout()}>
+              </Link>
+              <button type="button" className="outline-button" onClick={onLogout}>
                 Log out
               </button>
             </>
@@ -292,12 +315,73 @@ function Navbar({
               </button>
             </>
           )}
+          <button
+            type="button"
+            className="icon-button nav-menu-toggle"
+            onClick={() => setMobileMenuPath((prev) => (prev === location.pathname ? null : location.pathname))}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-drawer"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          >
+            {mobileMenuOpen ? <X size={18} strokeWidth={1.7} /> : <Menu size={18} strokeWidth={1.7} />}
+          </button>
         </div>
       </header>
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <>
+            <motion.div
+              className="nav-drawer-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileMenuPath(null)}
+              aria-hidden="true"
+            />
+            <motion.nav
+              id="mobile-nav-drawer"
+              className="nav-drawer"
+              aria-label="Mobile navigation"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {visibleNavItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/'}
+                  className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
+                  onClick={() => setMobileMenuPath(null)}
+                >
+                  <span>{item.label}</span>
+                  <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
+                </NavLink>
+              ))}
+              {user && (
+                <NavLink
+                  to="/account"
+                  className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
+                  onClick={() => setMobileMenuPath(null)}
+                >
+                  <span>Account &amp; Verification</span>
+                  <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
+                </NavLink>
+              )}
+            </motion.nav>
+          </>
+        )}
+      </AnimatePresence>
       <AuthModal
         mode={authMode}
         onClose={() => setAuthMode(null)}
         onSwitchMode={setAuthMode}
+        onSuccess={() => {
+          setAuthMode(null)
+          onAuthSuccess()
+        }}
       />
     </>
   )
@@ -336,48 +420,10 @@ function Home() {
         <InteractiveBlueprintCanvas />
       </FeatureBoundary>
     </div>
-    <section className="hero home-hero-surface">
-      <div className="parallax-infinity-wrap">
-        <InfinityArt />
-      </div>
-      <motion.div
-        className="hero-copy"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <img
-          className="hero-official-logo"
-          src="/assets/innovanta-wordmark.png"
-          alt="INNOVANTA — Manifest. Build. Impact."
-        />
-        <span className="eyebrow">An open innovation ecosystem</span>
-        <h1>
-          Ideas into action,<br />
-          <em>innovation</em> into impact
-        </h1>
-        <p>A space where curious minds collaborate, experiment, build meaningful projects, explore opportunities, and create what comes next.</p>
-        <div className="hero-actions">
-          <Link className="solid-button" to="/community">Join the community <ArrowRight size={16} strokeWidth={1.5} /></Link>
-          <Link className="text-link" to="/about">Explore INNOVANTA <ArrowRight size={15} strokeWidth={1.5} /></Link>
-        </div>
-        <div className="manifest">Manifest · <b>Build</b> · Impact</div>
-      </motion.div>
-    </section>
+    <HeroSection />
 
     <main id="main-content" tabIndex={-1} className="home-main">
-      <section className="intro section">
-        <SectionHeading eyebrow="About INNOVANTA" script="An ecosystem for the curious" title="Where vision meets execution" />
-        <motion.p
-          className="intro-text"
-          initial={{ opacity: 0, y: 12 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.7, delay: 0.12 }}
-        >
-          INNOVANTA is a student-led innovation ecosystem for technology enthusiasts, researchers, builders, entrepreneurs, and creative minds. We turn shared curiosity into real-world experiences.
-        </motion.p>
-      </section>
+      <AboutInnovantaSection />
 
       <section className="section">
         <SectionHeading eyebrow="The six pillars" title="Built around every way ideas grow" />
@@ -404,72 +450,9 @@ function Home() {
         </div>
       </section>
 
-      <section className="section feature-section">
-        <div>
-          <SectionHeading eyebrow="What we do" title="Make ideas impossible to ignore" />
-          <div className="activity-list">
-            {['Build projects', 'Conduct research', 'Host events', 'Develop communities', 'Connect innovators', 'Create opportunities'].map((item, i) => (
-              <motion.div
-                key={item}
-                initial={{ opacity: 0, x: -18 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ delay: i * 0.06, duration: 0.45 }}
-              >
-                <span>0{i + 1}</span>{item}
-              </motion.div>
-            ))}
-          </div>
-        </div>
-        <TiltCard className="orbital-card">
-          <InfinityArt compact />
-          <motion.div
-            className="orbital-label"
-            animate={{ opacity: [0.55, 1, 0.55] }}
-            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            IDEA / EXPERIMENT / IMPACT
-          </motion.div>
-        </TiltCard>
-      </section>
+      <WhatWeDoSection />
 
-      <section className="section">
-        <SectionHeading eyebrow="Featured events" script="Moments and memories" title="Gather, exchange, build" />
-        {(() => {
-          const upcoming = loadUpcomingEvents()
-          const featuredEvent =
-            upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
-          return (
-            <motion.div
-              className="event-preview"
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.65 }}
-            >
-              <article className="poster-card brew">
-                <motion.div
-                  className="poster-orb"
-                  animate={{ scale: [1, 1.18, 1], rotate: [0, 90, 0] }}
-                  transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-                />
-                <span>an innovanta gathering</span>
-                <h3>BREW <b>&amp;</b> BUILD</h3>
-                <small>{featuredEvent.posterTag}</small>
-              </article>
-              <div className="event-detail">
-                <span className="status open"><i className="pulse-dot" />{featuredEvent.status}</span>
-                <span className="eyebrow">UPCOMING GATHERING</span>
-                <h3>{featuredEvent.name}</h3>
-                <p>{featuredEvent.description}</p>
-                <div className="detail-row"><CalendarDays size={17} /> {featuredEvent.date} · {featuredEvent.time}</div>
-                <div className="detail-row"><MapPin size={17} /> {featuredEvent.format} · {featuredEvent.venue}</div>
-                <Link className="outline-button" to="/events">Explore events <ArrowRight size={16} /></Link>
-              </div>
-            </motion.div>
-          )
-        })()}
-      </section>
+      <FeaturedEventsSection />
 
       <section className="join-banner">
         <div className="home-join-frame">
@@ -521,7 +504,7 @@ function About() {
       eyebrow="ABOUT INNOVANTA"
       script="Identity & Direction"
       title="A COMMUNITY BUILT TO CREATE."
-      intro="INNOVANTA brings students together across technology, research, design, and entrepreneurship to turn shared curiosity into meaningful work."
+      intro="Explain the identity, philosophy, leadership, and long-term direction of the INNOVANTA student-led innovation ecosystem."
     >
       {/* Section 3.1 & 3.2 — Mission & Vision */}
       <section className="about-mv-grid" aria-label="Mission and Vision">
@@ -577,9 +560,9 @@ function About() {
                 </div>
               </div>
               <p>{leader.bio}</p>
-              {leader.linkedin && (
+              {sanitizeHttpUrl(leader.linkedin) && (
                 <a
-                  href={leader.linkedin}
+                  href={sanitizeHttpUrl(leader.linkedin)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="exec-linkedin"
@@ -626,83 +609,177 @@ function Opportunities() {
     filter === 'All' ? opportunityCategories : opportunityCategories.filter((c) => c.title === filter)
 
   return (
-    <PageTitle
-      eyebrow="Opportunities"
-      title="Make your next step mean something"
-      intro="Discover research, internships, competitions, workshops, and mentorship across the INNOVANTA ecosystem."
-    >
-      <div className="filter-row">
-        {categories.map((cat) => (
-          <button
-            className={filter === cat ? 'active' : ''}
-            onClick={() => setFilter(cat)}
-            key={cat}
-            type="button"
-          >
-            {filter === cat && (
-              <motion.span
-                layoutId="opp-filter-pill"
-                className="filter-pill-bg"
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              />
-            )}
-            <span className="filter-label">{cat}</span>
-          </button>
-        ))}
-      </div>
+    <main className="page-shell">
+      <section className="pj-hero-wrap" aria-label="Opportunities hero">
+        <div className="pj-hero-card">
+          <div className="pj-hero-grid">
+            <div className="pj-hero-copy">
+              <div className="pj-pill-row">
+                <span className="pj-pill">OPEN DOORS</span>
+                <span className="pj-pill-line" aria-hidden="true" />
+              </div>
 
-      <div className="pillar-grid">
-        {visibleCategories.map((cat, i) => (
-          <TiltCard className="pillar-card" key={cat.title} delay={i * 0.04}>
-            <span className="card-index">0{i + 1}</span>
-            <div className="pillar-icon-wrap">
-              <Briefcase size={22} strokeWidth={1.5} />
+              <h1 className="pj-hero-title">
+                Make your next
+                <br />
+                step count<span className="pj-hero-dot">.</span>
+              </h1>
+
+              <p className="pj-hero-desc">
+                Discover research, internships, competitions, workshops, and mentorship across the INNOVANTA ecosystem.
+              </p>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="pj-submit-btn"
+                  onClick={() => {
+                    document
+                      .getElementById('opportunities-list')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                >
+                  <span>Explore opportunities</span>
+                  <ArrowRight size={16} strokeWidth={1.6} aria-hidden="true" />
+                </button>
+                <Link className="community-quiet-link" to="/community">
+                  Meet the teams <ArrowRight size={13} strokeWidth={1.6} />
+                </Link>
+              </div>
             </div>
-            <h3>{cat.title}</h3>
-            <p className="opp-card-desc">{cat.description}</p>
-          </TiltCard>
-        ))}
-      </div>
 
-      <div className="opp-featured-wrap">
-        {loadOpportunities().map((item) => (
-          <article key={item.id} className="past-event-card">
-            <div className="past-header">
-              <div>
-                <span className="eyebrow">
-                  {item.organization} · {item.category}
+            <div className="pj-hero-visual" aria-hidden="true">
+              <div className="opp-stage">
+                <div className="opp-ticket">
+                  <div className="opp-ticket-top">
+                    <span className="opp-ticket-tag">OPPORTUNITY PASS</span>
+                    <span className="opp-ticket-year">2026</span>
+                  </div>
+                  <div className="opp-ticket-body">
+                    <strong>Research · Grants · Roles</strong>
+                    <div className="opp-ticket-lines">
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                  </div>
+                  <div className="opp-ticket-stub">
+                    <span>INNOVANTA ACCESS</span>
+                    <span className="opp-ticket-dot" />
+                  </div>
+                </div>
+
+                <div className="opp-compass">
+                  <div className="opp-compass-dial">
+                    <span className="opp-compass-cardinal is-n">N</span>
+                    <span className="opp-compass-cardinal is-e">E</span>
+                    <span className="opp-compass-cardinal is-s">S</span>
+                    <span className="opp-compass-cardinal is-w">W</span>
+                    <div className="opp-compass-needle" />
+                    <span className="opp-compass-pivot" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pj-hero-footer">
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+            <p className="pj-hero-footer-text">
+              <span>Research</span>
+              <span aria-hidden="true">•</span>
+              <span>Internships</span>
+              <span aria-hidden="true">•</span>
+              <span>Mentorship</span>
+            </p>
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+          </div>
+        </div>
+      </section>
+
+      <div className="page-content" id="opportunities-list">
+        <div className="filter-row">
+          {categories.map((cat) => (
+            <button
+              className={filter === cat ? 'active' : ''}
+              onClick={() => setFilter(cat)}
+              key={cat}
+              type="button"
+            >
+              {filter === cat && (
+                <motion.span
+                  layoutId="opp-filter-pill"
+                  className="filter-pill-bg"
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                />
+              )}
+              <span className="filter-label">{cat}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="pillar-grid">
+          {visibleCategories.map((cat, i) => (
+            <TiltCard className="pillar-card" key={cat.title} delay={i * 0.04}>
+              <span className="card-index">0{i + 1}</span>
+              <div className="pillar-icon-wrap">
+                <Briefcase size={22} strokeWidth={1.5} />
+              </div>
+              <h3>{cat.title}</h3>
+              <p className="opp-card-desc">{cat.description}</p>
+            </TiltCard>
+          ))}
+        </div>
+
+        <div className="opp-featured-wrap">
+          {loadOpportunities().map((item, idx) => (
+            <article key={item.id} className="past-event-card">
+              {idx === 0 && (
+                <div className="opp-banner-frame">
+                  <img
+                    src="/assets/opportunities-banner.jpg"
+                    alt="Student research, fellowships, and mentorship pathways at INNOVANTA"
+                    loading="lazy"
+                  />
+                </div>
+              )}
+              <div className="past-header">
+                <div>
+                  <span className="eyebrow">
+                    {item.organization} · {item.category}
+                  </span>
+                  <h3>{item.title}</h3>
+                </div>
+                <span className={`status ${item.status === 'open' ? 'open' : item.status === 'closed' ? 'closed' : 'soon'}`}>
+                  {item.status === 'open' ? 'Open' : item.status === 'closed' ? 'Closed' : 'Pending'}
                 </span>
-                <h3>{item.title}</h3>
               </div>
-              <span className={`status ${item.status === 'open' ? 'open' : item.status === 'closed' ? 'closed' : 'soon'}`}>
-                {item.status === 'open' ? 'Open' : item.status === 'closed' ? 'Closed' : 'Pending'}
-              </span>
-            </div>
-            <p className="past-description">{item.description}</p>
-            <div className="event-meta-grid">
-              <p>Eligibility: {item.eligibility}</p>
-              <p>Deadline: {item.deadline}</p>
-            </div>
-            {item.applicationUrl && (
-              <div className="event-below-actions">
-                <a className="solid-button" href={item.applicationUrl} target="_blank" rel="noopener noreferrer">
-                  Apply now <ArrowRight size={15} strokeWidth={1.5} />
-                </a>
+              <p className="past-description">{item.description}</p>
+              <div className="event-meta-grid">
+                <p>Eligibility: {item.eligibility}</p>
+                <p>Deadline: {item.deadline}</p>
               </div>
-            )}
-          </article>
-        ))}
+              {sanitizeHttpUrl(item.applicationUrl) && (
+                <div className="event-below-actions">
+                  <a className="solid-button" href={sanitizeHttpUrl(item.applicationUrl)} target="_blank" rel="noopener noreferrer">
+                    Apply now <ArrowRight size={15} strokeWidth={1.5} />
+                  </a>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
       </div>
-    </PageTitle>
+    </main>
   )
 }
 
-function Community() {
-  return <CommunityPage PageTitle={PageTitle} />
+function Community({ isAdmin }: { isAdmin: boolean }) {
+  return <CommunityPage PageTitle={PageTitle} isAdmin={isAdmin} />
 }
 
-function AdminHub({ user }: { user: AuthenticatedUser | null }) {
-  return <AdminCommandCenter adminName={user?.name} adminEmail={user?.email} />
+function AdminHub() {
+  return <AdminCommandCenter />
 }
 
 function FormPage({ type }: { type: 'collaboration' | 'contact' }) {
@@ -793,10 +870,10 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
       <div className="footer-inner">
         <div className="footer-brand">
           <Link to="/" aria-label="INNOVANTA home">
-            <img src="/assets/innovanta-footer-logo.png" alt="INNOVANTA — Manifest. Build. Impact." loading="lazy" decoding="async" />
+            <img src="/assets/innovanta-logo.png" alt="INNOVANTA — Manifest. Build. Impact." loading="lazy" decoding="async" />
           </Link>
           <p className="footer-tagline">
-            A student-led ecosystem building ideas into engineering, design, and ventures.
+            A student-led ecosystem turning curiosity into real-world engineering, design, and ventures.
           </p>
           <span className="footer-news-label">Community Dispatch</span>
           <FeatureBoundary
@@ -831,10 +908,20 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
             <Link to="/projects">Projects</Link>
           </div>
           <div>
-            <span>Get involved</span>
+            <span>Ecosystem</span>
             <Link to="/community">Community</Link>
             <Link to="/collaborate">Collaborate</Link>
             <Link to="/contact">Contact</Link>
+          </div>
+          <div>
+            <span>Quick Actions</span>
+            {onOpenSearch && globalSearchEnabled && (
+              <button type="button" className="footer-link-btn" onClick={onOpenSearch}>
+                <Search size={13} /> Search site
+              </button>
+            )}
+            <Link to="/community">Join a Team</Link>
+            <Link to="/collaborate">Partner with Us</Link>
           </div>
         </div>
 
@@ -869,15 +956,15 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
                 <circle cx="4" cy="4" r="2" />
               </svg>
             </motion.a>
+            <motion.a
+              whileHover={{ y: -3, scale: 1.06 }}
+              href="mailto:hello@innovanta.org"
+              aria-label="Email INNOVANTA"
+              title="Email INNOVANTA"
+            >
+              <Mail size={16} strokeWidth={1.7} />
+            </motion.a>
           </div>
-          <a className="footer-contact-link" href="mailto:hello@innovanta.org">
-            <Mail size={15} strokeWidth={1.7} /> hello@innovanta.org
-          </a>
-          {onOpenSearch && globalSearchEnabled && (
-            <button type="button" className="footer-link-btn" onClick={onOpenSearch}>
-              <Search size={14} /> Search site
-            </button>
-          )}
           <button
             type="button"
             className="footer-top-btn"
@@ -904,6 +991,8 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
           >
             {dntActive ? 'Privacy: DNT Respected' : `Analytics: ${analyticsOn ? 'Anonymous On' : 'Opted Out'}`}
           </button>
+          <i className="footer-live-dot" aria-hidden="true" />
+          Student-led innovation collective
         </span>
       </div>
     </footer>
@@ -955,6 +1044,10 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     title: 'Admin Command Center — INNOVANTA',
     description: 'Manage INNOVANTA events, projects, applications, and community broadcasts.',
   },
+  '/account': {
+    title: 'Account & Verification — INNOVANTA',
+    description: 'Update your email ID freely or change your verified mobile number via OTP.',
+  },
   '/login': {
     title: 'Log In — INNOVANTA',
     description: 'Sign in to your INNOVANTA member or builder account.',
@@ -997,22 +1090,105 @@ function ScrollToTop() {
   return null
 }
 
+function ProtectedRoute({
+  user,
+  allowedRoles,
+  access,
+  loading,
+  onOpenLogin,
+  children,
+}: {
+  user: AuthUser | null
+  allowedRoles?: UserRole[]
+  /** Trusted authorization verdict computed from the Supabase session and profile. */
+  access?: AdminAccess
+  loading: boolean
+  onOpenLogin: () => void
+  children: React.ReactNode
+}) {
+  if (loading) {
+    return <div className="route-loading" role="status">Checking your session…</div>
+  }
+
+  if (access && !access.allowed) {
+    return (
+      <PageTitle
+        eyebrow="Role-based access"
+        title="Access restricted"
+        intro={access.message}
+      >
+        <div className="empty-state">
+          <Lock size={32} strokeWidth={1.5} />
+          <h2>Admin workspace unavailable</h2>
+          <p>{access.message}</p>
+          <button type="button" className="solid-button" onClick={onOpenLogin}>
+            Log in or sign up <ArrowRight size={15} strokeWidth={1.5} />
+          </button>
+        </div>
+      </PageTitle>
+    )
+  }
+
+  if (!user) {
+    return (
+      <PageTitle
+        eyebrow="Protected route"
+        title="Sign in to continue"
+        intro="This section is available to signed-in INNOVANTA members, builders, and admins."
+      >
+        <div className="empty-state">
+          <Lock size={32} strokeWidth={1.5} />
+          <h2>Authentication required</h2>
+          <p>Log in with Google or create an account to access this workspace.</p>
+          <button type="button" className="solid-button" onClick={onOpenLogin}>
+            Log in or sign up <ArrowRight size={15} strokeWidth={1.5} />
+          </button>
+        </div>
+      </PageTitle>
+    )
+  }
+
+  const currentRole = normalizeRole(user.role)
+  if (allowedRoles && !allowedRoles.includes(currentRole)) {
+    return (
+      <PageTitle
+        eyebrow="Role-based access"
+        title="Access restricted"
+        intro={`Your current role (${formatRoleLabel(currentRole)}) does not have permission to view this page.`}
+      >
+        <div className="empty-state">
+          <Lock size={32} strokeWidth={1.5} />
+          <h2>Insufficient role permissions</h2>
+          <p>Required role: {allowedRoles.map(formatRoleLabel).join(' or ')}.</p>
+        </div>
+      </PageTitle>
+    )
+  }
+
+  return <>{children}</>
+}
+
 function AnimatedRoutes({
   user,
+  adminAccess,
+  authLoading,
   onOpenLogin,
 }: {
-  user: AuthenticatedUser | null
+  user: AuthUser | null
+  adminAccess: AdminAccess
+  authLoading: boolean
   onOpenLogin: () => void
 }) {
   const location = useLocation()
+  const isAdmin = adminAccess.allowed
   return (
     <AnimatePresence mode="wait">
       <motion.div
         key={location.pathname}
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -12 }}
-        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        exit={{ opacity: 0, y: -10 }}
+        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
       >
         <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
           <Routes location={location}>
@@ -1021,7 +1197,7 @@ function AnimatedRoutes({
             <Route
               path="/events"
               element={
-                <AuthProtectedRoute onRequestLogin={onOpenLogin}>
+                <ProtectedRoute user={user} loading={authLoading} onOpenLogin={onOpenLogin}>
                   <FeatureBoundary
                     feature="events"
                     title="Events & RSVP paused"
@@ -1029,7 +1205,7 @@ function AnimatedRoutes({
                   >
                     <Events />
                   </FeatureBoundary>
-                </AuthProtectedRoute>
+                </ProtectedRoute>
               }
             />
             <Route
@@ -1064,7 +1240,7 @@ function AnimatedRoutes({
                   title="Community directory paused"
                   message="The live Community directory and recruitment board are temporarily paused."
                 >
-                  <Community />
+                  <Community isAdmin={isAdmin} />
                 </FeatureBoundary>
               }
             />
@@ -1083,9 +1259,23 @@ function AnimatedRoutes({
             <Route
               path="/admin"
               element={
-                <AuthProtectedRoute requireAdmin>
-                  <AdminHub user={user} />
-                </AuthProtectedRoute>
+                <ProtectedRoute
+                  user={user}
+                  allowedRoles={['admin']}
+                  access={adminAccess}
+                  loading={authLoading}
+                  onOpenLogin={onOpenLogin}
+                >
+                  <AdminHub />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/account"
+              element={
+                <ProtectedRoute user={user} allowedRoles={['member', 'builder', 'admin']} loading={authLoading} onOpenLogin={onOpenLogin}>
+                  {user ? <AccountSection user={user} /> : null}
+                </ProtectedRoute>
               }
             />
             <Route path="/login" element={<LoginPage />} />
@@ -1114,10 +1304,13 @@ function AnimatedRoutes({
 
 function AppShellContent() {
   const location = useLocation()
+  const navigate = useNavigate()
   const [introDone, setIntroDone] = useState(false)
   const [eventsGateDismissed, setEventsGateDismissed] = useState(false)
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const logoutNotice = logoutError
   const supaAuth = useAuth()
   const siteFlags = useSiteControl()
   const globalSearchEnabled = siteFlags.globalSearch.enabled
@@ -1135,6 +1328,22 @@ function AppShellContent() {
     }
   }, [location.pathname])
 
+  // Show a routed logout warning once, then strip only that key from history
+  // state. Replacing the entry (keeping path, search, hash and other state)
+  // means the effect cannot retrigger for the same warning.
+  useEffect(() => {
+    const state: unknown = location.state
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return
+    const { logoutWarning, ...rest } = state as Record<string, unknown>
+    if (typeof logoutWarning !== 'string') return
+
+    setLogoutError(logoutWarning)
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: Object.keys(rest).length > 0 ? rest : null,
+    })
+  }, [location.hash, location.pathname, location.search, location.state, navigate])
+
   useEffect(() => {
     if (!globalSearchEnabled) return
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1147,21 +1356,43 @@ function AppShellContent() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [globalSearchEnabled])
 
-  const user: AuthenticatedUser | null =
-    supaAuth.user && supaAuth.profile
-      ? {
-          name: supaAuth.profile.full_name || supaAuth.user.email?.split('@')[0] || 'Member',
-          email: supaAuth.user.email ?? '',
-          role: supaAuth.profile.role,
-        }
-      : null
+  // Admin authorization is resolved from the Supabase session and the profile row
+  // loaded under RLS, and fails closed if identity verification is incomplete.
+  const adminAccess = resolveAdminAccess({
+    configured: supaAuth.configured,
+    error: supaAuth.error,
+    user: supaAuth.user,
+    profile: supaAuth.profile,
+  })
 
-  const handleAuthComplete = () => {
+  const user: AuthUser | null = resolveIdentity(supaAuth.user, supaAuth.profile)
+  const isAdmin = adminAccess.allowed
+
+  const handleAuthSuccess = () => {
     setEventsGateDismissed(true)
     setLoginRequested(false)
   }
 
-  const handleLogout = () => supaAuth.signOut()
+  const handleLogout = async () => {
+    setLogoutError('')
+    try {
+      const outcome = await endAuthenticatedSession(
+        supaAuth.signOut,
+        supaAuth.clearLocalAuthState,
+      )
+      if (!outcome.serverSignedOut) {
+        setLogoutError(
+          'You have been signed out on this device, but the server could not confirm the session ended. Check your connection before signing in again.',
+        )
+      }
+    } catch (caught) {
+      setLogoutError(caught instanceof Error ? caught.message : 'Could not sign out. Please try again.')
+    }
+  }
+
+  const handleIntroComplete = useCallback(() => {
+    setIntroDone(true)
+  }, [])
 
   const isEventsRoute = location.pathname === '/events'
 
@@ -1179,17 +1410,17 @@ function AppShellContent() {
         </div>
       )}
       <FeatureBoundary feature="introSplash" silent>
-        <IntroSplash onComplete={() => setIntroDone(true)} />
+        <IntroSplash onComplete={handleIntroComplete} />
       </FeatureBoundary>
       <LoginGate
         open={
           !showMaintenanceScreen &&
           (introDone || !siteFlags.introSplash.enabled) &&
           !supaAuth.loading &&
-          !supaAuth.user &&
+          !user &&
           (loginRequested || (isEventsRoute && !eventsGateDismissed))
         }
-        onSuccess={handleAuthComplete}
+        onSuccess={handleAuthSuccess}
         onSkip={() => {
           setLoginRequested(false)
           setEventsGateDismissed(true)
@@ -1199,13 +1430,17 @@ function AppShellContent() {
       <ScrollToTop />
       <Navbar
         user={user}
-        onLogout={handleLogout}
+        isAdmin={isAdmin}
+        onAuthSuccess={handleAuthSuccess}
+        onLogout={() => { void handleLogout() }}
         onOpenSearch={() => setSearchOpen(true)}
       />
+      {logoutNotice && <p className="auth-error" role="alert">{logoutNotice}</p>}
       <FeatureBoundary feature="globalSearch" silent>
         <GlobalSearchModal
           open={searchOpen && globalSearchEnabled}
           onClose={() => setSearchOpen(false)}
+          isAdmin={isAdmin}
         />
       </FeatureBoundary>
       {(() => {
@@ -1222,9 +1457,10 @@ function AppShellContent() {
           </div>
         )
       })()}
+      {!showMaintenanceScreen && <RadialNav isAdmin={isAdmin} />}
       {!showMaintenanceScreen && (
         <FeatureBoundary feature="siteAssistant" silent>
-          <SiteAssistant />
+          <SiteAssistant isAdmin={isAdmin} />
         </FeatureBoundary>
       )}
       {showMaintenanceScreen ? (
@@ -1244,6 +1480,8 @@ function AppShellContent() {
       ) : (
         <AnimatedRoutes
           user={user}
+          adminAccess={adminAccess}
+          authLoading={supaAuth.loading}
           onOpenLogin={() => {
             setLoginRequested(true)
             setEventsGateDismissed(false)
@@ -1265,9 +1503,11 @@ function AppShell() {
 
 function App() {
   return (
-    <AuthProvider>
-      <AppShell />
-    </AuthProvider>
+    <MotionConfig reducedMotion="user" transition={{ ease: [0.22, 1, 0.36, 1] }}>
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
+    </MotionConfig>
   )
 }
 

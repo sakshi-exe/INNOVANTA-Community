@@ -23,9 +23,11 @@ interface SearchHit {
 export function GlobalSearchModal({
   open,
   onClose,
+  isAdmin = false,
 }: {
   open: boolean
   onClose: () => void
+  isAdmin?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [kindFilter, setKindFilter] = useState<'All' | SearchHit['kind']>('All')
@@ -47,13 +49,15 @@ export function GlobalSearchModal({
 
   const allItems = useMemo<SearchHit[]>(() => {
     const pages: SearchHit[] = [
-      ...nav.map((n) => ({
-        id: `page-${n.to}`,
-        kind: 'Page' as const,
-        title: n.label,
-        subtitle: `Navigate to ${n.to}`,
-        to: n.to,
-      })),
+      ...nav
+        .filter((n) => n.to !== '/admin' || isAdmin)
+        .map((n) => ({
+          id: `page-${n.to}`,
+          kind: 'Page' as const,
+          title: n.label,
+          subtitle: `Navigate to ${n.to}`,
+          to: n.to,
+        })),
       { id: 'page-collab', kind: 'Page', title: 'Collaborate', subtitle: 'Partner or sponsor with INNOVANTA', to: '/collaborate' },
       { id: 'page-contact', kind: 'Page', title: 'Contact', subtitle: 'Send an enquiry to INNOVANTA', to: '/contact' },
     ]
@@ -108,7 +112,7 @@ export function GlobalSearchModal({
     }))
 
     return [...events, ...projects, ...teams, ...roles, ...opps, ...pages]
-  }, [open])
+  }, [open, isAdmin])
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()

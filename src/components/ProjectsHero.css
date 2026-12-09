@@ -1,0 +1,395 @@
+/* Scoped Projects Page Hero (.pj-*) — Warm Cream Container, Serif Heading & Notebook Visual */
+.pj-hero-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: clamp(24px, 3.6vw, 44px) 28px 24px;
+  position: relative;
+  z-index: 2;
+}
+
+.pj-hero-card .community-quiet-link {
+  color: #4B2870;
+  border-color: rgba(114, 72, 166, 0.28);
+}
+
+.pj-hero-card .community-quiet-link:hover {
+  color: #241712;
+  border-color: rgba(114, 72, 166, 0.55);
+}
+
+.pj-hero-card {
+  position: relative;
+  border-radius: 22px;
+  border: 1px solid rgba(217, 163, 78, 0.42);
+  background: linear-gradient(135deg, #FBF6ED 0%, #F7EFE2 56%, #F3E8D6 100%);
+  padding: clamp(30px, 4.5vw, 56px) clamp(24px, 4.8vw, 62px) clamp(22px, 3vw, 32px);
+  box-shadow: 0 18px 46px -28px rgba(48, 32, 25, 0.16);
+  overflow: hidden;
+}
+
+.pj-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  align-items: center;
+  gap: clamp(28px, 4.5vw, 56px);
+}
+
+/* Left Column */
+.pj-hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.pj-pill-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.pj-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(114, 72, 166, 0.45);
+  background: rgba(255, 255, 255, 0.55);
+  color: #4B2870;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pj-pill-line {
+  width: 78px;
+  height: 1px;
+  background: rgba(114, 72, 166, 0.35);
+}
+
+.pj-hero-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: clamp(42px, 5.1vw, 70px);
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+  color: #241712;
+}
+
+.pj-hero-dot {
+  color: #E5871E;
+}
+
+.pj-hero-desc {
+  margin: 20px 0 28px;
+  max-width: 420px;
+  font: 400 clamp(15px, 1.25vw, 17.5px)/1.6 var(--serif);
+  color: #5B4A3B;
+}
+
+.pj-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 999px;
+  background: #3F1957;
+  color: #FAF6EF;
+  font: 500 14px/1 var(--heading);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 12px 26px -12px rgba(63, 25, 87, 0.55);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.pj-submit-btn svg {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pj-submit-btn:hover {
+  background: #4E206B;
+  transform: translateY(-2px);
+  box-shadow: 0 16px 32px -12px rgba(63, 25, 87, 0.65);
+}
+
+.pj-submit-btn:hover svg {
+  transform: translateX(3px);
+}
+
+/* Right Column — Realistic Cream Notebook + Purple/Gold Pen */
+.pj-hero-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 0;
+}
+
+.pj-product-stage {
+  position: relative;
+  width: clamp(260px, 28vw, 350px);
+  height: clamp(260px, 28vw, 350px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pj-notebook {
+  position: relative;
+  width: 66%;
+  aspect-ratio: 0.72;
+  border-radius: 6px 14px 14px 8px;
+  background: linear-gradient(155deg, #FAF6EE 0%, #F1E9DA 62%, #E8DDD0 100%);
+  border: 1px solid rgba(168, 146, 120, 0.35);
+  transform: rotate(12deg) translateX(-14px);
+  box-shadow:
+    -12px 22px 34px -10px rgba(48, 32, 25, 0.26),
+    -4px 10px 14px -4px rgba(48, 32, 25, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 24px 20px 28px;
+}
+
+/* Spine groove on left edge */
+.pj-notebook-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 10px;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(160, 136, 108, 0.15), rgba(160, 136, 108, 0.42), rgba(160, 136, 108, 0.15));
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.6);
+}
+
+/* Bottom page-block thickness & purple back cover lip */
+.pj-notebook-pages {
+  position: absolute;
+  left: 6px;
+  right: 8px;
+  bottom: -9px;
+  height: 9px;
+  border-radius: 0 0 8px 6px;
+  background: linear-gradient(180deg, #E5DAC8 0%, #D4C6B2 55%, #4B2268 55%, #37164E 100%);
+  box-shadow: 0 6px 12px -4px rgba(48, 32, 25, 0.25);
+}
+
+/* Vertical purple elastic band */
+.pj-notebook-band {
+  position: absolute;
+  top: -1px;
+  bottom: -9px;
+  right: 16%;
+  width: 11px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #4B2067 0%, #6D3791 45%, #461D60 100%);
+  box-shadow:
+    -2px 0 4px rgba(36, 16, 52, 0.2),
+    inset 1px 0 0 rgba(255, 255, 255, 0.18);
+  z-index: 2;
+}
+
+.pj-notebook-cover {
+  position: relative;
+  z-index: 1;
+  width: 78%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.pj-notebook-cover img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  filter: contrast(1.04);
+}
+
+/* Refined Purple & Gold Pen */
+.pj-pen {
+  position: absolute;
+  right: 10%;
+  bottom: 10%;
+  width: 15px;
+  height: 62%;
+  transform: rotate(15deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  filter: drop-shadow(-6px 12px 10px rgba(48, 32, 25, 0.28));
+  z-index: 3;
+}
+
+.pj-pen-cap {
+  width: 100%;
+  height: 36%;
+  border-radius: 7px 7px 2px 2px;
+  background: linear-gradient(90deg, #3A1652 0%, #643086 42%, #2F1144 100%);
+  position: relative;
+}
+
+.pj-pen-clip {
+  position: absolute;
+  top: 10px;
+  right: -3px;
+  width: 3px;
+  height: 62%;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #F0C76E 0%, #C6902E 100%);
+}
+
+.pj-pen-band {
+  width: 106%;
+  height: 5px;
+  background: linear-gradient(90deg, #B58225 0%, #F4D078 50%, #A8761E 100%);
+}
+
+.pj-pen-barrel {
+  width: 92%;
+  height: 46%;
+  background: linear-gradient(90deg, #37154E 0%, #5F2B80 42%, #2B0F3E 100%);
+}
+
+.pj-pen-tip {
+  width: 84%;
+  height: 16%;
+  clip-path: polygon(10% 0, 90% 0, 54% 100%, 46% 100%);
+  background: linear-gradient(90deg, #B9872A 0%, #F6D582 48%, #9B6D1B 100%);
+}
+
+/* Bottom Row */
+.pj-hero-footer {
+  margin-top: clamp(26px, 3.5vw, 40px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.pj-hero-footer-line {
+  flex: 1;
+  max-width: 130px;
+  height: 1px;
+  background: rgba(168, 142, 114, 0.48);
+}
+
+.pj-hero-footer-text {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font: 400 13.5px/1.2 var(--serif);
+  color: #5B4A3B;
+  white-space: nowrap;
+}
+
+.pj-hero-footer-text span[aria-hidden="true"] {
+  color: #8E7862;
+  font-size: 11px;
+}
+
+/* Compatible Dark Mode */
+:root[data-theme='dark'] .pj-hero-card {
+  background: linear-gradient(135deg, #27211E 0%, #221C19 56%, #1D1816 100%);
+  border-color: rgba(210, 164, 91, 0.3);
+}
+
+:root[data-theme='dark'] .pj-pill {
+  background: rgba(170, 145, 213, 0.12);
+  border-color: rgba(170, 145, 213, 0.42);
+  color: #D7C2F4;
+}
+
+:root[data-theme='dark'] .pj-pill-line {
+  background: rgba(170, 145, 213, 0.35);
+}
+
+:root[data-theme='dark'] .pj-hero-title {
+  color: #F3EADC;
+}
+
+:root[data-theme='dark'] .pj-hero-desc {
+  color: #BBA895;
+}
+
+:root[data-theme='dark'] .pj-submit-btn {
+  background: #6D3791;
+  color: #FAF6EF;
+}
+
+:root[data-theme='dark'] .pj-submit-btn:hover {
+  background: #7D44A3;
+}
+
+:root[data-theme='dark'] .pj-hero-footer-text {
+  color: #BBA895;
+}
+
+/* Tablet & Mobile Responsive */
+@media (max-width: 960px) {
+  .pj-hero-grid {
+    gap: 28px;
+  }
+
+  .pj-product-stage {
+    width: 260px;
+    height: 260px;
+  }
+}
+
+@media (max-width: 760px) {
+  .pj-hero-wrap {
+    padding: 20px 18px 28px;
+  }
+
+  .pj-hero-card {
+    padding: 26px 20px 22px;
+    border-radius: 18px;
+  }
+
+  .pj-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .pj-hero-copy {
+    align-items: flex-start;
+  }
+
+  .pj-hero-desc {
+    margin: 16px 0 22px;
+  }
+
+  .pj-product-stage {
+    width: 240px;
+    height: 240px;
+  }
+
+  .pj-hero-footer-line {
+    max-width: 60px;
+  }
+
+  .pj-hero-footer-text {
+    font-size: 12.5px;
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pj-submit-btn,
+  .pj-submit-btn svg {
+    transition: none !important;
+  }
+}

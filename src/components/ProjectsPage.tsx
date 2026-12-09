@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { dispatchClubWebhook, loadWebhookConfig } from '../lib/clubStore'
+import { sanitizeHttpUrl } from '../lib/formSecurity'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -28,16 +29,17 @@ import {
   type ProjectSubmission,
   type SubmissionKind,
 } from '../data/projects'
+import './ProjectsHero.css'
 import { useAuth } from '../auth/AuthProvider'
+import { resolveAdminAccess } from '../auth/identity'
 
 interface ProjectsPageProps {
   Blueprint: React.ComponentType<{ children?: React.ReactNode; className?: string }>
   InfinityArt: React.ComponentType<{ compact?: boolean }>
 }
 
-export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
-  const { profile } = useAuth()
-  const isAdmin = profile?.role === 'admin'
+export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsPageProps) {
+  const { profile, user, loading: authLoading, configured, error: authError } = useAuth()
   const [projects, setProjects] = useState<ProjectItem[]>(() => {
     try {
       const saved = localStorage.getItem(PROJECTS_STORAGE_KEY)
@@ -78,6 +80,11 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
   // Admin state
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminTab, setAdminTab] = useState<'submissions' | 'projects'>('submissions')
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
+  const isAdmin = !authLoading && adminAccess.allowed
+  const adminDeniedMessage = adminAccess.allowed
+    ? 'Admin access is required to manage projects.'
+    : adminAccess.message
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -262,25 +269,72 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
 
   return (
     <Blueprint className="page-title projects-page">
-      {/* Opener matching the requested framed hero */}
-      <section className="projects-opener-wrap">
-        <div className="projects-opener-card">
-          <InfinityArt compact />
-          <div className="projects-opener-copy">
-            <span className="eyebrow">Submit your project</span>
-            <h1>Have something in the works?</h1>
-            <p>Bring your ideas, prototypes and experiments to the INNOVANTA ecosystem.</p>
-            <button
-              type="button"
-              className="solid-button"
-              onClick={() => {
-                setSubmitDone(false)
-                setSubmitOpen(true)
-              }}
-            >
-              Submit your project <ArrowRight size={15} strokeWidth={1.5} />
-            </button>
-            <small>Share your ideas for collaboration, prototypes, or research.</small>
+      {/* Projects Hero Section */}
+      <section className="pj-hero-wrap" aria-label="Projects hero">
+        <div className="pj-hero-card">
+          <div className="pj-hero-grid">
+            <div className="pj-hero-copy">
+              <div className="pj-pill-row">
+                <span className="pj-pill">A PLACE TO START</span>
+                <span className="pj-pill-line" aria-hidden="true" />
+              </div>
+
+              <h1 className="pj-hero-title">
+                Bring your next
+                <br />
+                idea to life<span className="pj-hero-dot">.</span>
+              </h1>
+
+              <p className="pj-hero-desc">
+                Share your idea, prototype or research project with the INNOVANTA community.
+              </p>
+
+              <button
+                type="button"
+                className="pj-submit-btn"
+                onClick={() => {
+                  setSubmitDone(false)
+                  setSubmitOpen(true)
+                }}
+              >
+                <span>Submit a project</span>
+                <ArrowRight size={16} strokeWidth={1.6} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="pj-hero-visual" aria-hidden="true">
+              <div className="pj-product-stage">
+                <div className="pj-notebook">
+                  <span className="pj-notebook-spine" />
+                  <span className="pj-notebook-band" />
+                  <div className="pj-notebook-cover">
+                    <img src="/assets/innovanta-logo.png" alt="" />
+                  </div>
+                  <span className="pj-notebook-pages" />
+                </div>
+
+                <div className="pj-pen">
+                  <span className="pj-pen-cap">
+                    <span className="pj-pen-clip" />
+                  </span>
+                  <span className="pj-pen-band" />
+                  <span className="pj-pen-barrel" />
+                  <span className="pj-pen-tip" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pj-hero-footer">
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+            <p className="pj-hero-footer-text">
+              <span>Ideas</span>
+              <span aria-hidden="true">•</span>
+              <span>Prototypes</span>
+              <span aria-hidden="true">•</span>
+              <span>Research</span>
+            </p>
+            <span className="pj-hero-footer-line" aria-hidden="true" />
           </div>
         </div>
       </section>
@@ -353,21 +407,34 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
               : fallback?.technologies?.length
                 ? fallback.technologies
                 : [project.track || 'Student Build']
-            const demoUrl = project.demoUrl ?? fallback?.demoUrl
-            const repoUrl = project.repoUrl ?? fallback?.repoUrl
+            const demoUrl = sanitizeHttpUrl(project.demoUrl ?? fallback?.demoUrl)
+            const repoUrl = sanitizeHttpUrl(project.repoUrl ?? fallback?.repoUrl)
             const normalizeHref = (raw: string | undefined, kind: 'github' | 'linkedin') => {
               if (!raw) return undefined
               const trimmed = raw.trim().replace(/^@/, '')
               if (!trimmed) return undefined
-              if (/^https?:\/\//i.test(trimmed)) return trimmed
-              if (trimmed.includes('.')) return `https://${trimmed}`
+              if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) return sanitizeHttpUrl(trimmed)
+              if (trimmed.includes('.')) return sanitizeHttpUrl(`https://${trimmed}`)
               return kind === 'github'
-                ? `https://github.com/${trimmed}`
-                : `https://www.linkedin.com/in/${trimmed}`
+                ? `https://github.com/${encodeURIComponent(trimmed)}`
+                : `https://www.linkedin.com/in/${encodeURIComponent(trimmed)}`
             }
+
+            const trackLower = (project.track ?? '').toLowerCase()
+            const titleLower = (project.title ?? '').toLowerCase()
+            const fallbackCover =
+              project.coverImage ||
+              (trackLower.includes('event') || titleLower.includes('portal')
+                ? '/assets/projects/innovanta-events-portal.jpg'
+                : trackLower.includes('innovation') || titleLower.includes('synthesizer')
+                  ? '/assets/projects/open-hardware-bench.jpg'
+                  : '/assets/projects/campus-pulse-ai.jpg')
 
             return (
               <article key={project.id} className="project-card">
+                <div className="project-cover">
+                  <img src={fallbackCover} alt={`${project.title} preview`} loading="lazy" />
+                </div>
                 <div className="project-card-top">
                   <div className="event-badges">
                     <span
@@ -638,9 +705,9 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
               </div>
 
               {!isAdmin ? (
-                <p className="admin-hint">
-                  Sign in with a Supabase admin account to review submissions and manage projects.
-                </p>
+                <div className="admin-add-form" role="alert">
+                  <p className="admin-hint">{adminDeniedMessage}</p>
+                </div>
               ) : (
                 <>
                   <div className="admin-actions-bar">
@@ -657,13 +724,6 @@ export function ProjectsPage({ Blueprint, InfinityArt }: ProjectsPageProps) {
                       }}
                     >
                       <RotateCcw size={14} strokeWidth={1.5} /> Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => setAdminOpen(false)}
-                    >
-                      <X size={14} strokeWidth={1.5} /> Close manager
                     </button>
                   </div>
 

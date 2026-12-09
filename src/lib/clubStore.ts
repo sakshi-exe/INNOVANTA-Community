@@ -45,6 +45,9 @@ export interface NewsletterSubscriber {
 
 export const TEAM_MEMBERS_UPDATED_EVENT = 'innovanta-team-members-updated'
 export const TEAMS_UPDATED_EVENT = 'innovanta-teams-updated'
+export const ADMIN_AUDIT_UPDATED_EVENT = 'innovanta-admin-audit-updated'
+export const AUDIT_RETENTION_DAYS = 7
+export const AUDIT_RETENTION_MS = AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000
 
 export interface ClubTeam {
   id: string
@@ -64,7 +67,9 @@ export interface ClubTeamMember {
   bio?: string
   skills?: string
   cohort?: string
+  photoUrl?: string
   linkedin?: string
+  github?: string
   phone?: string
   extraFields?: { label: string; value: string }[]
 }
@@ -115,6 +120,7 @@ export interface AdminAuditEntry {
   id: string
   timestamp: string
   actor: string
+  actorEmail?: string
   area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
   action: string
 }
@@ -251,25 +257,65 @@ export function saveOpportunities(items: OpportunityListing[]): void {
   writeJson(CLUB_KEYS.opportunities, items)
 }
 
-export function loadAuditLog(): AdminAuditEntry[] {
+export function pruneExpiredAuditLogs(
+  entries: AdminAuditEntry[],
+  nowMs = Date.now(),
+): { active: AdminAuditEntry[]; removedCount: number } {
+  const cutoffMs = nowMs - AUDIT_RETENTION_MS
+  const active: AdminAuditEntry[] = []
+  let removedCount = 0
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || typeof entry.timestamp !== 'string') {
+      removedCount += 1
+      continue
+    }
+    const ts = Date.parse(entry.timestamp)
+    if (!Number.isFinite(ts) || ts <= cutoffMs) {
+      removedCount += 1
+      continue
+    }
+    active.push(entry)
+  }
+
+  active.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+  return { active, removedCount }
+}
+
+export function loadAuditLog(nowMs = Date.now()): AdminAuditEntry[] {
   const parsed = readJson<AdminAuditEntry[]>(CLUB_KEYS.auditLog, [])
-  return Array.isArray(parsed) ? parsed : []
+  if (!Array.isArray(parsed)) return []
+  const { active, removedCount } = pruneExpiredAuditLogs(parsed, nowMs)
+  if (removedCount > 0) {
+    writeJson(CLUB_KEYS.auditLog, active)
+  }
+  return active
+}
+
+export function saveAuditLog(entries: AdminAuditEntry[], nowMs = Date.now()): AdminAuditEntry[] {
+  const { active } = pruneExpiredAuditLogs(entries, nowMs)
+  const capped = active.slice(0, 500)
+  writeJson(CLUB_KEYS.auditLog, capped)
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_UPDATED_EVENT))
+  }
+  return capped
 }
 
 export function appendAuditLog(
   entry: Omit<AdminAuditEntry, 'id' | 'timestamp'>,
+  nowMs = Date.now(),
 ): AdminAuditEntry[] {
-  const current = loadAuditLog()
+  const current = loadAuditLog(nowMs)
   const next: AdminAuditEntry[] = [
     {
       ...entry,
-      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toISOString(),
+      id: `audit-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date(nowMs).toISOString(),
     },
     ...current,
-  ].slice(0, 40)
-  writeJson(CLUB_KEYS.auditLog, next)
-  return next
+  ]
+  return saveAuditLog(next, nowMs)
 }
 
 export const defaultWebhookConfig: WebhookConfig = {

@@ -2,6 +2,8 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useAuth } from './AuthProvider'
+import { resolveAdminAccess } from './identity'
+import { PhoneOtpLogin } from '../components/PhoneOtpLogin'
 import './auth.css'
 
 function AuthShell({
@@ -50,24 +52,27 @@ function useAuthDestination() {
 }
 
 export function LoginPage() {
-  const { signIn, user, profile, loading, configured } = useAuth()
+  const { signIn, user, profile, loading, configured, error: authError } = useAuth()
   const navigate = useNavigate()
   const destination = useAuthDestination()
   const [searchParams] = useSearchParams()
+  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
 
   if (loading) return <AuthLoading />
-  if (user && profile) return <Navigate to={profile.role === 'admin' ? '/admin' : destination} replace />
+  if (user && profile) return <Navigate to={adminAccess.allowed ? '/admin' : destination} replace />
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
+    const cleanEmail = email.trim().toLowerCase()
     setSubmitting(true)
     try {
-      await signIn(email, password)
+      await signIn(cleanEmail, password)
       navigate(destination, { replace: true })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'We could not sign you in. Please try again.')
@@ -86,20 +91,56 @@ export function LoginPage() {
         <FormMessage><CheckCircle2 size={17} /> Your password has been updated. Sign in with the new password.</FormMessage>
       )}
       {error && <FormMessage error>{error}</FormMessage>}
-      <form className="auth-form" onSubmit={submit}>
-        <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-        <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-        <button className="solid-button" type="submit" disabled={!configured || submitting}>
-          {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={15} />
+      <div className="auth-method-tabs" role="tablist" aria-label="Login method" style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={loginMethod === 'password'}
+          className={loginMethod === 'password' ? 'active' : ''}
+          onClick={() => {
+            setLoginMethod('password')
+            setError('')
+          }}
+        >
+          Password Login
         </button>
-      </form>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={loginMethod === 'otp'}
+          className={loginMethod === 'otp' ? 'active' : ''}
+          onClick={() => {
+            setLoginMethod('otp')
+            setError('')
+          }}
+        >
+          Phone OTP Login
+        </button>
+      </div>
+      {loginMethod === 'otp' ? (
+        <PhoneOtpLogin
+          headingVariant="page"
+          mode="login"
+          onVerified={() => {
+            navigate(destination, { replace: true })
+          }}
+        />
+      ) : (
+        <form className="auth-form" onSubmit={submit}>
+          <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+          <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          <button className="solid-button" type="submit" disabled={!configured || submitting}>
+            {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={15} />
+          </button>
+        </form>
+      )}
       <div className="auth-links"><Link to="/forgot-password">Forgot password?</Link><span>New here? <Link to="/signup">Create an account</Link></span></div>
     </AuthShell>
   )
 }
 
 export function SignupPage() {
-  const { signUp, user, profile, loading, configured } = useAuth()
+  const { signUp, user, profile, loading, configured, error: authError } = useAuth()
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -107,13 +148,23 @@ export function SignupPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
 
   if (loading) return <AuthLoading />
-  if (user && profile) return <Navigate to={profile.role === 'admin' ? '/admin' : '/community'} replace />
+  if (user && profile) return <Navigate to={adminAccess.allowed ? '/admin' : '/community'} replace />
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
+    const cleanEmail = email.trim().toLowerCase()
+    if (!name.trim()) {
+      setError('Please enter your full name.')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.')
+      return
+    }
     if (password.length < 8) {
       setError('Choose a password with at least 8 characters.')
       return
@@ -124,8 +175,11 @@ export function SignupPage() {
     }
     setSubmitting(true)
     try {
-      const hasSession = await signUp(name, email, password)
-      navigate(hasSession ? '/community' : `/verify-email?email=${encodeURIComponent(email.trim())}`, { replace: true })
+      const hasSession = await signUp(name.trim(), cleanEmail, password)
+      navigate(
+        hasSession ? '/community' : `/verify-email?email=${encodeURIComponent(cleanEmail)}`,
+        { replace: true },
+      )
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'We could not create your account. Please try again.')
     } finally {
@@ -134,10 +188,10 @@ export function SignupPage() {
   }
 
   return (
-    <AuthShell eyebrow="JOIN THE COMMUNITY" title="Start with an idea." intro="Create your member account. New accounts are assigned the member role automatically.">
+    <AuthShell eyebrow="JOIN THE COMMUNITY" title="Start with an idea." intro="Create your member account with email and password. You can verify your mobile number from your account page.">
       <SupabaseSetupNotice />
       {error && <FormMessage error>{error}</FormMessage>}
-      <form className="auth-form" onSubmit={submit}>
+      <form className="auth-form" onSubmit={(event) => void submit(event)}>
         <label>Full name<input type="text" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></label>
         <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label>Password<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>

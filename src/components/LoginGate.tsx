@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
+import { PhoneOtpLogin } from './PhoneOtpLogin'
 
 interface LoginGateProps {
   open: boolean
@@ -33,13 +34,14 @@ function GoogleMark() {
 }
 
 export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
-  const { configured, signIn, signInWithGoogle, signUp } = useAuth()
+  const { signIn, signUp, signInWithGoogle, configured } = useAuth()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [status, setStatus] = useState('')
+  const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   if (!open) return null
@@ -47,17 +49,22 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
   const switchMode = (next: 'login' | 'signup') => {
     setMode(next)
     setError('')
-    setStatus('')
-    setPassword('')
+    setNotice('')
+    if (next === 'signup') setLoginMethod('password')
   }
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
     setError('')
-    setStatus('')
+    setNotice('')
+    const trimmedEmail = email.trim().toLowerCase()
 
-    if (!configured) {
-      setError('Supabase authentication is not configured.')
+    if (!trimmedEmail) {
+      setError('Please enter your email address.')
+      return
+    }
+    if (!password.trim()) {
+      setError('Please enter your password.')
       return
     }
     if (mode === 'signup' && !name.trim()) {
@@ -65,20 +72,21 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
       return
     }
     if (mode === 'signup' && password.length < 8) {
-      setError('Choose a password with at least 8 characters.')
+      setError('Password must be at least 8 characters.')
       return
     }
 
     setSubmitting(true)
     try {
       if (mode === 'signup') {
-        const hasSession = await signUp(name, email, password)
+        const hasSession = await signUp(name.trim(), trimmedEmail, password)
         if (!hasSession) {
-          setStatus('Check your email to verify your account, then sign in to continue.')
+          setNotice('Check your inbox for a verification link, then sign in to continue.')
+          setMode('login')
           return
         }
       } else {
-        await signIn(email, password)
+        await signIn(trimmedEmail, password)
       }
       onSuccess()
     } catch (caught) {
@@ -88,20 +96,13 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
     }
   }
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogle = async () => {
     setError('')
-    setStatus('')
-    if (!configured) {
-      setError('Supabase authentication is not configured.')
-      return
-    }
-
-    setSubmitting(true)
+    setNotice('')
     try {
       await signInWithGoogle()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Google sign-in failed. Please try again.')
-      setSubmitting(false)
     }
   }
 
@@ -167,77 +168,104 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             </button>
           </div>
 
-          <button
-            type="button"
-            className="google-login-btn"
-            onClick={() => void handleGoogleSignIn()}
-            disabled={!configured || submitting}
-          >
-            <GoogleMark />
-            <span>{submitting ? 'Connecting…' : 'Continue with Google'}</span>
-          </button>
-
-          <div className="login-divider">
-            <span>or use email</span>
-          </div>
-
-          {!configured && (
-            <p className="auth-error" role="alert">
-              Supabase authentication is not configured.
-            </p>
+          {mode === 'login' && (
+            <div className="auth-method-tabs" role="tablist" aria-label="Login method">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={loginMethod === 'password'}
+                className={loginMethod === 'password' ? 'active' : ''}
+                onClick={() => {
+                  setLoginMethod('password')
+                  setError('')
+                }}
+              >
+                Password Login
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={loginMethod === 'otp'}
+                className={loginMethod === 'otp' ? 'active' : ''}
+                onClick={() => {
+                  setLoginMethod('otp')
+                  setError('')
+                }}
+              >
+                Phone OTP Login
+              </button>
+            </div>
           )}
-          {status && <p className="login-gate-copy" role="status">{status}</p>}
 
-          <form className="modal-form" onSubmit={handleSubmit}>
-            {mode === 'signup' && (
-              <label>
-                Full name
-                <input
-                  required
-                  autoComplete="name"
-                  placeholder="Your full name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-            )}
+          {mode === 'login' && loginMethod === 'otp' ? (
+            <PhoneOtpLogin headingVariant="modal" mode="login" onVerified={onSuccess} />
+          ) : (
+            <>
+              <button
+                type="button"
+                className="google-login-btn"
+                onClick={() => void handleGoogle()}
+                disabled={!configured}
+              >
+                <GoogleMark />
+                <span>Continue with Google</span>
+              </button>
 
-            <label>
-              Email address
-              <input
-                required
-                type="email"
-                autoComplete="email"
-                placeholder="you@domain.com"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </label>
+              <div className="login-divider">
+                <span>or use email</span>
+              </div>
 
-            <label>
-              Password
-              <input
-                required
-                type="password"
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                minLength={mode === 'signup' ? 8 : undefined}
-                placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
+              <form className="modal-form" onSubmit={(e) => void handleSubmit(e)}>
+                {mode === 'signup' && (
+                  <label>
+                    Full name
+                    <input
+                      required
+                      placeholder="Your full name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={160}
+                    />
+                  </label>
+                )}
 
-            {error && <p className="auth-error" role="alert">{error}</p>}
+                <label>
+                  Email address
+                  <input
+                    required
+                    type="email"
+                    placeholder="you@domain.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </label>
 
-            <button type="submit" className="solid-button" disabled={!configured || submitting}>
-              {submitting
-                ? 'Please wait…'
-                : mode === 'login'
-                  ? 'Log in'
-                  : 'Create account'}{' '}
-              <ArrowRight size={15} strokeWidth={1.5} />
-            </button>
-          </form>
+                <label>
+                  Password
+                  <input
+                    required
+                    type="password"
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    minLength={mode === 'signup' ? 8 : undefined}
+                  />
+                </label>
+
+                {!configured && (
+                  <p className="auth-error">Authentication is unavailable until Supabase is configured.</p>
+                )}
+                {notice && <p className="auth-notice auth-success" role="status">{notice}</p>}
+                {error && <p className="auth-error" role="alert">{error}</p>}
+
+                <button type="submit" className="solid-button" disabled={!configured || submitting}>
+                  {submitting ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}{' '}
+                  <ArrowRight size={15} strokeWidth={1.5} />
+                </button>
+              </form>
+            </>
+          )}
 
           <button type="button" className="login-skip-link" onClick={onSkip}>
             Browse public pages without signing in

@@ -61,6 +61,7 @@ import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 import { EventPosterVisual } from './EventPosterVisual'
 import { FeatureBoundary } from './FeatureBoundary'
 import { TurnstileChallenge } from './TurnstileChallenge'
+import { resolveAdminAccess } from '../auth/identity'
 
 const STORAGE_KEY = 'innovanta-events-v1'
 const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
@@ -80,8 +81,7 @@ export function EventsPage({
   }>
 }) {
   const supabaseEnabled = isSupabaseConfigured()
-  const { profile, user } = useAuth()
-  const isAdmin = profile?.role === 'admin'
+  const { profile, user, loading: authLoading, configured, error: authError } = useAuth()
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
     if (supabaseEnabled) return defaultUpcomingEvents
     try {
@@ -150,6 +150,11 @@ export function EventsPage({
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
+  const isAdmin = !authLoading && adminAccess.allowed
+  const adminDeniedMessage = adminAccess.allowed
+    ? 'Admin access is required to edit events.'
+    : adminAccess.message
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -654,6 +659,7 @@ export function EventsPage({
   }
 
   return (
+    <>
     <PageTitle
       eyebrow="Events"
       script="Moments and memories"
@@ -961,6 +967,7 @@ export function EventsPage({
           </div>
         </section>
       )}
+    </PageTitle>
 
       {/* Registration Modal */}
       <AnimatePresence>
@@ -1115,7 +1122,7 @@ export function EventsPage({
       <AnimatePresence>
         {!supabaseEnabled && adminOpen && (
           <motion.div
-            className="modal-backdrop"
+            className="modal-backdrop admin-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1146,9 +1153,9 @@ export function EventsPage({
               </div>
 
               {!isAdmin ? (
-                <p className="admin-hint">
-                  Sign in with a Supabase admin account to manage events and gallery images.
-                </p>
+                <div className="admin-add-form" role="alert">
+                  <p className="admin-hint">{adminDeniedMessage}</p>
+                </div>
               ) : (
                 <>
                   <p className="admin-hint">
@@ -1180,13 +1187,6 @@ export function EventsPage({
                       }}
                     >
                       <RotateCcw size={14} strokeWidth={1.5} /> Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => setAdminOpen(false)}
-                    >
-                      <X size={14} strokeWidth={1.5} /> Close manager
                     </button>
                   </div>
 
@@ -1465,7 +1465,6 @@ export function EventsPage({
           onOpenCheckIn={() => void openCheckInDesk()}
         />
       )}
-
-    </PageTitle>
+    </>
   )
 }

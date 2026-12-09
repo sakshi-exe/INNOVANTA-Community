@@ -19,6 +19,22 @@ export interface StoredEnquiry extends Omit<EnquiryPayload, 'honeypot'> {
   submittedAt: string
 }
 
+/** Validates an external URL and permits only https: / http: protocols. */
+export function sanitizeHttpUrl(raw?: string | null): string | undefined {
+  const trimmed = (raw ?? '').trim()
+  if (!trimmed) return undefined
+  const candidate = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const parsed = new URL(candidate)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href
+    }
+    return undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Strips ASCII control characters and angle-bracket tags to prevent injection. */
 export function sanitizeText(value: string, maxLength: number): string {
   return value

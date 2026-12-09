@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -9,6 +10,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js'
 import type { Tables } from '../lib/database.types'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
+import { clearLocalAuthSession, purgeLegacyAuthStorage } from './identity'
 
 interface AuthContextValue {
   user: User | null
@@ -19,8 +21,14 @@ interface AuthContextValue {
   error: string | null
   signUp: (name: string, email: string, password: string) => Promise<boolean>
   signIn: (email: string, password: string) => Promise<void>
+  sendPhoneOtp: (phoneE164: string) => Promise<void>
+  verifyPhoneOtp: (phoneE164: string, token: string) => Promise<void>
+  requestPhoneLinkOtp: (phoneE164: string) => Promise<void>
+  verifyPhoneLinkOtp: (phoneE164: string, token: string) => Promise<void>
   signInWithGoogle: () => Promise<void>
   signOut: () => Promise<void>
+  /** Clears this browser's session and in-memory identity without a server call. */
+  clearLocalAuthState: () => Promise<void>
   sendPasswordReset: (email: string) => Promise<void>
   updatePassword: (password: string) => Promise<void>
 }
@@ -39,6 +47,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileLoading, setProfileLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [configurationError, setConfigurationError] = useState<string | null>(null)
+
+  // Delete legacy localStorage accounts, passwords and admin flags on boot.
+  // Supabase Auth is the only identity source from here on.
+  useEffect(() => {
+    purgeLegacyAuthStorage()
+  }, [])
 
   useEffect(() => {
     if (!configured) {
@@ -124,6 +138,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [authLoading, configured, session])
 
+  // Local-only sign-out used when Supabase cannot revoke the session. It clears
+  // in-memory identity first, then removes the persisted token so a reload
+  // cannot restore the failed session.
+  const clearLocalAuthState = useCallback(
+    () =>
+      clearLocalAuthSession(
+        () => {
+          setSession(null)
+          setProfile(null)
+          setError(null)
+        },
+        async () => {
+          if (!configured) return
+          await getSupabaseClient().auth.signOut({ scope: 'local' })
+        },
+      ),
+    [configured],
+  )
+
   const value = useMemo<AuthContextValue>(() => ({
     user: session?.user ?? null,
     session,
@@ -150,17 +183,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       if (signInError) throw signInError
     },
-    signInWithGoogle: async () => {
-      const { error: signInError } = await getSupabaseClient().auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: window.location.href },
+    sendPhoneOtp: async (phoneE164) => {
+      const { error: otpError } = await getSupabaseClient().auth.signInWithOtp({
+        phone: phoneE164.trim(),
+        options: {
+          shouldCreateUser: false,
+        },
       })
-      if (signInError) throw signInError
+      if (otpError) throw otpError
+    },
+    verifyPhoneOtp: async (phoneE164, token) => {
+      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+        phone: phoneE164.trim(),
+        token: token.trim(),
+        type: 'sms',
+      })
+      if (verifyError) throw verifyError
+    },
+    signInWithGoogle: async () => {
+      const { error: oauthError } = await getSupabaseClient().auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/login` },
+      })
+      if (oauthError) throw oauthError
+    },
+    requestPhoneLinkOtp: async (phoneE164) => {
+      const { error: linkError } = await getSupabaseClient().auth.updateUser({
+        phone: phoneE164.trim(),
+      })
+      if (linkError) throw linkError
+    },
+    verifyPhoneLinkOtp: async (phoneE164, token) => {
+      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+        phone: phoneE164.trim(),
+        token: token.trim(),
+        type: 'phone_change',
+      })
+      if (verifyError) throw verifyError
     },
     signOut: async () => {
       const { error: signOutError } = await getSupabaseClient().auth.signOut()
       if (signOutError) throw signOutError
     },
+    clearLocalAuthState,
     sendPasswordReset: async (email) => {
       const { error: resetError } = await getSupabaseClient().auth.resetPasswordForEmail(
         email.trim(),
@@ -172,7 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error: updateError } = await getSupabaseClient().auth.updateUser({ password })
       if (updateError) throw updateError
     },
-  }), [authLoading, configurationError, configured, error, profile, profileLoading, session])
+  }), [authLoading, clearLocalAuthState, configurationError, configured, error, profile, profileLoading, session])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

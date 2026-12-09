@@ -87,6 +87,8 @@ export interface Database {
           email: string
           full_name: string | null
           role: AppRole
+          phone: string | null
+          phone_verified_at: string | null
           created_at: string
           updated_at: string
         },
@@ -94,11 +96,19 @@ export interface Database {
           id: string
           email: string
           full_name?: string | null
+          role?: AppRole
+          phone?: string | null
+          phone_verified_at?: string | null
           created_at?: string
           updated_at?: string
         },
         {
+          email?: string
           full_name?: string | null
+          role?: AppRole
+          phone?: string | null
+          phone_verified_at?: string | null
+          updated_at?: string
         }
       >
       events: Table<
@@ -459,6 +469,36 @@ export interface Database {
           description?: string
           updated_by?: string | null
           updated_at?: string
+        }
+      >
+      admin_audit_logs: Table<
+        {
+          id: string
+          actor_id: string | null
+          actor: string
+          actor_email: string | null
+          area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action: string
+          created_at: string
+          expires_at: string
+        },
+        {
+          id?: string
+          actor_id?: string | null
+          actor: string
+          actor_email?: string | null
+          area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action: string
+          created_at?: string
+          expires_at?: string
+        },
+        {
+          actor_id?: string | null
+          actor?: string
+          actor_email?: string | null
+          area?: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
+          action?: string
+          expires_at?: string
         }
       >
     }
