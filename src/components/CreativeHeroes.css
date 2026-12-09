@@ -1,0 +1,329 @@
+/* Creative CSS Stage Visuals for Opportunities (.opp-*) and Community (.comm-*) Heroes */
+
+/* ── Opportunities: Ticket Pass + Brass Compass ── */
+.opp-stage {
+  position: relative;
+  width: clamp(260px, 28vw, 350px);
+  height: clamp(260px, 28vw, 350px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.opp-ticket {
+  position: relative;
+  width: 72%;
+  aspect-ratio: 0.78;
+  border-radius: 14px;
+  background: linear-gradient(155deg, #FAF6EE 0%, #F1E9DA 62%, #E6D9C5 100%);
+  border: 1px solid rgba(168, 146, 120, 0.42);
+  transform: rotate(-8deg) translate(-12px, -6px);
+  box-shadow:
+    -12px 22px 34px -10px rgba(48, 32, 25, 0.25),
+    -4px 10px 14px -4px rgba(48, 32, 25, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pj-hero-card:hover .opp-ticket {
+  transform: rotate(-5deg) translate(-10px, -10px);
+}
+
+.opp-ticket-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.opp-ticket-tag {
+  font: 600 9.5px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #4B2870;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(114, 72, 166, 0.38);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.opp-ticket-year {
+  font: 600 10px/1 var(--mono);
+  color: #8A6427;
+}
+
+.opp-ticket-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.opp-ticket-body strong {
+  font: 600 18px/1.15 var(--serif);
+  color: #241712;
+  letter-spacing: -0.01em;
+}
+
+.opp-ticket-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.opp-ticket-lines span {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(63, 25, 87, 0.14);
+}
+
+.opp-ticket-lines span:nth-child(1) { width: 88%; }
+.opp-ticket-lines span:nth-child(2) { width: 66%; background: rgba(217, 163, 78, 0.38); }
+.opp-ticket-lines span:nth-child(3) { width: 76%; }
+
+.opp-ticket-stub {
+  padding-top: 10px;
+  border-top: 1.5px dashed rgba(114, 72, 166, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 9.5px/1 var(--mono);
+  letter-spacing: 0.1em;
+  color: #5B4A3B;
+}
+
+.opp-ticket-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #E5871E;
+  box-shadow: 0 0 0 3px rgba(229, 135, 30, 0.2);
+}
+
+.opp-compass {
+  position: absolute;
+  right: 6%;
+  bottom: 10%;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #D9A34E 0%, #B47A24 65%, #825312 100%);
+  padding: 7px;
+  box-shadow:
+    -8px 14px 24px -6px rgba(48, 32, 25, 0.34),
+    inset 0 2px 3px rgba(255, 245, 220, 0.7);
+  transform: rotate(10deg);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pj-hero-card:hover .opp-compass {
+  transform: rotate(22deg) translateY(-4px);
+}
+
+.opp-compass-dial {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #FFFDF8 0%, #F4EBDC 78%, #E5D6BF 100%);
+  border: 1px solid rgba(63, 25, 87, 0.24);
+  display: grid;
+  place-items: center;
+}
+
+.opp-compass-cardinal {
+  position: absolute;
+  font: 700 9px/1 var(--mono);
+  color: #4B2870;
+}
+
+.opp-compass-cardinal.is-n { top: 7px; left: 50%; transform: translateX(-50%); color: #C95B12; }
+.opp-compass-cardinal.is-s { bottom: 7px; left: 50%; transform: translateX(-50%); }
+.opp-compass-cardinal.is-e { right: 8px; top: 50%; transform: translateY(-50%); }
+.opp-compass-cardinal.is-w { left: 8px; top: 50%; transform: translateY(-50%); }
+
+.opp-compass-needle {
+  position: relative;
+  width: 10px;
+  height: 54px;
+  transform: rotate(28deg);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pj-hero-card:hover .opp-compass-needle {
+  transform: rotate(48deg);
+}
+
+.opp-compass-needle::before,
+.opp-compass-needle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+}
+
+.opp-compass-needle::before {
+  top: 0;
+  border-bottom: 27px solid #3F1957;
+}
+
+.opp-compass-needle::after {
+  bottom: 0;
+  border-top: 27px solid #D9A34E;
+}
+
+.opp-compass-pivot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #FAF6EE;
+  border: 2px solid #3F1957;
+  z-index: 2;
+}
+
+/* ── Community: Stacked Team Card + Core Member ID Badge ── */
+.comm-stage {
+  position: relative;
+  width: clamp(260px, 28vw, 350px);
+  height: clamp(260px, 28vw, 350px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comm-back-card {
+  position: absolute;
+  width: 64%;
+  aspect-ratio: 0.74;
+  border-radius: 14px;
+  background: linear-gradient(155deg, #4B2870 0%, #3F1957 68%, #2B103D 100%);
+  border: 1px solid rgba(217, 163, 78, 0.45);
+  transform: rotate(-11deg) translate(-24px, 6px);
+  box-shadow: -10px 20px 30px -12px rgba(48, 32, 25, 0.32);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  color: #FAF6EE;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pj-hero-card:hover .comm-back-card {
+  transform: rotate(-14deg) translate(-28px, 2px);
+}
+
+.comm-back-card span {
+  font: 500 9.5px/1 var(--mono);
+  letter-spacing: 0.14em;
+  color: #E7BF78;
+}
+
+.comm-back-card strong {
+  margin-top: 6px;
+  font: 600 15px/1.2 var(--serif);
+}
+
+.comm-badge {
+  position: relative;
+  width: 64%;
+  aspect-ratio: 0.72;
+  border-radius: 14px;
+  background: linear-gradient(155deg, #FAF6EE 0%, #F1E9DA 62%, #E8DDD0 100%);
+  border: 1px solid rgba(168, 146, 120, 0.4);
+  transform: rotate(9deg) translate(16px, -4px);
+  box-shadow:
+    -12px 22px 34px -10px rgba(48, 32, 25, 0.28),
+    -4px 10px 14px -4px rgba(48, 32, 25, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pj-hero-card:hover .comm-badge {
+  transform: rotate(6deg) translate(18px, -10px);
+}
+
+.comm-badge-slot {
+  width: 44px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(63, 25, 87, 0.18);
+  border: 1px solid rgba(63, 25, 87, 0.22);
+}
+
+.comm-badge-clip {
+  position: absolute;
+  top: -18px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px 6px 3px 3px;
+  background: linear-gradient(180deg, #D9A34E, #A87627);
+  box-shadow: 0 4px 10px rgba(48, 32, 25, 0.25);
+}
+
+.comm-badge-emblem {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(217, 163, 78, 0.45);
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+
+.comm-badge-emblem img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.comm-badge-meta {
+  width: 100%;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.comm-badge-meta strong {
+  font: 600 15px/1.15 var(--serif);
+  color: #241712;
+}
+
+.comm-badge-meta span {
+  font: 500 9.5px/1 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #4B2870;
+}
+
+.comm-badge-seal {
+  width: 100%;
+  padding-top: 9px;
+  border-top: 1px solid rgba(63, 25, 87, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 9.5px/1 var(--mono);
+  color: #5B4A3B;
+}
+
+.comm-badge-seal em {
+  font-style: normal;
+  color: #28705C;
+  font-weight: 600;
+}

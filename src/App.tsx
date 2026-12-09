@@ -89,6 +89,8 @@ import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCan
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
 import { nav } from './data/nav'
 import './App.css'
+import './components/ProjectsHero.css'
+import './components/CreativeHeroes.css'
 
 function Logo() {
   return (
@@ -598,74 +600,159 @@ function Opportunities() {
     filter === 'All' ? opportunityCategories : opportunityCategories.filter((c) => c.title === filter)
 
   return (
-    <PageTitle
-      eyebrow="Opportunities"
-      title="Make your next step mean something"
-      intro="Discover research, internships, competitions, workshops, and mentorship across the INNOVANTA ecosystem."
-    >
-      <div className="filter-row">
-        {categories.map((cat) => (
-          <button
-            className={filter === cat ? 'active' : ''}
-            onClick={() => setFilter(cat)}
-            key={cat}
-            type="button"
-          >
-            {filter === cat && (
-              <motion.span
-                layoutId="opp-filter-pill"
-                className="filter-pill-bg"
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              />
-            )}
-            <span className="filter-label">{cat}</span>
-          </button>
-        ))}
-      </div>
+    <main className="page-shell">
+      <section className="pj-hero-wrap" aria-label="Opportunities hero">
+        <div className="pj-hero-card">
+          <div className="pj-hero-grid">
+            <div className="pj-hero-copy">
+              <div className="pj-pill-row">
+                <span className="pj-pill">OPEN DOORS</span>
+                <span className="pj-pill-line" aria-hidden="true" />
+              </div>
 
-      <div className="pillar-grid">
-        {visibleCategories.map((cat, i) => (
-          <TiltCard className="pillar-card" key={cat.title} delay={i * 0.04}>
-            <span className="card-index">0{i + 1}</span>
-            <div className="pillar-icon-wrap">
-              <Briefcase size={22} strokeWidth={1.5} />
+              <h1 className="pj-hero-title">
+                Make your next
+                <br />
+                step count<span className="pj-hero-dot">.</span>
+              </h1>
+
+              <p className="pj-hero-desc">
+                Discover research, internships, competitions, workshops, and mentorship across the INNOVANTA ecosystem.
+              </p>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="pj-submit-btn"
+                  onClick={() => {
+                    document
+                      .getElementById('opportunities-list')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                >
+                  <span>Explore opportunities</span>
+                  <ArrowRight size={16} strokeWidth={1.6} aria-hidden="true" />
+                </button>
+                <Link className="community-quiet-link" to="/community">
+                  Meet the teams <ArrowRight size={13} strokeWidth={1.6} />
+                </Link>
+              </div>
             </div>
-            <h3>{cat.title}</h3>
-            <p className="opp-card-desc">{cat.description}</p>
-          </TiltCard>
-        ))}
-      </div>
 
-      <div className="opp-featured-wrap">
-        {loadOpportunities().map((item) => (
-          <article key={item.id} className="past-event-card">
-            <div className="past-header">
-              <div>
-                <span className="eyebrow">
-                  {item.organization} · {item.category}
+            <div className="pj-hero-visual" aria-hidden="true">
+              <div className="opp-stage">
+                <div className="opp-ticket">
+                  <div className="opp-ticket-top">
+                    <span className="opp-ticket-tag">OPPORTUNITY PASS</span>
+                    <span className="opp-ticket-year">2026</span>
+                  </div>
+                  <div className="opp-ticket-body">
+                    <strong>Research · Grants · Roles</strong>
+                    <div className="opp-ticket-lines">
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                  </div>
+                  <div className="opp-ticket-stub">
+                    <span>INNOVANTA ACCESS</span>
+                    <span className="opp-ticket-dot" />
+                  </div>
+                </div>
+
+                <div className="opp-compass">
+                  <div className="opp-compass-dial">
+                    <span className="opp-compass-cardinal is-n">N</span>
+                    <span className="opp-compass-cardinal is-e">E</span>
+                    <span className="opp-compass-cardinal is-s">S</span>
+                    <span className="opp-compass-cardinal is-w">W</span>
+                    <div className="opp-compass-needle" />
+                    <span className="opp-compass-pivot" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pj-hero-footer">
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+            <p className="pj-hero-footer-text">
+              <span>Research</span>
+              <span aria-hidden="true">•</span>
+              <span>Internships</span>
+              <span aria-hidden="true">•</span>
+              <span>Mentorship</span>
+            </p>
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+          </div>
+        </div>
+      </section>
+
+      <div className="page-content" id="opportunities-list">
+        <div className="filter-row">
+          {categories.map((cat) => (
+            <button
+              className={filter === cat ? 'active' : ''}
+              onClick={() => setFilter(cat)}
+              key={cat}
+              type="button"
+            >
+              {filter === cat && (
+                <motion.span
+                  layoutId="opp-filter-pill"
+                  className="filter-pill-bg"
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                />
+              )}
+              <span className="filter-label">{cat}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="pillar-grid">
+          {visibleCategories.map((cat, i) => (
+            <TiltCard className="pillar-card" key={cat.title} delay={i * 0.04}>
+              <span className="card-index">0{i + 1}</span>
+              <div className="pillar-icon-wrap">
+                <Briefcase size={22} strokeWidth={1.5} />
+              </div>
+              <h3>{cat.title}</h3>
+              <p className="opp-card-desc">{cat.description}</p>
+            </TiltCard>
+          ))}
+        </div>
+
+        <div className="opp-featured-wrap">
+          {loadOpportunities().map((item) => (
+            <article key={item.id} className="past-event-card">
+              <div className="past-header">
+                <div>
+                  <span className="eyebrow">
+                    {item.organization} · {item.category}
+                  </span>
+                  <h3>{item.title}</h3>
+                </div>
+                <span className={`status ${item.status === 'open' ? 'open' : item.status === 'closed' ? 'closed' : 'soon'}`}>
+                  {item.status === 'open' ? 'Open' : item.status === 'closed' ? 'Closed' : 'Pending'}
                 </span>
-                <h3>{item.title}</h3>
               </div>
-              <span className={`status ${item.status === 'open' ? 'open' : item.status === 'closed' ? 'closed' : 'soon'}`}>
-                {item.status === 'open' ? 'Open' : item.status === 'closed' ? 'Closed' : 'Pending'}
-              </span>
-            </div>
-            <p className="past-description">{item.description}</p>
-            <div className="event-meta-grid">
-              <p>Eligibility: {item.eligibility}</p>
-              <p>Deadline: {item.deadline}</p>
-            </div>
-            {sanitizeHttpUrl(item.applicationUrl) && (
-              <div className="event-below-actions">
-                <a className="solid-button" href={sanitizeHttpUrl(item.applicationUrl)} target="_blank" rel="noopener noreferrer">
-                  Apply now <ArrowRight size={15} strokeWidth={1.5} />
-                </a>
+              <p className="past-description">{item.description}</p>
+              <div className="event-meta-grid">
+                <p>Eligibility: {item.eligibility}</p>
+                <p>Deadline: {item.deadline}</p>
               </div>
-            )}
-          </article>
-        ))}
+              {sanitizeHttpUrl(item.applicationUrl) && (
+                <div className="event-below-actions">
+                  <a className="solid-button" href={sanitizeHttpUrl(item.applicationUrl)} target="_blank" rel="noopener noreferrer">
+                    Apply now <ArrowRight size={15} strokeWidth={1.5} />
+                  </a>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
       </div>
-    </PageTitle>
+    </main>
   )
 }
 

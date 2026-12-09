@@ -32,6 +32,8 @@ import {
 } from '../lib/communityMembers'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { sanitizeHttpUrl } from '../lib/formSecurity'
+import './ProjectsHero.css'
+import './CreativeHeroes.css'
 
 const STATUS_LABELS: Record<RoleRecruitmentStatus, string> = {
   open: 'Recruiting Now',
@@ -101,7 +103,7 @@ async function resizeMemberPhotoToDataUrl(file: File): Promise<string> {
 }
 
 export function CommunityPage({
-  PageTitle,
+  PageTitle: _PageTitle,
   isAdmin = false,
 }: {
   PageTitle: React.ComponentType<{
@@ -279,14 +281,90 @@ export function CommunityPage({
   }
 
   return (
-    <div className="community-page">
-      <PageTitle
-        eyebrow="INNOVANTA Community"
-        title="Teams & people building together"
-        intro="Explore INNOVANTA's teams, meet each Team Leader and their members, and apply to join."
-      >
+    <main className="page-shell community-page">
+      <section className="pj-hero-wrap" aria-label="Community hero">
+        <div className="pj-hero-card">
+          <div className="pj-hero-grid">
+            <div className="pj-hero-copy">
+              <div className="pj-pill-row">
+                <span className="pj-pill">PEOPLE &amp; TEAMS</span>
+                <span className="pj-pill-line" aria-hidden="true" />
+              </div>
+
+              <h1 className="pj-hero-title">
+                Teams &amp; people
+                <br />
+                building together<span className="pj-hero-dot">.</span>
+              </h1>
+
+              <p className="pj-hero-desc">
+                Explore INNOVANTA&apos;s teams, meet each Team Leader and their members, and apply to join.
+              </p>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="pj-submit-btn"
+                  onClick={() => {
+                    document
+                      .getElementById('community-directory')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                >
+                  <span>Explore teams</span>
+                  <ArrowRight size={16} strokeWidth={1.6} aria-hidden="true" />
+                </button>
+                <Link className="community-quiet-link" to="/opportunities">
+                  Open opportunities <ArrowRight size={13} strokeWidth={1.6} />
+                </Link>
+              </div>
+            </div>
+
+            <div className="pj-hero-visual" aria-hidden="true">
+              <div className="comm-stage">
+                <div className="comm-back-card">
+                  <span>CORE BRANCHES</span>
+                  <strong>{teamGroupsAll.length} Active Teams</strong>
+                </div>
+
+                <div className="comm-badge">
+                  <span className="comm-badge-clip" />
+                  <span className="comm-badge-slot" />
+                  <div className="comm-badge-emblem">
+                    <img src="/assets/innovanta-logo.png" alt="" />
+                  </div>
+                  <div className="comm-badge-meta">
+                    <strong>INNOVANTA Member</strong>
+                    <span>Core Builder · 2026</span>
+                  </div>
+                  <div className="comm-badge-seal">
+                    <span>{activeMembers.length} BUILDERS</span>
+                    <em>VERIFIED</em>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pj-hero-footer">
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+            <p className="pj-hero-footer-text">
+              <span>Tech &amp; AI</span>
+              <span aria-hidden="true">•</span>
+              <span>Design</span>
+              <span aria-hidden="true">•</span>
+              <span>Media</span>
+              <span aria-hidden="true">•</span>
+              <span>Events</span>
+            </p>
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+          </div>
+        </div>
+      </section>
+
+      <div className="page-content">
         {/* 1. Team-Wise Community Directory */}
-        <section className="community-section" aria-label="INNOVANTA Community Teams">
+        <section className="community-section" id="community-directory" aria-label="INNOVANTA Community Teams">
           <div className="community-section-head">
             <div>
               <span className="community-kicker">TEAMS &amp; MEMBERS</span>
@@ -685,7 +763,7 @@ export function CommunityPage({
             Join the team <ArrowRight size={16} strokeWidth={1.5} />
           </a>
         </div>
-      </PageTitle>
-    </div>
+      </div>
+    </main>
   )
 }
