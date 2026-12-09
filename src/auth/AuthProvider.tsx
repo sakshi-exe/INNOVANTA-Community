@@ -19,8 +19,10 @@ interface AuthContextValue {
   error: string | null
   signUp: (name: string, email: string, password: string) => Promise<boolean>
   signIn: (email: string, password: string) => Promise<void>
-  sendPhoneOtp: (phone: string) => Promise<void>
-  verifyPhoneOtp: (phone: string, token: string) => Promise<void>
+  sendPhoneOtp: (phoneE164: string) => Promise<void>
+  verifyPhoneOtp: (phoneE164: string, token: string) => Promise<void>
+  requestPhoneLinkOtp: (phoneE164: string) => Promise<void>
+  verifyPhoneLinkOtp: (phoneE164: string, token: string) => Promise<void>
   signOut: () => Promise<void>
   sendPasswordReset: (email: string) => Promise<void>
   updatePassword: (password: string) => Promise<void>
@@ -151,20 +153,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       if (signInError) throw signInError
     },
-    sendPhoneOtp: async (phone) => {
+    sendPhoneOtp: async (phoneE164) => {
       const { error: otpError } = await getSupabaseClient().auth.signInWithOtp({
-        phone: phone.trim(),
+        phone: phoneE164.trim(),
         options: {
           shouldCreateUser: false,
         },
       })
       if (otpError) throw otpError
     },
-    verifyPhoneOtp: async (phone, token) => {
+    verifyPhoneOtp: async (phoneE164, token) => {
       const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
-        phone: phone.trim(),
+        phone: phoneE164.trim(),
         token: token.trim(),
         type: 'sms',
+      })
+      if (verifyError) throw verifyError
+    },
+    requestPhoneLinkOtp: async (phoneE164) => {
+      const { error: linkError } = await getSupabaseClient().auth.updateUser({
+        phone: phoneE164.trim(),
+      })
+      if (linkError) throw linkError
+    },
+    verifyPhoneLinkOtp: async (phoneE164, token) => {
+      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+        phone: phoneE164.trim(),
+        token: token.trim(),
+        type: 'phone_change',
       })
       if (verifyError) throw verifyError
     },

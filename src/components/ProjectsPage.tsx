@@ -31,6 +31,7 @@ import {
   type SubmissionKind,
 } from '../data/projects'
 import type { UserRole } from './AuthModal'
+import './ProjectsHero.css'
 
 const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
 
@@ -40,7 +41,7 @@ interface ProjectsPageProps {
   userRole?: UserRole
 }
 
-export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageProps) {
+export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }: ProjectsPageProps) {
   const [projects, setProjects] = useState<ProjectItem[]>(() => {
     try {
       const saved = localStorage.getItem(PROJECTS_STORAGE_KEY)
@@ -281,25 +282,72 @@ export function ProjectsPage({ Blueprint, InfinityArt, userRole }: ProjectsPageP
 
   return (
     <Blueprint className="page-title projects-page">
-      {/* Opener matching the requested framed hero */}
-      <section className="projects-opener-wrap">
-        <div className="projects-opener-card">
-          <InfinityArt compact />
-          <div className="projects-opener-copy">
-            <span className="eyebrow">Submit your project</span>
-            <h1>Have something in the works?</h1>
-            <p>Bring your ideas, prototypes and experiments to the INNOVANTA ecosystem.</p>
-            <button
-              type="button"
-              className="solid-button"
-              onClick={() => {
-                setSubmitDone(false)
-                setSubmitOpen(true)
-              }}
-            >
-              Submit your project <ArrowRight size={15} strokeWidth={1.5} />
-            </button>
-            <small>Share your ideas for collaboration, prototypes, or research.</small>
+      {/* Projects Hero Section */}
+      <section className="pj-hero-wrap" aria-label="Projects hero">
+        <div className="pj-hero-card">
+          <div className="pj-hero-grid">
+            <div className="pj-hero-copy">
+              <div className="pj-pill-row">
+                <span className="pj-pill">A PLACE TO START</span>
+                <span className="pj-pill-line" aria-hidden="true" />
+              </div>
+
+              <h1 className="pj-hero-title">
+                Bring your next
+                <br />
+                idea to life<span className="pj-hero-dot">.</span>
+              </h1>
+
+              <p className="pj-hero-desc">
+                Share your idea, prototype or research project with the INNOVANTA community.
+              </p>
+
+              <button
+                type="button"
+                className="pj-submit-btn"
+                onClick={() => {
+                  setSubmitDone(false)
+                  setSubmitOpen(true)
+                }}
+              >
+                <span>Submit a project</span>
+                <ArrowRight size={16} strokeWidth={1.6} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="pj-hero-visual" aria-hidden="true">
+              <div className="pj-product-stage">
+                <div className="pj-notebook">
+                  <span className="pj-notebook-spine" />
+                  <span className="pj-notebook-band" />
+                  <div className="pj-notebook-cover">
+                    <img src="/assets/innovanta-logo.png" alt="" />
+                  </div>
+                  <span className="pj-notebook-pages" />
+                </div>
+
+                <div className="pj-pen">
+                  <span className="pj-pen-cap">
+                    <span className="pj-pen-clip" />
+                  </span>
+                  <span className="pj-pen-band" />
+                  <span className="pj-pen-barrel" />
+                  <span className="pj-pen-tip" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pj-hero-footer">
+            <span className="pj-hero-footer-line" aria-hidden="true" />
+            <p className="pj-hero-footer-text">
+              <span>Ideas</span>
+              <span aria-hidden="true">•</span>
+              <span>Prototypes</span>
+              <span aria-hidden="true">•</span>
+              <span>Research</span>
+            </p>
+            <span className="pj-hero-footer-line" aria-hidden="true" />
           </div>
         </div>
       </section>
