@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import {
   ArrowRight, ArrowUp, Cpu, FlaskConical, GraduationCap,
@@ -60,13 +60,15 @@ import {
   loadClubBroadcast,
   loadOpportunities,
 } from './lib/clubStore'
-import { SESSION_STORAGE_KEY, SESSION_UPDATED_EVENT } from './lib/accountRegistry'
-import { isSupabaseConfigured } from './lib/supabase'
 import {
-  purgeLegacyAuthStorage,
+  endAuthenticatedSession,
+  formatRoleLabel,
+  normalizeRole,
   resolveAdminAccess,
   resolveIdentity,
   type AdminAccess,
+  type AuthUser,
+  type UserRole,
 } from './auth/identity'
 import { opportunityCategories } from './data/opportunities'
 import {
@@ -77,13 +79,7 @@ import {
   longTermPillars,
   longTermVisionStatement,
 } from './data/about'
-import {
-  AuthModal,
-  formatRoleLabel,
-  normalizeRole,
-  type AuthUser,
-  type UserRole,
-} from './components/AuthModal'
+import { AuthModal } from './components/AuthModal'
 import { LoginGate } from './components/LoginGate'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
@@ -153,16 +149,17 @@ function InfinityArt({ compact = false }: { compact?: boolean }) {
 
 function Navbar({
   user,
+  isAdmin,
   onAuthSuccess,
   onLogout,
   onOpenSearch,
 }: {
   user: AuthUser | null
-  onAuthSuccess: (user: AuthUser) => void
+  isAdmin: boolean
+  onAuthSuccess: () => void
   onLogout: () => void
   onOpenSearch: () => void
 }) {
-  const isAdmin = Boolean(user && normalizeRole(user.role) === 'admin')
   const visibleNavItems = nav.filter((item) => item.to !== '/admin' || isAdmin)
   const location = useLocation()
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
@@ -374,7 +371,10 @@ function Navbar({
         mode={authMode}
         onClose={() => setAuthMode(null)}
         onSwitchMode={setAuthMode}
-        onSuccess={onAuthSuccess}
+        onSuccess={() => {
+          setAuthMode(null)
+          onAuthSuccess()
+        }}
       />
     </>
   )
@@ -466,8 +466,8 @@ function Home() {
   </>
 }
 
-function Events({ userRole }: { userRole?: UserRole }) {
-  return <EventsPage PageTitle={PageTitle} userRole={userRole} />
+function Events() {
+  return <EventsPage PageTitle={PageTitle} />
 }
 
 function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: string; script?: string; title: string; intro: string; children?: React.ReactNode }) {
@@ -589,8 +589,8 @@ function About() {
   )
 }
 
-function Projects({ userRole }: { userRole?: UserRole }) {
-  return <ProjectsPage Blueprint={Blueprint} InfinityArt={InfinityArt} userRole={userRole} />
+function Projects() {
+  return <ProjectsPage Blueprint={Blueprint} InfinityArt={InfinityArt} />
 }
 
 function Opportunities() {
@@ -769,8 +769,8 @@ function Community({ isAdmin }: { isAdmin: boolean }) {
   return <CommunityPage PageTitle={PageTitle} isAdmin={isAdmin} />
 }
 
-function AdminHub({ user }: { user: AuthUser | null }) {
-  return <AdminCommandCenter adminName={user?.name} adminEmail={user?.email} />
+function AdminHub() {
+  return <AdminCommandCenter />
 }
 
 function FormPage({ type }: { type: 'collaboration' | 'contact' }) {
@@ -1079,6 +1079,7 @@ function ProtectedRoute({
   user,
   allowedRoles,
   access,
+  loading,
   onOpenLogin,
   children,
 }: {
@@ -1086,9 +1087,14 @@ function ProtectedRoute({
   allowedRoles?: UserRole[]
   /** Trusted authorization verdict computed from the Supabase session and profile. */
   access?: AdminAccess
+  loading: boolean
   onOpenLogin: () => void
   children: React.ReactNode
 }) {
+  if (loading) {
+    return <div className="route-loading" role="status">Checking your session…</div>
+  }
+
   if (access && !access.allowed) {
     return (
       <PageTitle
@@ -1150,16 +1156,16 @@ function ProtectedRoute({
 function AnimatedRoutes({
   user,
   adminAccess,
+  authLoading,
   onOpenLogin,
-  onUpdateUser,
 }: {
   user: AuthUser | null
   adminAccess: AdminAccess
+  authLoading: boolean
   onOpenLogin: () => void
-  onUpdateUser: (nextUser: AuthUser) => void
 }) {
   const location = useLocation()
-  const role = user ? normalizeRole(user.role) : undefined
+  const isAdmin = adminAccess.allowed
   return (
     <AnimatePresence mode="wait">
       <motion.div
@@ -1176,14 +1182,14 @@ function AnimatedRoutes({
             <Route
               path="/events"
               element={
-                <ProtectedRoute user={user} onOpenLogin={onOpenLogin}>
-                  <Events userRole={role} />
+                <ProtectedRoute user={user} loading={authLoading} onOpenLogin={onOpenLogin}>
+                  <Events />
                 </ProtectedRoute>
               }
             />
-            <Route path="/projects" element={<Projects userRole={role} />} />
+            <Route path="/projects" element={<Projects />} />
             <Route path="/opportunities" element={<Opportunities />} />
-            <Route path="/community" element={<Community isAdmin={role === 'admin'} />} />
+            <Route path="/community" element={<Community isAdmin={isAdmin} />} />
             <Route path="/collaborate" element={<FormPage type="collaboration" />} />
             <Route
               path="/admin"
@@ -1191,18 +1197,19 @@ function AnimatedRoutes({
                 <ProtectedRoute
                   user={user}
                   allowedRoles={['admin']}
-                  access={isSupabaseConfigured() ? adminAccess : undefined}
+                  access={adminAccess}
+                  loading={authLoading}
                   onOpenLogin={onOpenLogin}
                 >
-                  <AdminHub user={user} />
+                  <AdminHub />
                 </ProtectedRoute>
               }
             />
             <Route
               path="/account"
               element={
-                <ProtectedRoute user={user} allowedRoles={['member', 'builder', 'admin']} onOpenLogin={onOpenLogin}>
-                  {user ? <AccountSection user={user} onUpdateUser={onUpdateUser} /> : null}
+                <ProtectedRoute user={user} allowedRoles={['member', 'builder', 'admin']} loading={authLoading} onOpenLogin={onOpenLogin}>
+                  {user ? <AccountSection user={user} /> : null}
                 </ProtectedRoute>
               }
             />
@@ -1221,33 +1228,36 @@ function AnimatedRoutes({
 
 function AppShellContent() {
   const location = useLocation()
+  const navigate = useNavigate()
   const [introDone, setIntroDone] = useState(false)
   const [eventsGateDismissed, setEventsGateDismissed] = useState(false)
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const logoutNotice = logoutError
   const supaAuth = useAuth()
-  const legacySessionEnabled = !isSupabaseConfigured()
-  const [localUser, setLocalUser] = useState<AuthUser | null>(() => {
-    if (!legacySessionEnabled) return null
-    try {
-      const saved = localStorage.getItem('innovanta-session-v1')
-      return saved ? (JSON.parse(saved) as AuthUser) : null
-    } catch {
-      return null
-    }
-  })
-
-  // Drop any legacy client-side session/admin keys left in browsers that used
-  // the pre-Supabase auth flow; they must never authorize anything again.
-  useEffect(() => {
-    if (isSupabaseConfigured()) purgeLegacyAuthStorage()
-  }, [])
 
   useEffect(() => {
     if (location.pathname !== '/events') {
       setEventsGateDismissed(false)
     }
   }, [location.pathname])
+
+  // Show a routed logout warning once, then strip only that key from history
+  // state. Replacing the entry (keeping path, search, hash and other state)
+  // means the effect cannot retrigger for the same warning.
+  useEffect(() => {
+    const state: unknown = location.state
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return
+    const { logoutWarning, ...rest } = state as Record<string, unknown>
+    if (typeof logoutWarning !== 'string') return
+
+    setLogoutError(logoutWarning)
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: Object.keys(rest).length > 0 ? rest : null,
+    })
+  }, [location.hash, location.pathname, location.search, location.state, navigate])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1260,22 +1270,8 @@ function AppShellContent() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  useEffect(() => {
-    const syncLocalSession = () => {
-      try {
-        const saved = localStorage.getItem(SESSION_STORAGE_KEY)
-        setLocalUser(saved ? (JSON.parse(saved) as AuthUser) : null)
-      } catch {
-        setLocalUser(null)
-      }
-    }
-    window.addEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
-    return () => window.removeEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
-  }, [])
-
   // Admin authorization is resolved from the Supabase session and the profile row
-  // loaded under RLS. It fails closed, so a forged localStorage session cannot
-  // unlock /admin.
+  // loaded under RLS, and fails closed if identity verification is incomplete.
   const adminAccess = resolveAdminAccess({
     configured: supaAuth.configured,
     error: supaAuth.error,
@@ -1283,36 +1279,28 @@ function AppShellContent() {
     profile: supaAuth.profile,
   })
 
-  // The trusted Supabase identity wins whenever a backend is configured; the
-  // legacy localStorage session is only a local demo fallback.
-  const user: AuthUser | null = isSupabaseConfigured()
-    ? resolveIdentity(supaAuth.user, supaAuth.profile)
-    : localUser
+  const user: AuthUser | null = resolveIdentity(supaAuth.user, supaAuth.profile)
+  const isAdmin = adminAccess.allowed
 
-  const handleAuthSuccess = (nextUser: AuthUser) => {
-    const normalized: AuthUser = { ...nextUser, role: normalizeRole(nextUser.role) }
-    setLocalUser(normalized)
+  const handleAuthSuccess = () => {
     setEventsGateDismissed(true)
     setLoginRequested(false)
-    if (!isSupabaseConfigured()) {
-      try {
-        localStorage.setItem('innovanta-session-v1', JSON.stringify(normalized))
-      } catch {
-        // ignore
-      }
-    }
   }
 
-  const handleLogout = () => {
-    setLocalUser(null)
-    if (isSupabaseConfigured() && supaAuth.user) {
-      void supaAuth.signOut()
-    }
+  const handleLogout = async () => {
+    setLogoutError('')
     try {
-      localStorage.removeItem('innovanta-session-v1')
-      sessionStorage.removeItem('innovanta-admin-unlocked')
-    } catch {
-      // ignore
+      const outcome = await endAuthenticatedSession(
+        supaAuth.signOut,
+        supaAuth.clearLocalAuthState,
+      )
+      if (!outcome.serverSignedOut) {
+        setLogoutError(
+          'You have been signed out on this device, but the server could not confirm the session ended. Check your connection before signing in again.',
+        )
+      }
+    } catch (caught) {
+      setLogoutError(caught instanceof Error ? caught.message : 'Could not sign out. Please try again.')
     }
   }
 
@@ -1330,7 +1318,7 @@ function AppShellContent() {
       <RouteMetaAndAnalytics />
       <IntroSplash onComplete={handleIntroComplete} />
       <LoginGate
-        open={introDone && !user && (loginRequested || (isEventsRoute && !eventsGateDismissed))}
+        open={introDone && !supaAuth.loading && !user && (loginRequested || (isEventsRoute && !eventsGateDismissed))}
         onSuccess={handleAuthSuccess}
         onSkip={() => {
           setLoginRequested(false)
@@ -1341,14 +1329,16 @@ function AppShellContent() {
       <ScrollToTop />
       <Navbar
         user={user}
+        isAdmin={isAdmin}
         onAuthSuccess={handleAuthSuccess}
-        onLogout={handleLogout}
+        onLogout={() => { void handleLogout() }}
         onOpenSearch={() => setSearchOpen(true)}
       />
+      {logoutNotice && <p className="auth-error" role="alert">{logoutNotice}</p>}
       <GlobalSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')}
+        isAdmin={isAdmin}
       />
       {(() => {
         const broadcast = loadClubBroadcast()
@@ -1364,16 +1354,16 @@ function AppShellContent() {
           </div>
         )
       })()}
-      <RadialNav isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')} />
-      <SiteAssistant isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')} />
+      <RadialNav isAdmin={isAdmin} />
+      <SiteAssistant isAdmin={isAdmin} />
       <AnimatedRoutes
         user={user}
         adminAccess={adminAccess}
+        authLoading={supaAuth.loading}
         onOpenLogin={() => {
           setLoginRequested(true)
           setEventsGateDismissed(false)
         }}
-        onUpdateUser={handleAuthSuccess}
       />
       <Footer onOpenSearch={() => setSearchOpen(true)} />
     </>

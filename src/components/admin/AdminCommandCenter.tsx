@@ -63,10 +63,8 @@ import {
   defaultTeamMembers,
   defaultTeams,
   dispatchClubWebhook,
-  ensureDefaultAdminAccounts,
   loadAttendees,
   loadAuditLog,
-  loadAuthorizedAdminEmails,
   loadClubBroadcast,
   loadEventOpsMap,
   loadOpportunities,
@@ -79,7 +77,6 @@ import {
   loadUpcomingEvents,
   loadWebhookConfig,
   saveAttendees,
-  saveAuthorizedAdminEmails,
   saveClubBroadcast,
   saveEventOpsMap,
   saveOpportunities,
@@ -124,8 +121,8 @@ import {
 } from '../../lib/communityMembers'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { sanitizeHttpUrl } from '../../lib/formSecurity'
-import { ACCOUNTS_STORAGE_KEY, type AuthUser } from '../AuthModal'
 import { useAuth } from '../../auth/AuthProvider'
+import { resolveAdminAccess } from '../../auth/identity'
 import { CheckInDesk } from '../CheckInDesk'
 import { AdminDashboard } from './AdminDashboard'
 import './admin.css'
@@ -226,13 +223,7 @@ function CollapsiblePanel({
   )
 }
 
-export function AdminCommandCenter({
-  adminName,
-  adminEmail,
-}: {
-  adminName?: string
-  adminEmail?: string
-}) {
+export function AdminCommandCenter() {
   const [tab, setTab] = useState<StudioTab>('overview')
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(loadUpcomingEvents)
   const [past, setPast] = useState<PastEventHighlight[]>(loadPastEvents)
@@ -287,13 +278,6 @@ export function AdminCommandCenter({
   const [auditActorFilter, setAuditActorFilter] = useState<string>('All')
   const [auditNowMs, setAuditNowMs] = useState<number>(() => Date.now())
   const [webhooks, setWebhooks] = useState<WebhookConfig>(loadWebhookConfig)
-  const [adminEmails, setAdminEmails] = useState<string[]>(() => {
-    ensureDefaultAdminAccounts(ACCOUNTS_STORAGE_KEY)
-    return loadAuthorizedAdminEmails()
-  })
-  const [newAdminName, setNewAdminName] = useState('')
-  const [newAdminEmail, setNewAdminEmail] = useState('')
-  const [newAdminPassword, setNewAdminPassword] = useState('')
   const [eventOpsMap, setEventOpsMap] = useState<Record<string, EventOpsData>>(loadEventOpsMap)
   const [budgetEventId, setBudgetEventId] = useState<string>(upcoming[0]?.id ?? '')
   const [budgetLabel, setBudgetLabel] = useState('')
@@ -339,10 +323,12 @@ export function AdminCommandCenter({
   const [oppUrl, setOppUrl] = useState('')
   const [oppDesc, setOppDesc] = useState('')
 
-  const actor = adminName || adminEmail || 'Admin'
   const supabaseReady = isSupabaseConfigured()
-  const { profile } = useAuth()
-  const isSuperAdmin = supabaseReady ? profile?.role === 'admin' : true
+  const { profile, user, configured, error: authError } = useAuth()
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
+  const adminEmail = user?.email ?? ''
+  const isSuperAdmin = adminAccess.allowed
+  const actor = profile?.full_name || adminEmail || 'Admin'
   const canManageEvents = isSuperAdmin
   const canManageProjects = isSuperAdmin
   const teamSelectOptions = supabaseReady
@@ -385,65 +371,6 @@ export function AdminCommandCenter({
   const scopedUpcoming = upcoming
   const scopedProjects = projects
   const scopedSubmissions = submissions
-
-  const handleAddAuthorizedAdmin = (e: FormEvent) => {
-    e.preventDefault()
-    const cleanEmail = newAdminEmail.trim().toLowerCase()
-    const cleanName = newAdminName.trim() || cleanEmail.split('@')[0]
-    if (!cleanEmail) return
-    const nextEmails = Array.from(new Set([...adminEmails, cleanEmail]))
-    setAdminEmails(nextEmails)
-    saveAuthorizedAdminEmails(nextEmails)
-
-    if (newAdminPassword.trim().length >= 6) {
-      try {
-        const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
-        const accounts: Array<AuthUser & { password: string }> = raw ? JSON.parse(raw) : []
-        const existingIdx = accounts.findIndex((a) => a.email.toLowerCase() === cleanEmail)
-        const updatedRecord: AuthUser & { password: string } = {
-          name: cleanName,
-          email: cleanEmail,
-          role: 'admin',
-          provider: 'email',
-          password: newAdminPassword.trim(),
-        }
-        if (existingIdx >= 0) {
-          accounts[existingIdx] = updatedRecord
-        } else {
-          accounts.push(updatedRecord)
-        }
-        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts))
-      } catch {
-        // ignore storage errors
-      }
-    }
-
-    setNewAdminName('')
-    setNewAdminEmail('')
-    setNewAdminPassword('')
-    notify(`Authorized admin added: ${cleanEmail}`, 'Club', `Added Super Admin access for ${cleanEmail}`)
-  }
-
-  const handleRevokeAdmin = (targetEmail: string) => {
-    const clean = targetEmail.trim().toLowerCase()
-    if (adminEmail && clean === adminEmail.trim().toLowerCase()) return
-    const nextEmails = adminEmails.filter((e) => e !== clean)
-    setAdminEmails(nextEmails)
-    saveAuthorizedAdminEmails(nextEmails)
-    try {
-      const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY)
-      if (raw) {
-        const accounts: Array<AuthUser & { password?: string }> = JSON.parse(raw)
-        const updated = accounts.map((a) =>
-          a.email.toLowerCase() === clean ? { ...a, role: 'member' as const } : a,
-        )
-        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(updated))
-      }
-    } catch {
-      // ignore
-    }
-    notify(`Revoked admin access for ${clean}`, 'Club', `Revoked Super Admin access for ${clean}`)
-  }
 
   const getEventOps = (eventId: string): EventOpsData => {
     return eventOpsMap[eventId] ?? defaultEventOps()
@@ -1693,82 +1620,29 @@ export function AdminCommandCenter({
               {/* Authorized Admins */}
               <CollapsiblePanel
                 eyebrow="ACCESS CONTROL"
-                title="Authorized Super Admins"
-                summary={`${Math.max(1, adminEmails.length)} authorized`}
+                title="Admin Access"
+                summary="Supabase-verified"
                 icon={<ShieldCheck size={17} className="studio-accent-icon" />}
                 style={{ marginTop: 18 }}
               >
                 <p className="studio-muted" style={{ marginTop: 12 }}>
-                  Allow multiple Super Admins to log in with their own credentials. Adding an email grants Admin access on login (and setting a password creates their account immediately).
+                  Admin access is derived from the verified Supabase session and the role stored on
+                  your profile row. It is never granted by browser storage.
                 </p>
-                <form className="studio-form-grid" onSubmit={handleAddAuthorizedAdmin} style={{ marginTop: 12 }}>
-                  <label>
-                    Admin name
-                    <input
-                      value={newAdminName}
-                      onChange={(e) => setNewAdminName(e.target.value)}
-                      placeholder="e.g. Sakshi"
-                    />
-                  </label>
-                  <label>
-                    Admin email *
-                    <input
-                      required
-                      type="email"
-                      value={newAdminEmail}
-                      onChange={(e) => setNewAdminEmail(e.target.value)}
-                      placeholder="admin@innovanta.org"
-                    />
-                  </label>
-                  <label>
-                    Password (min 6 chars, optional)
-                    <input
-                      type="password"
-                      minLength={6}
-                      value={newAdminPassword}
-                      onChange={(e) => setNewAdminPassword(e.target.value)}
-                      placeholder="Set login password"
-                    />
-                  </label>
-                  <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                    <button type="submit" className="solid-button">
-                      <Plus size={14} /> Add Admin
-                    </button>
-                  </div>
-                </form>
                 <div className="studio-item-list" style={{ marginTop: 16 }}>
-                  {adminEmail && !adminEmails.includes(adminEmail.toLowerCase()) && (
-                    <div className="studio-item-row">
-                      <div>
-                        <strong>{adminName || 'Current Admin'}</strong>
-                        <small>{adminEmail} · Active session</small>
-                      </div>
-                      <span className="status open">You</span>
+                  <div className="studio-item-row">
+                    <div>
+                      <strong>{actor}</strong>
+                      <small>{adminEmail} · Active verified admin session</small>
                     </div>
-                  )}
-                  {adminEmails.map((em) => {
-                    const isSelf = Boolean(adminEmail && em === adminEmail.toLowerCase())
-                    return (
-                      <div key={em} className="studio-item-row">
-                        <div>
-                          <strong>{em}</strong>
-                          <small>{isSelf ? 'Active session · Super Admin' : 'Authorized Super Admin'}</small>
-                        </div>
-                        {isSelf ? (
-                          <span className="status open">You</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="outline-button"
-                            onClick={() => handleRevokeAdmin(em)}
-                          >
-                            Revoke
-                          </button>
-                        )}
-                      </div>
-                    )
-                  })}
+                    <span className="status open">You</span>
+                  </div>
                 </div>
+                <p className="studio-muted" style={{ marginTop: 12 }}>
+                  Adding or revoking admins requires a privileged server-side operation (service-role
+                  function or dashboard) that updates <code>profiles.role</code>. It is intentionally
+                  unavailable in the browser so members cannot promote themselves.
+                </p>
               </CollapsiblePanel>
             </>
           )}

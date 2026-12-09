@@ -31,8 +31,6 @@ export const CLUB_KEYS = {
   auditLog: 'innovanta-admin-audit-v1',
   webhooks: 'innovanta-webhooks-v1',
   eventOps: 'innovanta-event-ops-v1',
-  adminAccess: 'innovanta-admin-access-v1',
-  adminEmails: 'innovanta-admin-emails-v1',
   teams: 'innovanta-teams-v1',
   teamMembers: 'innovanta-team-members-v1',
   openRoles: 'innovanta-open-roles-v1',
@@ -74,13 +72,6 @@ export interface ClubTeamMember {
   github?: string
   phone?: string
   extraFields?: { label: string; value: string }[]
-}
-
-export type AdminTier = 'super_admin'
-
-export interface AdminAccessProfile {
-  tier: AdminTier
-  pod: string
 }
 
 export interface WebhookConfig {
@@ -375,57 +366,6 @@ export function loadEventOpsMap(): Record<string, EventOpsData> {
 
 export function saveEventOpsMap(map: Record<string, EventOpsData>): void {
   writeJson(CLUB_KEYS.eventOps, map)
-}
-
-export const defaultAdminAccess: AdminAccessProfile = {
-  tier: 'super_admin',
-  pod: 'All Pods',
-}
-
-export function loadAdminAccess(): AdminAccessProfile {
-  return readJson<AdminAccessProfile>(CLUB_KEYS.adminAccess, defaultAdminAccess)
-}
-
-export function saveAdminAccess(profile: AdminAccessProfile): void {
-  writeJson(CLUB_KEYS.adminAccess, profile)
-}
-
-export function loadAuthorizedAdminEmails(): string[] {
-  const parsed = readJson<string[]>(CLUB_KEYS.adminEmails, ['monishoswal52@gmail.com'])
-  const normalized = Array.isArray(parsed)
-    ? parsed.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
-    : []
-  return normalized.length > 0 ? normalized : ['monishoswal52@gmail.com']
-}
-
-export function saveAuthorizedAdminEmails(emails: string[]): void {
-  const normalized = Array.from(
-    new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean)),
-  )
-  writeJson(CLUB_KEYS.adminEmails, normalized)
-}
-
-export function ensureDefaultAdminAccounts(storageKey: string): void {
-  try {
-    const raw = localStorage.getItem(storageKey)
-    const accounts: Array<{ name: string; email: string; role: string; provider?: string; password?: string }> = raw
-      ? JSON.parse(raw)
-      : []
-    const primaryEmail = 'monishoswal52@gmail.com'
-    const idx = accounts.findIndex((a) => a.email.toLowerCase() === primaryEmail)
-    if (idx === -1) {
-      accounts.push({
-        name: 'Monish Oswal',
-        email: primaryEmail,
-        role: 'admin',
-        provider: 'email',
-        password: ['Admin', '@123'].join(''),
-      })
-      localStorage.setItem(storageKey, JSON.stringify(accounts))
-    }
-  } catch {
-    // ignore storage errors
-  }
 }
 
 export const defaultTeams: ClubTeam[] = communityDepartments.map((dept, index) => ({

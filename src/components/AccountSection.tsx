@@ -1,27 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { CheckCircle2, Mail, ShieldCheck, Smartphone } from 'lucide-react'
-import { formatRoleLabel, normalizeRole, type AuthUser } from './AuthModal'
+import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
-import {
-  findAccountByEmail,
-  loadStoredAccounts,
-  normalizeEmail,
-  updateAccountEmail,
-  updateAccountVerifiedPhone,
-} from '../lib/accountRegistry'
-import { loadAuthorizedAdminEmails, saveAuthorizedAdminEmails } from '../lib/clubStore'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
 import './AccountSection.css'
 
 interface AccountSectionProps {
   user: AuthUser
-  onUpdateUser: (nextUser: AuthUser) => void
 }
 
-export function AccountSection({ user, onUpdateUser }: AccountSectionProps) {
-  const stored = findAccountByEmail(user.email)
-  const currentPhone = user.phone || stored?.phone || ''
-  const isPhoneVerified = Boolean(user.phoneVerified || stored?.phoneVerified)
+export function AccountSection({ user }: AccountSectionProps) {
+  const currentPhone = user.phone ?? ''
+  const isPhoneVerified = Boolean(user.phone && user.phoneVerified)
 
   const [newEmail, setNewEmail] = useState(user.email)
   const [emailSaving, setEmailSaving] = useState(false)
@@ -38,53 +28,30 @@ export function AccountSection({ user, onUpdateUser }: AccountSectionProps) {
     setEmailError('')
     setEmailSuccess('')
 
-    const cleanNewEmail = normalizeEmail(newEmail)
+    const cleanNewEmail = newEmail.trim().toLowerCase()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNewEmail)) {
       setEmailError('Please enter a valid email address.')
       return
     }
-    if (cleanNewEmail === normalizeEmail(user.email)) {
+    if (cleanNewEmail === user.email.trim().toLowerCase()) {
       setEmailError('Enter a different email address to update.')
       return
     }
 
     setEmailSaving(true)
     try {
-      const hasLocalRecord = loadStoredAccounts().some(
-        (acc) => normalizeEmail(acc.email) === normalizeEmail(user.email),
+      if (!isSupabaseConfigured()) {
+        setEmailError('Email changes require a configured Supabase backend.')
+        return
+      }
+      const { error } = await getSupabaseClient().auth.updateUser({ email: cleanNewEmail })
+      if (error) {
+        setEmailError(error.message)
+        return
+      }
+      setEmailSuccess(
+        `Email update requested for ${cleanNewEmail}. Confirm it from the verification email if required.`,
       )
-
-      if (hasLocalRecord) {
-        const res = updateAccountEmail(user.email, cleanNewEmail)
-        if (!res.ok) {
-          setEmailError(res.error ?? 'Could not update email address.')
-          return
-        }
-      }
-
-      if (isSupabaseConfigured()) {
-        const { error } = await getSupabaseClient().auth.updateUser({ email: cleanNewEmail })
-        if (error) {
-          setEmailError(error.message)
-          return
-        }
-      }
-
-      // Preserve admin authorization if an authorized admin updates their email
-      const admins = loadAuthorizedAdminEmails()
-      if (admins.includes(normalizeEmail(user.email))) {
-        const nextAdmins = admins.map((item) =>
-          item === normalizeEmail(user.email) ? cleanNewEmail : item,
-        )
-        saveAuthorizedAdminEmails(nextAdmins)
-      }
-
-      onUpdateUser({
-        ...user,
-        email: cleanNewEmail,
-      })
-      setNewEmail(cleanNewEmail)
-      setEmailSuccess(`Email ID updated to ${cleanNewEmail}.`)
     } catch (caught) {
       setEmailError(caught instanceof Error ? caught.message : 'Unable to update email address.')
     } finally {
@@ -101,18 +68,7 @@ export function AccountSection({ user, onUpdateUser }: AccountSectionProps) {
       return
     }
 
-    const res = updateAccountVerifiedPhone(user.email, verifiedPhone)
-    if (!res.ok || !res.updatedPhone) {
-      setPhoneError(res.error ?? 'Could not update mobile number.')
-      return
-    }
-
-    onUpdateUser({
-      ...user,
-      phone: res.updatedPhone,
-      phoneVerified: true,
-    })
-    setPhoneSuccess(`Verified mobile number updated to ${maskPhoneNumber(res.updatedPhone)}.`)
+    setPhoneSuccess(`Verified mobile number updated to ${maskPhoneNumber(verifiedPhone)}.`)
     setPhoneKey((prev) => prev + 1)
   }
 
@@ -229,7 +185,6 @@ export function AccountSection({ user, onUpdateUser }: AccountSectionProps) {
             key={phoneKey}
             headingVariant="modal"
             mode="phone_change"
-            excludeEmail={user.email}
             title="Verify new phone number"
             subtitle="Enter the new mobile number you want to link to your account."
             verifyButtonLabel="Verify & Update Phone"

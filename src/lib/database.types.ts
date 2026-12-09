@@ -450,6 +450,7 @@ export interface Database {
       admin_audit_logs: Table<
         {
           id: string
+          actor_id: string | null
           actor: string
           actor_email: string | null
           area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
@@ -459,6 +460,7 @@ export interface Database {
         },
         {
           id?: string
+          actor_id?: string | null
           actor: string
           actor_email?: string | null
           area: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
@@ -467,6 +469,7 @@ export interface Database {
           expires_at?: string
         },
         {
+          actor_id?: string | null
           actor?: string
           actor_email?: string | null
           area?: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
