@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEve
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   Bell,
   Briefcase,
@@ -17,6 +18,7 @@ import {
   Megaphone,
   Plus,
   QrCode,
+  RefreshCw,
   Rocket,
   RotateCcw,
   ShieldCheck,
@@ -120,6 +122,21 @@ import {
   updateCommunityTeam,
 } from '../../lib/communityMembers'
 import { isSupabaseConfigured } from '../../lib/supabase'
+import {
+  resetAllSiteFeatureFlags,
+  setSiteFeatureFlag,
+  SITE_FEATURE_CATALOG,
+  useSiteControl,
+  type SiteFeatureKey,
+  type SiteFeatureSource,
+} from '../../lib/siteControl'
+import {
+  clearSiteErrors,
+  formatDiagnosticsReport,
+  runSiteHealthChecks,
+  useSiteErrors,
+  type HealthCheckResult,
+} from '../../lib/siteDiagnostics'
 import { sanitizeHttpUrl } from '../../lib/formSecurity'
 import { useAuth } from '../../auth/AuthProvider'
 import { resolveAdminAccess } from '../../auth/identity'
@@ -224,6 +241,12 @@ function CollapsiblePanel({
 }
 
 export function AdminCommandCenter() {
+  const siteFlags = useSiteControl()
+  const [siteControlBusyKey, setSiteControlBusyKey] = useState<string | null>(null)
+  const siteErrors = useSiteErrors()
+  const [healthChecks, setHealthChecks] = useState<HealthCheckResult[]>([])
+  const [healthRunning, setHealthRunning] = useState(false)
+  const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null)
   const [tab, setTab] = useState<StudioTab>('overview')
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(loadUpcomingEvents)
   const [past, setPast] = useState<PastEventHighlight[]>(loadPastEvents)
@@ -419,6 +442,108 @@ export function AdminCommandCenter() {
     }
     await dispatchClubWebhook(`🔔 **INNOVANTA Admin Studio:** Test notification from ${actor}`)
     notify('Dispatched test webhook', 'Club', 'Sent test webhook notification')
+  }
+
+  const formatSourceLabel = (source: SiteFeatureSource): string => {
+    if (source === 'env') return 'Env'
+    if (source === 'supabase') return 'Supabase'
+    if (source === 'local') return 'Local'
+    return 'Default'
+  }
+
+  const handleToggleSiteFlag = async (key: SiteFeatureKey, label: string) => {
+    const current = siteFlags[key]
+    if (current.source === 'env') {
+      setToast(`${label} is locked off by an environment kill switch.`)
+      return
+    }
+    const nextEnabled = !current.enabled
+    setSiteControlBusyKey(key)
+    try {
+      const { syncedRemote } = await setSiteFeatureFlag(key, nextEnabled, user?.id)
+      const modeWord = key === 'maintenanceMode'
+        ? nextEnabled ? 'activated' : 'deactivated'
+        : nextEnabled ? 'enabled' : 'disabled'
+      notify(
+        `${label} ${modeWord}${syncedRemote ? ' (synced to Supabase)' : ' (saved locally)'}`,
+        'Club',
+        `Site Control: ${label} -> ${nextEnabled ? 'ON' : 'OFF'}`,
+      )
+    } finally {
+      setSiteControlBusyKey(null)
+    }
+  }
+
+  const handleResetSiteFlags = async () => {
+    setSiteControlBusyKey('__reset__')
+    try {
+      const { syncedRemote } = await resetAllSiteFeatureFlags(user?.id)
+      notify(
+        `Reset all Site Control flags to defaults${syncedRemote ? ' (synced to Supabase)' : ''}`,
+        'Club',
+        'Site Control: reset all flags to defaults',
+      )
+    } finally {
+      setSiteControlBusyKey(null)
+    }
+  }
+
+  const handleRunHealthChecks = async () => {
+    setHealthRunning(true)
+    try {
+      const checks = await runSiteHealthChecks()
+      setHealthChecks(checks)
+      const failures = checks.filter((c) => c.status === 'fail').length
+      const warnings = checks.filter((c) => c.status === 'warn').length
+      setToast(
+        failures > 0
+          ? `Health check found ${failures} failure(s) and ${warnings} warning(s).`
+          : warnings > 0
+            ? `Health check passed with ${warnings} warning(s).`
+            : `All ${checks.length} system & function checks passed.`,
+      )
+    } finally {
+      setHealthRunning(false)
+    }
+  }
+
+  const handleQuickDisableFeature = async (feature: SiteFeatureKey) => {
+    const meta = SITE_FEATURE_CATALOG.find((item) => item.key === feature)
+    if (!meta) return
+    if (siteFlags[feature].source === 'env') {
+      setToast(`${meta.label} is already disabled by environment variable.`)
+      return
+    }
+    if (!siteFlags[feature].enabled) {
+      setToast(`${meta.label} is already disabled.`)
+      return
+    }
+    setSiteControlBusyKey(feature)
+    try {
+      const { syncedRemote } = await setSiteFeatureFlag(feature, false, user?.id)
+      notify(
+        `Disabled ${meta.label}${syncedRemote ? ' (synced to Supabase)' : ' (saved locally)'}`,
+        'Club',
+        `Site Control quick-kill: ${meta.label} -> OFF`,
+      )
+    } finally {
+      setSiteControlBusyKey(null)
+    }
+  }
+
+  const handleCopyDiagnosticsReport = async () => {
+    try {
+      await navigator.clipboard.writeText(formatDiagnosticsReport(siteErrors, healthChecks))
+      setToast('Copied diagnostics & error report to clipboard')
+    } catch {
+      setToast('Could not copy report to clipboard')
+    }
+  }
+
+  const handleClearSiteErrors = () => {
+    clearSiteErrors()
+    setExpandedErrorId(null)
+    setToast('Cleared recorded runtime errors')
   }
 
   useEffect(() => {
@@ -1466,6 +1591,250 @@ export function AdminCommandCenter() {
                   </div>
                 </CollapsiblePanel>
               </div>
+
+              {/* Site Control / Kill Switches */}
+              <div className="studio-panel" style={{ marginTop: 24 }}>
+                <div className="studio-panel-head">
+                  <div>
+                    <span className="eyebrow">SITE CONTROL &amp; KILL SWITCHES</span>
+                    <h2>Feature Flags &amp; Maintenance</h2>
+                    <p className="studio-muted">
+                      Toggle individual features on or off without redeploying. Resolution priority: Env kill switch &gt;
+                      Supabase &gt; Local override &gt; Default.
+                    </p>
+                  </div>
+                  <div className="studio-item-actions">
+                    <button
+                      type="button"
+                      className="outline-button"
+                      disabled={siteControlBusyKey !== null}
+                      onClick={() => void handleResetSiteFlags()}
+                    >
+                      <RotateCcw size={14} /> Reset to defaults
+                    </button>
+                  </div>
+                </div>
+                <div className="site-control-grid">
+                  {SITE_FEATURE_CATALOG.map((item) => {
+                    const resolution = siteFlags[item.key]
+                    const isEnvLocked = resolution.source === 'env'
+                    const isBusy = siteControlBusyKey === item.key || siteControlBusyKey === '__reset__'
+                    const isMaintenance = item.key === 'maintenanceMode'
+                    const activeState = resolution.enabled
+                    const stateLabel = isMaintenance
+                      ? activeState ? 'Active' : 'Off'
+                      : activeState ? 'Enabled' : 'Disabled'
+                    return (
+                      <div
+                        key={item.key}
+                        className={`site-control-card ${
+                          isMaintenance
+                            ? activeState ? 'is-warning' : ''
+                            : activeState ? 'is-on' : 'is-off'
+                        }`}
+                      >
+                        <div className="site-control-top">
+                          <div>
+                            <strong>{item.label}</strong>
+                            <span className="site-control-surface">{item.surface}</span>
+                          </div>
+                          <div className="site-control-badges">
+                            <span className={`site-control-source source-${resolution.source}`}>
+                              {formatSourceLabel(resolution.source)}
+                            </span>
+                            <span className={`site-control-state ${activeState ? 'is-true' : 'is-false'}`}>
+                              {stateLabel}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="site-control-desc">{item.description}</p>
+                        <div className="site-control-foot">
+                          <code className="site-control-env" title="Hard kill-switch environment variable">
+                            {item.envVar}=true
+                          </code>
+                          <button
+                            type="button"
+                            className={activeState && !isMaintenance ? 'outline-button' : 'solid-button'}
+                            disabled={isEnvLocked || isBusy}
+                            title={
+                              isEnvLocked
+                                ? `Locked by ${item.envVar}=true in environment variables`
+                                : `Toggle ${item.label}`
+                            }
+                            onClick={() => void handleToggleSiteFlag(item.key, item.label)}
+                          >
+                            {isEnvLocked
+                              ? 'Locked by Env'
+                              : isBusy
+                                ? 'Updating…'
+                                : activeState
+                                  ? 'Turn off'
+                                  : 'Turn on'}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* System & Function Health + Live Error Monitor */}
+              <CollapsiblePanel
+                eyebrow="DIAGNOSTICS & AUTO-DETECTION"
+                title="Function Health Checks & Error Log"
+                summary={
+                  siteErrors.length > 0
+                    ? `${siteErrors.length} error${siteErrors.length === 1 ? '' : 's'} logged`
+                    : healthChecks.some((c) => c.status === 'fail')
+                      ? `${healthChecks.filter((c) => c.status === 'fail').length} check failed`
+                      : healthChecks.length > 0
+                        ? `${healthChecks.filter((c) => c.status === 'pass').length}/${healthChecks.length} passing`
+                        : 'Ready to scan'
+                }
+                icon={<AlertTriangle size={17} className="studio-accent-icon" />}
+                defaultOpen={siteErrors.length > 0 || healthChecks.some((c) => c.status === 'fail')}
+                style={{ marginTop: 18 }}
+              >
+                <div className="diag-toolbar">
+                  <p className="studio-muted">
+                    Run live probes across storage, environment keys, Supabase tables, and feature flags, or inspect
+                    runtime crashes caught by FeatureBoundary &amp; global error handlers.
+                  </p>
+                  <div className="studio-item-actions">
+                    <button
+                      type="button"
+                      className="solid-button"
+                      disabled={healthRunning}
+                      onClick={() => void handleRunHealthChecks()}
+                    >
+                      <RefreshCw size={14} className={healthRunning ? 'diag-spin' : ''} />
+                      {healthRunning ? 'Scanning…' : 'Run Health Checks'}
+                    </button>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => void handleCopyDiagnosticsReport()}
+                    >
+                      <Copy size={14} /> Copy Debug Report
+                    </button>
+                    {siteErrors.length > 0 && (
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={handleClearSiteErrors}
+                      >
+                        <Trash2 size={14} /> Clear Errors
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {healthChecks.length > 0 && (
+                  <div className="diag-section">
+                    <span className="eyebrow">SYSTEM &amp; FUNCTION CHECKS</span>
+                    <div className="diag-check-grid">
+                      {healthChecks.map((check) => {
+                        const featureMeta = check.relatedFeature
+                          ? SITE_FEATURE_CATALOG.find((f) => f.key === check.relatedFeature)
+                          : undefined
+                        const featureEnabled = check.relatedFeature
+                          ? siteFlags[check.relatedFeature].enabled
+                          : false
+                        return (
+                          <div key={check.id} className={`diag-check-card status-${check.status}`}>
+                            <div className="diag-check-head">
+                              <strong>{check.name}</strong>
+                              <span className={`diag-badge status-${check.status}`}>
+                                {check.status.toUpperCase()}
+                              </span>
+                            </div>
+                            <p className="diag-summary">{check.summary}</p>
+                            {check.fixHint && (
+                              <p className="diag-fix">
+                                <strong>Fix:</strong> {check.fixHint}
+                              </p>
+                            )}
+                            {check.status !== 'pass' && check.relatedFeature && featureMeta && featureEnabled && (
+                              <div className="diag-actions">
+                                <button
+                                  type="button"
+                                  className="outline-button"
+                                  disabled={siteControlBusyKey !== null}
+                                  onClick={() => void handleQuickDisableFeature(check.relatedFeature!)}
+                                >
+                                  Disable {featureMeta.label}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="diag-section">
+                  <span className="eyebrow">CAPTURED RUNTIME ERRORS ({siteErrors.length})</span>
+                  {siteErrors.length === 0 ? (
+                    <p className="studio-muted">
+                      No runtime crashes or unhandled rejections recorded in this browser.
+                    </p>
+                  ) : (
+                    <div className="diag-error-list">
+                      {siteErrors.map((err) => {
+                        const isExpanded = expandedErrorId === err.id
+                        const featureKey = err.feature !== 'global' ? err.feature : undefined
+                        const featureMeta = featureKey
+                          ? SITE_FEATURE_CATALOG.find((f) => f.key === featureKey)
+                          : undefined
+                        const canDisable = Boolean(
+                          featureKey && featureMeta && siteFlags[featureKey].enabled && siteFlags[featureKey].source !== 'env',
+                        )
+                        return (
+                          <div key={err.id} className="diag-error-row">
+                            <div className="diag-error-head">
+                              <div className="diag-error-meta">
+                                <span className="ticket-pill">{err.feature}</span>
+                                <span className="diag-source-pill">{err.source}</span>
+                                <small>{err.route}</small>
+                                <small>
+                                  {new Date(err.timestamp).toLocaleString()}
+                                  {err.count > 1 ? ` · ×${err.count}` : ''}
+                                </small>
+                              </div>
+                              <div className="studio-item-actions">
+                                {err.stack && (
+                                  <button
+                                    type="button"
+                                    className="outline-button"
+                                    onClick={() => setExpandedErrorId(isExpanded ? null : err.id)}
+                                  >
+                                    {isExpanded ? 'Hide trace' : 'Stack trace'}
+                                  </button>
+                                )}
+                                {canDisable && featureKey && featureMeta && (
+                                  <button
+                                    type="button"
+                                    className="solid-button"
+                                    disabled={siteControlBusyKey !== null}
+                                    onClick={() => void handleQuickDisableFeature(featureKey)}
+                                  >
+                                    Disable {featureMeta.label}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <p className="diag-error-msg">{err.message}</p>
+                            {isExpanded && err.stack && (
+                              <pre className="diag-stack">{err.stack}</pre>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </CollapsiblePanel>
 
               {/* Webhook Notifications (Super Admin) */}
               <CollapsiblePanel
