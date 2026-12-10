@@ -8,6 +8,7 @@ import {
   CheckCircle2, X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
+import { BrandLogo } from './components/BrandLogo'
 import { HeroSection } from './components/HeroSection'
 import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
@@ -95,12 +96,13 @@ import './components/CreativeHeroes.css'
 function Logo() {
   return (
     <Link className="logo" to="/" aria-label="INNOVANTA home">
-      <motion.img
-        src="/assets/innovanta-symbol.png"
-        alt=""
+      <motion.span
+        className="logo-motion"
         whileHover={{ rotate: 8, scale: 1.06 }}
         transition={{ type: 'spring', stiffness: 320, damping: 18 }}
-      />
+      >
+        <BrandLogo variant="symbol" className="logo-brand" decorative />
+      </motion.span>
     </Link>
   )
 }
