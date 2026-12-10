@@ -41,7 +41,7 @@ const STATUS_LABELS: Record<RoleRecruitmentStatus, string> = {
   closed: 'Recruitment Closed',
 }
 
-const PAGE_SIZE = 24
+const PAGE_SIZE = 48
 
 function statusClassName(status: RoleRecruitmentStatus): string {
   if (status === 'open') return 'open'
@@ -58,14 +58,14 @@ function sortTeamMembersLeaderFirst(members: ClubTeamMember[]): ClubTeamMember[]
 
 function normalizeSocialUrl(raw: string | undefined, kind: 'linkedin' | 'github'): string {
   const cleaned = (raw ?? '').trim().replace(/^@/, '')
-  if (!cleaned) {
-    return kind === 'linkedin' ? 'https://www.linkedin.com/' : 'https://github.com/'
+  if (!cleaned || cleaned === '.') {
+    return ''
   }
   if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(cleaned)) {
-    return sanitizeHttpUrl(cleaned) ?? (kind === 'linkedin' ? 'https://www.linkedin.com/' : 'https://github.com/')
+    return sanitizeHttpUrl(cleaned) ?? ''
   }
   if (cleaned.includes('.')) {
-    return sanitizeHttpUrl(`https://${cleaned}`) ?? (kind === 'linkedin' ? 'https://www.linkedin.com/' : 'https://github.com/')
+    return sanitizeHttpUrl(`https://${cleaned}`) ?? ''
   }
   return kind === 'linkedin'
     ? `https://www.linkedin.com/in/${encodeURIComponent(cleaned)}`
@@ -133,6 +133,7 @@ export function CommunityPage({
   const upcoming = loadUpcomingEvents()
   const nextOpenEvent = upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null)
+  const [expandedMemberLists, setExpandedMemberLists] = useState<Record<string, boolean>>({})
 
   const handleMemberPhotoUpload = async (memberId: string, e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -480,58 +481,73 @@ export function CommunityPage({
                         )}
                       </div>
 
-                      <span className={`community-role-pill ${member.isLeader ? 'is-leader' : ''}`}>
-                        {member.isLeader
-                          ? member.leadershipRole || member.roleTitle || 'Team Leader'
-                          : member.roleTitle || 'Member'}
-                      </span>
+                      <div className="community-portrait-body">
+                        <div className="community-portrait-top">
+                          <h4>{member.name}</h4>
+                          {(() => {
+                            const linkedinUrl = normalizeSocialUrl(member.linkedin, 'linkedin')
+                            const githubUrl = normalizeSocialUrl(member.github, 'github')
+                            if (!linkedinUrl && !githubUrl) return null
+                            return (
+                              <div className="community-social-btns">
+                                {linkedinUrl && (
+                                  <a
+                                    href={linkedinUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="community-social-btn"
+                                    aria-label={`${member.name} LinkedIn`}
+                                    title="LinkedIn"
+                                  >
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+                                      <rect x="2" y="9" width="4" height="12" />
+                                      <circle cx="4" cy="4" r="2" />
+                                    </svg>
+                                  </a>
+                                )}
+                                {githubUrl && (
+                                  <a
+                                    href={githubUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="community-social-btn"
+                                    aria-label={`${member.name} GitHub`}
+                                    title="GitHub"
+                                  >
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+                                      <path d="M9 18c-4.51 2-5-2-7-2" />
+                                    </svg>
+                                  </a>
+                                )}
+                              </div>
+                            )
+                          })()}
+                        </div>
 
-                      <h4>{member.name}</h4>
-                      <p className="community-portrait-sub">
-                        {member.skills || member.bio || team.title}
-                      </p>
+                        <span className={`community-role-pill ${member.isLeader ? 'is-leader' : ''}`}>
+                          {member.isLeader
+                            ? member.leadershipRole || member.roleTitle || 'Team Leader'
+                            : member.roleTitle || 'Member'}
+                        </span>
 
-                      <div className="community-social-btns">
-                        <a
-                          href={normalizeSocialUrl(member.linkedin, 'linkedin')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="community-social-btn"
-                          aria-label={`${member.name} LinkedIn`}
-                          title="LinkedIn"
-                        >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
-                            <rect x="2" y="9" width="4" height="12" />
-                            <circle cx="4" cy="4" r="2" />
-                          </svg>
-                        </a>
-                        <a
-                          href={normalizeSocialUrl(member.github, 'github')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="community-social-btn"
-                          aria-label={`${member.name} GitHub`}
-                          title="GitHub"
-                        >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-                            <path d="M9 18c-4.51 2-5-2-7-2" />
-                          </svg>
-                        </a>
+                        <p className="community-portrait-sub">
+                          {member.skills || member.bio || team.title}
+                        </p>
+
+                        {isAdmin && (
+                          <label className="community-photo-upload-btn">
+                            <Camera size={12} strokeWidth={1.7} />
+                            <span>{member.photoUrl ? 'Change photo' : 'Add photo'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => void handleMemberPhotoUpload(member.id, e)}
+                            />
+                          </label>
+                        )}
                       </div>
-
-                      {isAdmin && (
-                        <label className="community-photo-upload-btn">
-                          <Camera size={12} strokeWidth={1.7} />
-                          <span>{member.photoUrl ? 'Change photo' : 'Add photo'}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => void handleMemberPhotoUpload(member.id, e)}
-                          />
-                        </label>
-                      )}
                     </article>
                   )
 
@@ -593,56 +609,89 @@ export function CommunityPage({
                                       </div>
                                     </div>
                                   )}
-                                  {regularMembers.length > 0 && (
-                                    <div className="community-tier-block">
-                                      <span className="community-tier-label">Team Members</span>
-                                      <div className="community-members-grid">
-                                        {regularMembers.map(renderPortraitCard)}
+                                  {regularMembers.length > 0 && (() => {
+                                    const showAllMembers =
+                                      Boolean(memberQuery.trim()) ||
+                                      regularMembers.length <= 6 ||
+                                      Boolean(expandedMemberLists[team.id])
+                                    const displayedRegularMembers = showAllMembers
+                                      ? regularMembers
+                                      : regularMembers.slice(0, 6)
+                                    return (
+                                      <div className="community-tier-block">
+                                        <span className="community-tier-label">Team Members</span>
+                                        <div className="community-members-grid">
+                                          {displayedRegularMembers.map(renderPortraitCard)}
+                                        </div>
+                                        {!memberQuery.trim() && regularMembers.length > 6 && (
+                                          <div className="community-members-more-row">
+                                            <button
+                                              type="button"
+                                              className="community-dropdown-pill"
+                                              onClick={() =>
+                                                setExpandedMemberLists((prev) => ({
+                                                  ...prev,
+                                                  [team.id]: !prev[team.id],
+                                                }))
+                                              }
+                                            >
+                                              {showAllMembers
+                                                ? 'Show fewer members'
+                                                : `Show all ${regularMembers.length} members`}
+                                            </button>
+                                          </div>
+                                        )}
                                       </div>
-                                    </div>
-                                  )}
+                                    )
+                                  })()}
                                 </>
                               )}
 
                               {(() => {
-                                const teamRole = openRoles.find((r) => r.department === team.title)
-                                const teamFormUrl =
-                                  sanitizeHttpUrl(teamRole?.applyUrl) ||
-                                  buildOfficialRoleFormUrl(
-                                    team.title,
-                                    teamRole?.roleTitle || `${team.title} Member`,
-                                  ) ||
-                                  communitySignupUrl
-                                return (
-                                  <div className="community-team-apply-bar">
-                                    <div className="community-team-apply-info">
-                                      <span className="community-kicker">
-                                        {teamRole ? teamRole.roleTitle : `Join ${team.title}`}
-                                      </span>
-                                      <p>
-                                        {teamRole
-                                          ? `${teamRole.skills} · ${teamRole.deadline}`
-                                          : `Open to builders, researchers, and collaborators interested in ${team.title}.`}
-                                      </p>
+                                const teamRoles = openRoles.filter((r) => r.department === team.title)
+                                const rolesToShow = teamRoles.length > 0 ? teamRoles : [null]
+                                return rolesToShow.map((teamRole) => {
+                                  const teamFormUrl =
+                                    sanitizeHttpUrl(teamRole?.applyUrl) ||
+                                    buildOfficialRoleFormUrl(
+                                      team.title,
+                                      teamRole?.roleTitle || `${team.title} Member`,
+                                    ) ||
+                                    communitySignupUrl
+                                  return (
+                                    <div
+                                      key={teamRole?.id ?? `join-${team.id}`}
+                                      className="community-team-apply-bar"
+                                    >
+                                      <div className="community-team-apply-info">
+                                        <span className="community-kicker">
+                                          {teamRole ? teamRole.roleTitle : `Join ${team.title}`}
+                                        </span>
+                                        <p>
+                                          {teamRole
+                                            ? `${teamRole.skills} · ${teamRole.deadline}`
+                                            : `Open to builders, researchers, and collaborators interested in ${team.title}.`}
+                                        </p>
+                                      </div>
+                                      {globalRecruitStatus === 'open' ? (
+                                        <a
+                                          className="solid-button"
+                                          href={teamFormUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                        >
+                                          Apply for this team <ArrowRight size={15} strokeWidth={1.6} />
+                                        </a>
+                                      ) : globalRecruitStatus === 'upcoming' ? (
+                                        <a className="outline-button" href="#community-dispatch">
+                                          Opening soon · Notify me <ArrowRight size={14} strokeWidth={1.6} />
+                                        </a>
+                                      ) : (
+                                        <span className="status closed">Applications closed</span>
+                                      )}
                                     </div>
-                                    {globalRecruitStatus === 'open' ? (
-                                      <a
-                                        className="solid-button"
-                                        href={teamFormUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                      >
-                                        Apply for this team <ArrowRight size={15} strokeWidth={1.6} />
-                                      </a>
-                                    ) : globalRecruitStatus === 'upcoming' ? (
-                                      <a className="outline-button" href="#community-dispatch">
-                                        Opening soon · Notify me <ArrowRight size={14} strokeWidth={1.6} />
-                                      </a>
-                                    ) : (
-                                      <span className="status closed">Applications closed</span>
-                                    )}
-                                  </div>
-                                )
+                                  )
+                                })
                               })()}
                             </div>
                           </motion.div>

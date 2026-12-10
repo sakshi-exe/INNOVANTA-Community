@@ -1392,8 +1392,8 @@ html.theme-transitioning .pillar-card {
 }
 
 /* Community Page — Minimalist Scoped Typography & Layout */
-.community-team-groups { display: grid; gap: 14px; }
-.community-team-dropdown { border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(8px); overflow: hidden; transition: border-color .2s ease; }
+.community-team-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.community-team-dropdown { min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(8px); overflow: hidden; transition: border-color .2s ease; }
 .community-team-dropdown.is-open { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.22); }
 .community-team-dropdown-trigger { width: 100%; padding: 18px 20px; border: 0; background: transparent; color: var(--text); text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; transition: background-color .18s ease; }
 .community-team-dropdown-trigger:hover { background: color-mix(in srgb, var(--gold) 6%, transparent); }
@@ -1403,27 +1403,37 @@ html.theme-transitioning .pillar-card {
 .community-dropdown-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); font: 500 11.5px var(--mono); color: var(--text); }
 .community-chevron { transition: transform .22s cubic-bezier(.22,1,.36,1); }
 .community-chevron.is-rotated { transform: rotate(180deg); }
-.community-team-dropdown-body { padding: 4px 20px 22px; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); display: grid; gap: 20px; }
-.community-tier-block { display: grid; gap: 12px; padding-top: 14px; }
+.community-team-dropdown-body { padding: 4px 20px 22px; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
+.community-tier-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 14px; min-width: 0; }
 .community-tier-label { font: 500 11px var(--mono); letter-spacing: 1.4px; text-transform: uppercase; color: var(--gold); text-align: center; }
-.community-leaders-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
-.community-leaders-grid .community-portrait-card { width: min(270px, 100%); }
-.community-members-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 16px; }
-.community-portrait-card { border: 1px solid var(--border); border-radius: 14px; background: var(--bg); padding: 20px 16px 18px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 7px; transition: border-color .2s ease, transform .2s cubic-bezier(.22,1,.36,1); }
-.community-portrait-card:hover { border-color: color-mix(in srgb, var(--gold) 52%, var(--border)); transform: translateY(-2px); }
-.community-portrait-card.is-leader { border-color: color-mix(in srgb, var(--gold) 45%, var(--border)); background: color-mix(in srgb, var(--gold) 4%, var(--bg)); }
-.community-portrait-ring { width: 128px; height: 128px; border-radius: 50%; padding: 3px; border: 2px solid color-mix(in srgb, var(--gold) 55%, var(--border)); background: var(--card); overflow: hidden; display: grid; place-items: center; margin-bottom: 6px; transition: transform .28s cubic-bezier(.22,1,.36,1), box-shadow .28s ease; }
-.community-portrait-card:hover .community-portrait-ring { transform: scale(1.04); box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--gold) 40%, transparent); }
-.community-portrait-card.is-leader .community-portrait-ring { width: 144px; height: 144px; border-color: transparent; background: linear-gradient(135deg, var(--gold), var(--purple)); box-shadow: 0 12px 28px -10px color-mix(in srgb, var(--gold) 45%, transparent); }
+.community-leaders-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; width: 100%; min-width: 0; }
+.community-leaders-grid .community-portrait-card { width: min(260px, 100%); }
+.community-members-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; width: 100%; min-width: 0; }
+.community-portrait-card { position: relative; min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 13px; background: var(--bg); padding: 14px 16px; display: flex; flex-direction: row; align-items: center; text-align: left; gap: 14px; transition: border-color .2s ease, transform .2s cubic-bezier(.22,1,.36,1), box-shadow .2s ease; }
+.community-portrait-card:hover { border-color: color-mix(in srgb, var(--gold) 52%, var(--border)); transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.28); }
+.community-portrait-card.is-leader { padding: 20px 16px 18px; border-radius: 15px; flex-direction: column; align-items: center; text-align: center; gap: 8px; border-color: color-mix(in srgb, var(--gold) 45%, var(--border)); background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 7%, var(--bg)) 0%, var(--bg) 58%); }
+.community-portrait-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.community-portrait-top { width: 100%; min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.community-portrait-card.is-leader .community-portrait-body { align-items: center; gap: 6px; width: 100%; }
+.community-portrait-card.is-leader .community-portrait-top { flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.community-portrait-ring { width: 54px; height: 54px; flex-shrink: 0; border-radius: 50%; padding: 2px; border: 1.5px solid color-mix(in srgb, var(--gold) 55%, var(--border)); background: var(--card); overflow: hidden; display: grid; place-items: center; transition: transform .26s cubic-bezier(.22,1,.36,1), box-shadow .26s ease; }
+.community-portrait-card:hover .community-portrait-ring { transform: scale(1.04); box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--gold) 40%, transparent); }
+.community-portrait-card.is-leader .community-portrait-ring { width: 112px; height: 112px; padding: 3px; margin-bottom: 4px; border-color: transparent; background: linear-gradient(135deg, var(--gold), var(--purple)); box-shadow: 0 12px 28px -10px color-mix(in srgb, var(--gold) 45%, transparent); }
 .community-portrait-ring img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
-.community-portrait-fallback { width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--purple) 18%, var(--bg2)); color: var(--text); font: 600 32px var(--heading); display: grid; place-items: center; }
-.community-role-pill { display: inline-block; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); font: 600 10px var(--mono); letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
-.community-role-pill.is-leader { background: var(--gold); border-color: var(--gold); color: #1d1816; }
-.community-portrait-card h4 { margin: 2px 0 0; font: 600 15px/1.2 var(--heading); color: var(--text); }
-.community-portrait-sub { margin: 0; font: 400 12px/1.4 var(--heading); color: var(--muted); max-width: 200px; }
-.community-social-btns { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; }
-.community-social-btn { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); display: grid; place-items: center; transition: border-color .18s ease, color .18s ease, transform .18s ease; }
+.community-portrait-fallback { width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--purple) 18%, var(--bg2)); color: var(--text); font: 600 16px var(--heading); display: grid; place-items: center; }
+.community-portrait-card.is-leader .community-portrait-fallback { font-size: 28px; }
+.community-role-pill { display: inline-block; max-width: 100%; white-space: normal; word-break: break-word; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--border); background: var(--card); font: 600 9.5px/1.35 var(--mono); letter-spacing: 0.45px; text-transform: uppercase; color: var(--muted); }
+.community-role-pill.is-leader { padding: 3px 9px; font-size: 10px; background: var(--gold); border-color: var(--gold); color: #1d1816; }
+.community-portrait-card h4 { margin: 0; font: 600 15px/1.25 var(--heading); color: var(--text); flex: 1; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+.community-portrait-card.is-leader h4 { font-size: 15.5px; width: 100%; }
+.community-portrait-sub { margin: 0; font: 400 12px/1.35 var(--heading); color: var(--muted); width: 100%; white-space: normal; overflow-wrap: break-word; }
+.community-portrait-card.is-leader .community-portrait-sub { max-width: 220px; font-size: 12px; }
+.community-social-btns { display: flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; }
+.community-portrait-card.is-leader .community-social-btns { gap: 8px; }
+.community-social-btn { width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--text); display: grid; place-items: center; transition: border-color .18s ease, color .18s ease, transform .18s ease; }
+.community-portrait-card.is-leader .community-social-btn { width: 32px; height: 32px; border-radius: 8px; }
 .community-social-btn:hover { border-color: var(--gold); color: var(--gold); transform: translateY(-2px); }
+.community-members-more-row { display: flex; justify-content: center; padding-top: 4px; }
 .community-photo-upload-btn { margin-top: 6px; position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px dashed var(--border); background: var(--card); color: var(--muted); font: 500 11px var(--mono); cursor: pointer; transition: border-color .18s ease, color .18s ease; }
 .community-photo-upload-btn:hover { border-color: var(--gold); color: var(--text); }
 .community-photo-upload-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -1433,7 +1443,12 @@ html.theme-transitioning .pillar-card {
 .community-team-apply-bar .solid-button,
 .community-team-apply-bar .outline-button,
 .community-team-apply-bar .status { margin-left: auto; flex-shrink: 0; }
-@media (max-width: 640px) { .community-team-dropdown-trigger { flex-direction: column; align-items: flex-start; } }
+@media (max-width: 640px) {
+  .community-team-dropdown-trigger { flex-direction: column; align-items: flex-start; }
+  .community-team-dropdown-body { padding: 4px 14px 18px; }
+  .community-leaders-grid { flex-direction: column; align-items: stretch; }
+  .community-leaders-grid .community-portrait-card { width: 100%; }
+}
 .community-page {
   --community-display: var(--display);
   --community-body: var(--heading);
@@ -1624,11 +1639,6 @@ html.theme-transitioning .pillar-card {
   white-space: nowrap;
 }
 
-.community-members-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
 .community-member-card {
   padding: 20px;
   border: 1px solid var(--border);
@@ -2167,7 +2177,6 @@ html.theme-transitioning .pillar-card {
 }
 
 @media (max-width: 1024px) {
-  .community-members-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .community-selector-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
