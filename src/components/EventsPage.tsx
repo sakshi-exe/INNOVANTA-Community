@@ -716,17 +716,19 @@ export function EventsPage({
       {dataError && <p className="registration-error" role="status">{dataError}</p>}
 
       {/* Interactive Event Calendar */}
-      <EventCalendar
-        upcoming={upcoming}
-        past={past}
-        onRegister={(ev) => {
-          setIssuedPass(null)
-          setRegistrationError('')
-          setTurnstileError('')
-          setSelectedEvent(ev)
-        }}
-        onOpenGallery={(target) => setGalleryTarget(target)}
-      />
+      <FeatureBoundary feature="events">
+        <EventCalendar
+          upcoming={upcoming}
+          past={past}
+          onRegister={(ev) => {
+            setIssuedPass(null)
+            setRegistrationError('')
+            setTurnstileError('')
+            setSelectedEvent(ev)
+          }}
+          onOpenGallery={(target) => setGalleryTarget(target)}
+        />
+      </FeatureBoundary>
 
       {/* Section 4.1 & 4.2 — Upcoming Events & Registration Links */}
       {(timeline === 'All' || timeline === 'Upcoming') && (
@@ -1093,30 +1095,32 @@ export function EventsPage({
       </FeatureBoundary>
 
       {/* Admin Door Check-in Desk */}
-      <CheckInDesk
-        open={checkInOpen && isAdmin}
-        events={supabaseEnabled
-          ? adminEvents
-            .filter((event) => event.content_status === 'published' && event.registration_status !== 'completed')
-            .map((event) => ({
-              id: event.id,
-              name: event.name,
-              date: event.date_label,
-              venue: event.venue,
-            }))
-          : upcoming.map((event) => ({
-              id: event.id,
-              name: event.name,
-              date: event.date,
-              venue: event.venue,
-            }))}
-        attendees={attendees}
-        loadError={attendeesError}
-        onClose={() => setCheckInOpen(false)}
-        onCheckInByCode={handleCheckInByCode}
-        onToggleCheckIn={handleToggleCheckIn}
-        onAddAttendee={addAdminAttendee}
-      />
+      <FeatureBoundary feature="events">
+        <CheckInDesk
+          open={checkInOpen && isAdmin}
+          events={supabaseEnabled
+            ? adminEvents
+              .filter((event) => event.content_status === 'published' && event.registration_status !== 'completed')
+              .map((event) => ({
+                id: event.id,
+                name: event.name,
+                date: event.date_label,
+                venue: event.venue,
+              }))
+            : upcoming.map((event) => ({
+                id: event.id,
+                name: event.name,
+                date: event.date,
+                venue: event.venue,
+              }))}
+          attendees={attendees}
+          loadError={attendeesError}
+          onClose={() => setCheckInOpen(false)}
+          onCheckInByCode={handleCheckInByCode}
+          onToggleCheckIn={handleToggleCheckIn}
+          onAddAttendee={addAdminAttendee}
+        />
+      </FeatureBoundary>
 
       {/* Admin Content Workflow Drawer */}
       <AnimatePresence>

@@ -571,3 +571,133 @@
 @media (max-width: 960px) {
   .site-control-grid { grid-template-columns: 1fr; }
 }
+
+/* Diagnostics & Error Monitor */
+.diag-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+.diag-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.diag-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.diag-check-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.diag-check-card.status-fail {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+}
+.diag-check-card.status-warn {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--border));
+}
+.diag-check-card.status-pass {
+  border-color: color-mix(in srgb, #28705c 40%, var(--border));
+}
+.diag-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.diag-check-head strong {
+  font: 600 13px var(--heading);
+  color: var(--text);
+}
+.diag-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 600 10px var(--mono);
+  border: 1px solid var(--border);
+}
+.diag-badge.status-pass { color: #28705c; }
+.diag-badge.status-warn { color: var(--gold); }
+.diag-badge.status-fail { color: #e58b80; }
+.diag-summary,
+.diag-fix {
+  margin: 0;
+  font: 400 12px/1.5 var(--heading);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.diag-fix strong { color: var(--text); }
+.diag-actions { margin-top: 4px; }
+.diag-error-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.diag-error-row {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.diag-error-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.diag-error-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.diag-error-meta small {
+  font: 400 11px var(--mono);
+  color: var(--muted);
+}
+.diag-source-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font: 500 10px var(--mono);
+  color: var(--muted);
+}
+.diag-error-msg {
+  margin: 0;
+  font: 500 12px/1.5 var(--mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.diag-stack {
+  margin: 0;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font: 400 11px/1.45 var(--mono);
+  overflow-x: auto;
+  max-height: 220px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diag-spin {
+  animation: admin-spin .8s linear infinite;
+}
+@media (max-width: 960px) {
+  .diag-check-grid { grid-template-columns: 1fr; }
+}

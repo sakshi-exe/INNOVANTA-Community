@@ -18,6 +18,7 @@ import { SiteAssistant } from './components/SiteAssistant'
 import { FeatureBoundary } from './components/FeatureBoundary'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { useSiteControl, useSiteFeature } from './lib/siteControl'
+import { installGlobalErrorCapture } from './lib/siteDiagnostics'
 import {
   getAnalyticsConsent,
   isDoNotTrackEnabled,
@@ -1323,6 +1324,10 @@ function AppShellContent() {
   const showMaintenanceScreen = maintenanceActive && !isControlOrAuthRoute
 
   useEffect(() => {
+    return installGlobalErrorCapture()
+  }, [])
+
+  useEffect(() => {
     if (location.pathname !== '/events') {
       setEventsGateDismissed(false)
     }
@@ -1457,7 +1462,11 @@ function AppShellContent() {
           </div>
         )
       })()}
-      {!showMaintenanceScreen && <RadialNav isAdmin={isAdmin} />}
+      {!showMaintenanceScreen && (
+        <FeatureBoundary silent>
+          <RadialNav isAdmin={isAdmin} />
+        </FeatureBoundary>
+      )}
       {!showMaintenanceScreen && (
         <FeatureBoundary feature="siteAssistant" silent>
           <SiteAssistant isAdmin={isAdmin} />

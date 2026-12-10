@@ -44,7 +44,20 @@ All guarded sections and widgets are wrapped in [`FeatureBoundary`](../src/compo
 
 ---
 
-## 3. Activating Supabase Backend Deployment (`deploy-backend.yml`)
+## 3. Live Error Detection & Code Diagnostics
+
+### In-App Diagnostics (`/admin` → Club Control → Function Health Checks & Error Log)
+* **Automatic Crash Capture**: Every `FeatureBoundary` and global `window.error` / `unhandledrejection` listener logs structured errors (route, feature key, error message, stack trace, and occurrence count) into [`src/lib/siteDiagnostics.ts`](../src/lib/siteDiagnostics.ts) with JWT/Bearer redaction.
+* **One-Click Kill Switch on Errors**: Each logged runtime error or failed health check renders a direct **Disable `<feature>`** button right beside the error so admins can immediately isolate a broken feature without touching code.
+* **Live System & Function Checks**: Click **Run Health Checks** in `/admin` to probe `localStorage` integrity, active kill switches, Turnstile env setup, Supabase Auth, core tables (`events`, `projects`, `opportunities`, `community_teams`, `community_members_public`, `site_feature_flags`), and the `event-media` storage bucket.
+* **Copy Debug Report**: Exports a ready-to-share plain-text summary of health check results and recent stack traces.
+
+### Local All-in-One Code Doctor (`npm run check`)
+Run `npm run check` (`scripts/doctor.mjs`) locally before opening a PR to run env checks, SQL migration/proposal checks, `oxlint`, `tsc -b --noEmit`, `vitest run`, and `vite build` with an actionable summary of any failing files and fix hints.
+
+---
+
+## 4. Activating Supabase Backend Deployment (`deploy-backend.yml`)
 
 Workflow: [`.github/workflows/deploy-backend.yml`](../.github/workflows/deploy-backend.yml)
 

@@ -2333,6 +2333,15 @@ html.theme-transitioning .pillar-card {
   font: 400 15px/1.6 var(--serif);
 }
 .feature-boundary-notice svg { color: var(--gold); }
+.feature-boundary-error-detail {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font: 500 11px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
 .feature-boundary-actions {
   display: flex;
   align-items: center;

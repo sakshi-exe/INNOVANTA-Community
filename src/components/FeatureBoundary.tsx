@@ -1,10 +1,11 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, PowerOff, RotateCcw } from 'lucide-react'
-import { useSiteFeature, type SiteFeatureKey } from '../lib/siteControl'
+import { useSiteControl, type SiteFeatureKey } from '../lib/siteControl'
+import { recordSiteError } from '../lib/siteDiagnostics'
 
 interface ErrorCatcherProps {
-  feature: SiteFeatureKey
+  feature?: SiteFeatureKey
   silent?: boolean
   errorFallback?: ReactNode
   children: ReactNode
@@ -12,21 +13,33 @@ interface ErrorCatcherProps {
 
 interface ErrorCatcherState {
   hasError: boolean
+  errorMessage: string
 }
 
 class FeatureErrorCatcher extends Component<ErrorCatcherProps, ErrorCatcherState> {
-  state: ErrorCatcherState = { hasError: false }
+  state: ErrorCatcherState = { hasError: false, errorMessage: '' }
 
-  static getDerivedStateFromError(): ErrorCatcherState {
-    return { hasError: true }
+  static getDerivedStateFromError(error: Error): ErrorCatcherState {
+    return {
+      hasError: true,
+      errorMessage: error.message || 'Unexpected runtime error',
+    }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.warn(`[FeatureBoundary:${this.props.feature}] Caught runtime error:`, error, info.componentStack)
+    const featureKey = this.props.feature ?? 'global'
+    const stack = [error.stack, info.componentStack].filter(Boolean).join('\n')
+    recordSiteError({
+      feature: featureKey,
+      source: 'boundary',
+      message: error.message || 'Component render error',
+      stack,
+    })
+    console.warn(`[FeatureBoundary:${featureKey}] Caught runtime error:`, error, info.componentStack)
   }
 
   private handleReset = () => {
-    this.setState({ hasError: false })
+    this.setState({ hasError: false, errorMessage: '' })
   }
 
   render(): ReactNode {
@@ -48,8 +61,13 @@ class FeatureErrorCatcher extends Component<ErrorCatcherProps, ErrorCatcherState
         <span className="eyebrow">TEMPORARILY UNAVAILABLE</span>
         <h2>This section is temporarily unavailable</h2>
         <p>
-          We hit an unexpected issue while rendering this module. You can retry loading it or return to the home page.
+          We hit an unexpected issue while rendering this module. The error has been logged to Admin Diagnostics.
         </p>
+        {this.state.errorMessage && (
+          <code className="feature-boundary-error-detail">
+            [{this.props.feature ?? 'global'}] {this.state.errorMessage}
+          </code>
+        )}
         <div className="feature-boundary-actions">
           <button type="button" className="outline-button" onClick={this.handleReset}>
             <RotateCcw size={14} strokeWidth={1.6} /> Retry section
@@ -64,7 +82,8 @@ class FeatureErrorCatcher extends Component<ErrorCatcherProps, ErrorCatcherState
 }
 
 export interface FeatureBoundaryProps {
-  feature: SiteFeatureKey
+  /** Optional Site Control flag key; when omitted, acts as a pure error-catching boundary. */
+  feature?: SiteFeatureKey
   children: ReactNode
   /** When true, renders nothing if disabled or errored (ideal for optional widgets/overlays). */
   silent?: boolean
@@ -85,7 +104,8 @@ export function FeatureBoundary({
   title = 'Section currently paused',
   message = 'This feature has been temporarily disabled by site administrators.',
 }: FeatureBoundaryProps) {
-  const { enabled } = useSiteFeature(feature)
+  const resolutions = useSiteControl()
+  const enabled = feature ? resolutions[feature].enabled : true
 
   if (!enabled) {
     if (fallback !== undefined) {
