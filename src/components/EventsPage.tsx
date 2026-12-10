@@ -14,7 +14,6 @@ import {
   ImageOff,
   ImagePlus,
   Loader2,
-  Lock,
   MapPin,
   Plus,
   QrCode,
@@ -60,20 +59,19 @@ import { EventAdminDrawer } from './EventAdminDrawer'
 import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 import { EventPosterVisual } from './EventPosterVisual'
+import { FeatureBoundary } from './FeatureBoundary'
 import { PastEventSlideshow } from './PastEventSlideshow'
 import { TurnstileChallenge } from './TurnstileChallenge'
-import type { UserRole } from './AuthModal'
+import { resolveAdminAccess } from '../auth/identity'
 
 const STORAGE_KEY = 'innovanta-events-v1'
 const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
-const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
 
 type TimelineFilter = 'All' | 'Upcoming' | 'Past'
 type StatusFilter = 'All' | RegistrationStatus
 
 export function EventsPage({
   PageTitle,
-  userRole,
   isAuthenticated,
   onRequireLogin,
 }: {
@@ -84,12 +82,11 @@ export function EventsPage({
     intro: string
     children?: React.ReactNode
   }>
-  userRole?: UserRole
   isAuthenticated?: boolean
   onRequireLogin?: () => void
 }) {
   const supabaseEnabled = isSupabaseConfigured()
-  const { profile, user } = useAuth()
+  const { profile, user, loading: authLoading, configured, error: authError } = useAuth()
   const canRegister = isAuthenticated !== undefined ? isAuthenticated : Boolean(user)
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
     if (supabaseEnabled) return defaultUpcomingEvents
@@ -159,28 +156,11 @@ export function EventsPage({
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
-  const [isAdmin, setIsAdmin] = useState(() => {
-    if (profile?.role === 'admin') return true
-    if (userRole === 'admin') return true
-    if (supabaseEnabled) return false
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
-    } catch {
-      return false
-    }
-  })
-
-  useEffect(() => {
-    if (supabaseEnabled) {
-      setIsAdmin(profile?.role === 'admin' || userRole === 'admin')
-      return
-    }
-    if (profile?.role === 'admin' || userRole === 'admin') {
-      setIsAdmin(true)
-    } else if (profile || userRole) {
-      setIsAdmin(false)
-    }
-  }, [profile, supabaseEnabled, userRole])
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
+  const isAdmin = !authLoading && adminAccess.allowed
+  const adminDeniedMessage = adminAccess.allowed
+    ? 'Admin access is required to edit events.'
+    : adminAccess.message
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -756,21 +736,23 @@ export function EventsPage({
       {dataError && <p className="registration-error" role="status">{dataError}</p>}
 
       {/* Interactive Event Calendar */}
-      <EventCalendar
-        upcoming={upcoming}
-        past={past}
-        onRegister={(ev) => {
-          if (!canRegister) {
-            onRequireLogin?.()
-            return
-          }
-          setIssuedPass(null)
-          setRegistrationError('')
-          setTurnstileError('')
-          setSelectedEvent(ev)
-        }}
-        onOpenGallery={(target) => setGalleryTarget(target)}
-      />
+      <FeatureBoundary feature="events">
+        <EventCalendar
+          upcoming={upcoming}
+          past={past}
+          onRegister={(ev) => {
+            if (!canRegister) {
+              onRequireLogin?.()
+              return
+            }
+            setIssuedPass(null)
+            setRegistrationError('')
+            setTurnstileError('')
+            setSelectedEvent(ev)
+          }}
+          onOpenGallery={(target) => setGalleryTarget(target)}
+        />
+      </FeatureBoundary>
 
       {/* Section 4.1 & 4.2 — Upcoming Events & Registration Links */}
       {(timeline === 'All' || timeline === 'Upcoming') && (
@@ -1147,44 +1129,48 @@ export function EventsPage({
       </AnimatePresence>
 
       {/* Event Photo Gallery & Upload Modal */}
-      <EventGalleryModal
-        target={galleryTarget}
-        media={galleryTarget ? getMediaForEvent(galleryTarget.eventId) : []}
-        isAdmin={isAdmin}
-        onClose={() => setGalleryTarget(null)}
-        onAddMedia={handleAddMedia}
-        onRemoveMedia={handleRemoveMedia}
-      />
+      <FeatureBoundary feature="eventGallery" silent>
+        <EventGalleryModal
+          target={galleryTarget}
+          media={galleryTarget ? getMediaForEvent(galleryTarget.eventId) : []}
+          isAdmin={isAdmin}
+          onClose={() => setGalleryTarget(null)}
+          onAddMedia={handleAddMedia}
+          onRemoveMedia={handleRemoveMedia}
+        />
+      </FeatureBoundary>
 
       {/* Admin Door Check-in Desk */}
-      <CheckInDesk
-        open={checkInOpen && isAdmin}
-        events={supabaseEnabled
-          ? adminEvents
-            .filter((event) => event.content_status === 'published' && event.registration_status !== 'completed')
-            .map((event) => ({
-              id: event.id,
-              name: event.name,
-              date: event.date_label,
-              venue: event.venue,
-            }))
-          : upcoming.map((event) => ({
-              id: event.id,
-              name: event.name,
-              date: event.date,
-              venue: event.venue,
-            }))}
-        attendees={attendees}
-        loadError={attendeesError}
-        onClose={() => setCheckInOpen(false)}
-        onCheckInByCode={handleCheckInByCode}
-        onToggleCheckIn={handleToggleCheckIn}
-        onAddAttendee={addAdminAttendee}
-      />
+      <FeatureBoundary feature="events">
+        <CheckInDesk
+          open={checkInOpen && isAdmin}
+          events={supabaseEnabled
+            ? adminEvents
+              .filter((event) => event.content_status === 'published' && event.registration_status !== 'completed')
+              .map((event) => ({
+                id: event.id,
+                name: event.name,
+                date: event.date_label,
+                venue: event.venue,
+              }))
+            : upcoming.map((event) => ({
+                id: event.id,
+                name: event.name,
+                date: event.date,
+                venue: event.venue,
+              }))}
+          attendees={attendees}
+          loadError={attendeesError}
+          onClose={() => setCheckInOpen(false)}
+          onCheckInByCode={handleCheckInByCode}
+          onToggleCheckIn={handleToggleCheckIn}
+          onAddAttendee={addAdminAttendee}
+        />
+      </FeatureBoundary>
 
       {/* Admin Content Workflow Drawer */}
       <AnimatePresence>
-        {!supabaseEnabled && adminOpen && isAdmin && (
+        {!supabaseEnabled && adminOpen && (
           <motion.div
             className="modal-backdrop admin-backdrop"
             initial={{ opacity: 0 }}
@@ -1216,7 +1202,12 @@ export function EventsPage({
                 </button>
               </div>
 
-              <>
+              {!isAdmin ? (
+                <div className="admin-add-form" role="alert">
+                  <p className="admin-hint">{adminDeniedMessage}</p>
+                </div>
+              ) : (
+                <>
                   <p className="admin-hint">
                     Add events, cycle statuses, or upload pictures to past events. Export JSON to save into{' '}
                     <code>src/data/events.ts</code>.
@@ -1246,20 +1237,6 @@ export function EventsPage({
                       }}
                     >
                       <RotateCcw size={14} strokeWidth={1.5} /> Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => {
-                        setIsAdmin(false)
-                        try {
-                          sessionStorage.removeItem(ADMIN_SESSION_KEY)
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                    >
-                      <Lock size={14} strokeWidth={1.5} /> Lock
                     </button>
                   </div>
 
@@ -1512,6 +1489,7 @@ export function EventsPage({
                     </button>
                   </form>
                 </>
+              )}
             </motion.aside>
           </motion.div>
         )}

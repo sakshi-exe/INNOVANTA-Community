@@ -1,24 +1,12 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, X } from 'lucide-react'
-import {
-  normalizeRole,
-  type AuthUser,
-  type UserRole,
-} from './AuthModal'
-import {
-  findAccountByEmail,
-  findAccountByPhone,
-  loadStoredAccounts,
-  normalizeEmail,
-  registerVerifiedAccount,
-} from '../lib/accountRegistry'
-import { loadAuthorizedAdminEmails } from '../lib/clubStore'
-import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
+import { useAuth } from '../auth/AuthProvider'
+import { PhoneOtpLogin } from './PhoneOtpLogin'
 
 interface LoginGateProps {
   open: boolean
-  onSuccess: (user: AuthUser) => void
+  onSuccess: () => void
   onSkip: () => void
 }
 
@@ -46,146 +34,76 @@ function GoogleMark() {
 }
 
 export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
+  const { signIn, signUp, signInWithGoogle, configured } = useAuth()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
-  const [googleMode, setGoogleMode] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [role, setRole] = useState<UserRole>('builder')
   const [error, setError] = useState('')
-  const [pendingSignup, setPendingSignup] = useState<{
-    name: string
-    email: string
-    role: UserRole
-    password: string
-  } | null>(null)
+  const [notice, setNotice] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   if (!open) return null
 
   const switchMode = (next: 'login' | 'signup') => {
     setMode(next)
-    setGoogleMode(false)
-    setPendingSignup(null)
     setError('')
+    setNotice('')
     if (next === 'signup') setLoginMethod('password')
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
-    const trimmedEmail = normalizeEmail(email)
-    const trimmedName = name.trim()
+    setNotice('')
+    const trimmedEmail = email.trim().toLowerCase()
 
     if (!trimmedEmail) {
       setError('Please enter your email address.')
       return
     }
-
-    if (googleMode) {
-      if (!trimmedName) {
-        setError('Please enter your name for Google sign-in.')
-        return
-      }
-      onSuccess({
-        name: trimmedName,
-        email: trimmedEmail,
-        role: 'member',
-        provider: 'google',
-      })
-      return
-    }
-
     if (!password.trim()) {
       setError('Please enter your password.')
       return
     }
-
-    const accounts = loadStoredAccounts()
-
-    if (mode === 'signup') {
-      if (!trimmedName) {
-        setError('Please enter your full name.')
-        return
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-        setError('Please enter a valid email address.')
-        return
-      }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters.')
-        return
-      }
-      const signupRole: UserRole =
-        loadAuthorizedAdminEmails().includes(trimmedEmail)
-          ? 'admin'
-          : role === 'builder'
-            ? 'builder'
-            : 'member'
-      if (findAccountByEmail(trimmedEmail)) {
-        setError('An account with this email already exists. Switch to Log in.')
-        return
-      }
-      setPendingSignup({
-        name: trimmedName,
-        email: trimmedEmail,
-        role: signupRole,
-        password,
-      })
+    if (mode === 'signup' && !name.trim()) {
+      setError('Please enter your full name.')
+      return
+    }
+    if (mode === 'signup' && password.length < 8) {
+      setError('Password must be at least 8 characters.')
       return
     }
 
-    // Login mode
-    const found = accounts.find((a) => normalizeEmail(a.email) === trimmedEmail)
-    if (!found) {
-      setError('No account found for this email. Please sign up first.')
-      return
+    setSubmitting(true)
+    try {
+      if (mode === 'signup') {
+        const hasSession = await signUp(name.trim(), trimmedEmail, password)
+        if (!hasSession) {
+          setNotice('Check your inbox for a verification link, then sign in to continue.')
+          setMode('login')
+          return
+        }
+      } else {
+        await signIn(trimmedEmail, password)
+      }
+      onSuccess()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Authentication failed. Please try again.')
+    } finally {
+      setSubmitting(false)
     }
-    if (found.password !== password) {
-      setError('Incorrect password for this account.')
-      return
-    }
-    const isAuthorizedAdmin = loadAuthorizedAdminEmails().includes(trimmedEmail)
-    const resolvedRole: UserRole =
-      normalizeRole(found.role) === 'admin' || isAuthorizedAdmin
-        ? 'admin'
-        : normalizeRole(found.role)
-    const loggedIn: AuthUser = {
-      name: found.name,
-      email: found.email,
-      phone: found.phone,
-      phoneVerified: found.phoneVerified,
-      role: resolvedRole,
-      provider: found.provider ?? 'email',
-    }
-    onSuccess(loggedIn)
   }
 
-  const handleVerifiedSignupPhone = (verifiedPhone: string) => {
-    if (!pendingSignup) return
+  const handleGoogle = async () => {
     setError('')
-    const res = registerVerifiedAccount({
-      name: pendingSignup.name,
-      email: pendingSignup.email,
-      phone: verifiedPhone,
-      phoneVerified: true,
-      role: pendingSignup.role,
-      provider: 'email',
-      password: pendingSignup.password,
-    })
-    if (!res.ok || !res.account) {
-      setError(res.error ?? 'Could not complete account registration.')
-      return
+    setNotice('')
+    try {
+      await signInWithGoogle()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Google sign-in failed. Please try again.')
     }
-    setPendingSignup(null)
-    onSuccess({
-      name: res.account.name,
-      email: res.account.email,
-      phone: res.account.phone,
-      phoneVerified: true,
-      role: res.account.role,
-      provider: 'phone',
-    })
   }
 
   return (
@@ -229,30 +147,28 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             and collaborate on projects.
           </p>
 
-          {!googleMode && (
-            <div className="auth-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                className={mode === 'login' ? 'active' : ''}
-                onClick={() => switchMode('login')}
-              >
-                Log in
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'signup'}
-                className={mode === 'signup' ? 'active' : ''}
-                onClick={() => switchMode('signup')}
-              >
-                Sign up
-              </button>
-            </div>
-          )}
+          <div className="auth-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              className={mode === 'login' ? 'active' : ''}
+              onClick={() => switchMode('login')}
+            >
+              Log in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signup'}
+              className={mode === 'signup' ? 'active' : ''}
+              onClick={() => switchMode('signup')}
+            >
+              Sign up
+            </button>
+          </div>
 
-          {!googleMode && mode === 'login' && (
+          {mode === 'login' && (
             <div className="auth-method-tabs" role="tablist" aria-label="Login method">
               <button
                 type="button"
@@ -281,15 +197,15 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
             </div>
           )}
 
-          {!googleMode ? (
+          {mode === 'login' && loginMethod === 'otp' ? (
+            <PhoneOtpLogin headingVariant="modal" mode="login" onVerified={onSuccess} />
+          ) : (
             <>
               <button
                 type="button"
                 className="google-login-btn"
-                onClick={() => {
-                  setError('')
-                  setGoogleMode(true)
-                }}
+                onClick={() => void handleGoogle()}
+                disabled={!configured}
               >
                 <GoogleMark />
                 <span>Continue with Google</span>
@@ -298,117 +214,57 @@ export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
               <div className="login-divider">
                 <span>or use email</span>
               </div>
+
+              <form className="modal-form" onSubmit={(e) => void handleSubmit(e)}>
+                {mode === 'signup' && (
+                  <label>
+                    Full name
+                    <input
+                      required
+                      placeholder="Your full name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={160}
+                    />
+                  </label>
+                )}
+
+                <label>
+                  Email address
+                  <input
+                    required
+                    type="email"
+                    placeholder="you@domain.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </label>
+
+                <label>
+                  Password
+                  <input
+                    required
+                    type="password"
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    minLength={mode === 'signup' ? 8 : undefined}
+                  />
+                </label>
+
+                {!configured && (
+                  <p className="auth-error">Authentication is unavailable until Supabase is configured.</p>
+                )}
+                {notice && <p className="auth-notice auth-success" role="status">{notice}</p>}
+                {error && <p className="auth-error" role="alert">{error}</p>}
+
+                <button type="submit" className="solid-button" disabled={!configured || submitting}>
+                  {submitting ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}{' '}
+                  <ArrowRight size={15} strokeWidth={1.5} />
+                </button>
+              </form>
             </>
-          ) : (
-            <div className="google-banner-note">
-              <GoogleMark />
-              <span>Google sign-in — enter your Google name and email</span>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => {
-                  setError('')
-                  setGoogleMode(false)
-                }}
-              >
-                Back
-              </button>
-            </div>
-          )}
-
-          {!googleMode && mode === 'signup' && pendingSignup ? (
-            <>
-              {error && <p className="auth-error">{error}</p>}
-              <PhoneOtpLogin
-                headingVariant="modal"
-                mode="signup"
-                onBack={() => {
-                  setPendingSignup(null)
-                  setError('')
-                }}
-                backLabel="Edit details"
-                onVerified={handleVerifiedSignupPhone}
-              />
-            </>
-          ) : !googleMode && mode === 'login' && loginMethod === 'otp' ? (
-            <PhoneOtpLogin
-              headingVariant="modal"
-              mode="login"
-              onVerified={(verifiedPhone) => {
-                const matched = findAccountByPhone(verifiedPhone)
-                const resolvedEmail = matched?.email || verifiedPhone
-                const isAuthorizedAdmin = matched?.email
-                  ? loadAuthorizedAdminEmails().includes(normalizeEmail(matched.email))
-                  : false
-                onSuccess({
-                  name: matched?.name || maskPhoneNumber(verifiedPhone),
-                  email: resolvedEmail,
-                  phone: verifiedPhone,
-                  phoneVerified: true,
-                  role: isAuthorizedAdmin ? 'admin' : matched?.role ?? 'member',
-                  provider: 'phone',
-                })
-              }}
-            />
-          ) : (
-            <form className="modal-form" onSubmit={handleSubmit}>
-            {(googleMode || mode === 'signup') && (
-              <label>
-                Full name
-                <input
-                  required
-                  placeholder="Your full name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-            )}
-
-            <label>
-              {googleMode ? 'Google email ID' : 'Email address'}
-              <input
-                required
-                type="email"
-                placeholder={googleMode ? 'you@gmail.com' : 'you@domain.com'}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </label>
-
-            {!googleMode && mode === 'signup' && (
-              <label>
-                Role
-                <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-                  <option value="member">Member (Events &amp; Community)</option>
-                  <option value="builder">Builder (Projects &amp; Collaboration)</option>
-                </select>
-              </label>
-            )}
-
-            {!googleMode && (
-              <label>
-                Password
-                <input
-                  required
-                  type="password"
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-            )}
-
-            {error && <p className="auth-error">{error}</p>}
-
-            <button type="submit" className="solid-button">
-              {googleMode
-                ? 'Sign in with Google'
-                : mode === 'login'
-                  ? 'Log in'
-                  : 'Create account'}{' '}
-              <ArrowRight size={15} strokeWidth={1.5} />
-            </button>
-            </form>
           )}
 
           <button type="button" className="login-skip-link" onClick={onSkip}>

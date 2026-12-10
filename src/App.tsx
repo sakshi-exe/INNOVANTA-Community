@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import {
   ArrowRight, ArrowUp, Cpu, FlaskConical, GraduationCap,
@@ -16,7 +16,10 @@ import { FeaturedEventsSection } from './components/FeaturedEventsSection'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
 import { RadialNav } from './components/RadialNav'
 import { SiteAssistant } from './components/SiteAssistant'
+import { FeatureBoundary } from './components/FeatureBoundary'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { useSiteControl, useSiteFeature } from './lib/siteControl'
+import { installGlobalErrorCapture } from './lib/siteDiagnostics'
 import {
   getAnalyticsConsent,
   isDoNotTrackEnabled,
@@ -61,13 +64,15 @@ import {
   loadClubBroadcast,
   loadOpportunities,
 } from './lib/clubStore'
-import { SESSION_STORAGE_KEY, SESSION_UPDATED_EVENT } from './lib/accountRegistry'
-import { isSupabaseConfigured } from './lib/supabase'
 import {
-  purgeLegacyAuthStorage,
+  endAuthenticatedSession,
+  formatRoleLabel,
+  normalizeRole,
   resolveAdminAccess,
   resolveIdentity,
   type AdminAccess,
+  type AuthUser,
+  type UserRole,
 } from './auth/identity'
 import { opportunityCategories } from './data/opportunities'
 import {
@@ -78,13 +83,7 @@ import {
   longTermPillars,
   longTermVisionStatement,
 } from './data/about'
-import {
-  AuthModal,
-  formatRoleLabel,
-  normalizeRole,
-  type AuthUser,
-  type UserRole,
-} from './components/AuthModal'
+import { AuthModal } from './components/AuthModal'
 import { LoginGate } from './components/LoginGate'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
@@ -111,7 +110,9 @@ function Blueprint({ children, className = '' }: { children?: React.ReactNode; c
   return (
     <div className={`blueprint ${className}`}>
       <div className="grain" />
-      <InteractiveBlueprintCanvas />
+      <FeatureBoundary feature="blueprintCanvas" silent>
+        <InteractiveBlueprintCanvas />
+      </FeatureBoundary>
       {children}
     </div>
   )
@@ -155,20 +156,22 @@ function InfinityArt({ compact = false }: { compact?: boolean }) {
 
 function Navbar({
   user,
+  isAdmin,
   onAuthSuccess,
   onLogout,
   onOpenSearch,
 }: {
   user: AuthUser | null
-  onAuthSuccess: (user: AuthUser) => void
+  isAdmin: boolean
+  onAuthSuccess: () => void
   onLogout: () => void
   onOpenSearch: () => void
 }) {
-  const isAdmin = Boolean(user && normalizeRole(user.role) === 'admin')
   const visibleNavItems = nav.filter((item) => item.to !== '/admin' || isAdmin)
   const location = useLocation()
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
+  const { enabled: globalSearchEnabled } = useSiteFeature('globalSearch')
   const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null)
   const mobileMenuOpen = mobileMenuPath === location.pathname
 
@@ -258,15 +261,17 @@ function Navbar({
           ))}
         </nav>
         <div className="nav-actions">
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onOpenSearch}
-            aria-label="Search website (Ctrl+K)"
-            title="Search website (Ctrl+K)"
-          >
-            <Search size={16} strokeWidth={1.6} />
-          </button>
+          {globalSearchEnabled && (
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onOpenSearch}
+              aria-label="Search website (Ctrl+K)"
+              title="Search website (Ctrl+K)"
+            >
+              <Search size={16} strokeWidth={1.6} />
+            </button>
+          )}
           <motion.button
             className="icon-button theme-toggle"
             onClick={toggleTheme}
@@ -376,7 +381,10 @@ function Navbar({
         mode={authMode}
         onClose={() => setAuthMode(null)}
         onSwitchMode={setAuthMode}
-        onSuccess={onAuthSuccess}
+        onSuccess={() => {
+          setAuthMode(null)
+          onAuthSuccess()
+        }}
       />
     </>
   )
@@ -411,7 +419,9 @@ function Home() {
   return <>
     <div className="home-motion-bg blueprint" aria-hidden="true">
       <div className="grain" />
-      <InteractiveBlueprintCanvas />
+      <FeatureBoundary feature="blueprintCanvas" silent>
+        <InteractiveBlueprintCanvas />
+      </FeatureBoundary>
     </div>
     <HeroSection />
 
@@ -469,18 +479,15 @@ function Home() {
 }
 
 function Events({
-  userRole,
   isAuthenticated,
   onRequireLogin,
 }: {
-  userRole?: UserRole
   isAuthenticated?: boolean
   onRequireLogin?: () => void
 }) {
   return (
     <EventsPage
       PageTitle={PageTitle}
-      userRole={userRole}
       isAuthenticated={isAuthenticated}
       onRequireLogin={onRequireLogin}
     />
@@ -606,8 +613,8 @@ function About() {
   )
 }
 
-function Projects({ userRole }: { userRole?: UserRole }) {
-  return <ProjectsPage Blueprint={Blueprint} InfinityArt={InfinityArt} userRole={userRole} />
+function Projects() {
+  return <ProjectsPage Blueprint={Blueprint} InfinityArt={InfinityArt} />
 }
 
 function Opportunities() {
@@ -786,8 +793,8 @@ function Community({ isAdmin }: { isAdmin: boolean }) {
   return <CommunityPage PageTitle={PageTitle} isAdmin={isAdmin} />
 }
 
-function AdminHub({ user }: { user: AuthUser | null }) {
-  return <AdminCommandCenter adminName={user?.name} adminEmail={user?.email} />
+function AdminHub() {
+  return <AdminCommandCenter />
 }
 
 function FormPage({ type }: { type: 'collaboration' | 'contact' }) {
@@ -855,6 +862,7 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const [subscribed, setSubscribed] = useState(false)
   const [analyticsOn, setAnalyticsOn] = useState(() => getAnalyticsConsent())
   const dntActive = isDoNotTrackEnabled()
+  const { enabled: globalSearchEnabled } = useSiteFeature('globalSearch')
 
   const handleSubscribe = (e: React.FormEvent) => {
     e.preventDefault()
@@ -883,23 +891,28 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
             A student-led ecosystem turning curiosity into real-world engineering, design, and ventures.
           </p>
           <span className="footer-news-label">Community Dispatch</span>
-          {subscribed ? (
-            <p className="footer-news-ok">Subscribed to INNOVANTA community updates.</p>
-          ) : (
-            <form className="footer-newsletter" onSubmit={handleSubscribe}>
-              <input
-                type="email"
-                required
-                aria-label="Subscribe to INNOVANTA newsletter"
-                placeholder="you@domain.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <button type="submit" className="outline-button">
-                Subscribe <ArrowRight size={13} />
-              </button>
-            </form>
-          )}
+          <FeatureBoundary
+            feature="newsletter"
+            fallback={<p className="footer-tagline">Newsletter signups are temporarily paused.</p>}
+          >
+            {subscribed ? (
+              <p className="footer-news-ok">Subscribed to INNOVANTA community updates.</p>
+            ) : (
+              <form className="footer-newsletter" onSubmit={handleSubscribe}>
+                <input
+                  type="email"
+                  required
+                  aria-label="Subscribe to INNOVANTA newsletter"
+                  placeholder="you@domain.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <button type="submit" className="outline-button">
+                  Subscribe <ArrowRight size={13} />
+                </button>
+              </form>
+            )}
+          </FeatureBoundary>
         </div>
 
         <div className="footer-links">
@@ -917,7 +930,7 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
           </div>
           <div>
             <span>Quick Actions</span>
-            {onOpenSearch && (
+            {onOpenSearch && globalSearchEnabled && (
               <button type="button" className="footer-link-btn" onClick={onOpenSearch}>
                 <Search size={13} /> Search site
               </button>
@@ -1096,6 +1109,7 @@ function ProtectedRoute({
   user,
   allowedRoles,
   access,
+  loading,
   onOpenLogin,
   children,
 }: {
@@ -1103,9 +1117,14 @@ function ProtectedRoute({
   allowedRoles?: UserRole[]
   /** Trusted authorization verdict computed from the Supabase session and profile. */
   access?: AdminAccess
+  loading: boolean
   onOpenLogin: () => void
   children: React.ReactNode
 }) {
+  if (loading) {
+    return <div className="route-loading" role="status">Checking your session…</div>
+  }
+
   if (access && !access.allowed) {
     return (
       <PageTitle
@@ -1167,16 +1186,16 @@ function ProtectedRoute({
 function AnimatedRoutes({
   user,
   adminAccess,
+  authLoading,
   onOpenLogin,
-  onUpdateUser,
 }: {
   user: AuthUser | null
   adminAccess: AdminAccess
+  authLoading: boolean
   onOpenLogin: () => void
-  onUpdateUser: (nextUser: AuthUser) => void
 }) {
   const location = useLocation()
-  const role = user ? normalizeRole(user.role) : undefined
+  const isAdmin = adminAccess.allowed
   return (
     <AnimatePresence mode="wait">
       <motion.div
@@ -1193,35 +1212,85 @@ function AnimatedRoutes({
             <Route
               path="/events"
               element={
-                <Events
-                  userRole={role}
-                  isAuthenticated={Boolean(user)}
-                  onRequireLogin={onOpenLogin}
-                />
+                <FeatureBoundary
+                  feature="events"
+                  title="Events & RSVP paused"
+                  message="Event registration, schedules, and passes are temporarily paused."
+                >
+                  <Events
+                    isAuthenticated={Boolean(user)}
+                    onRequireLogin={onOpenLogin}
+                  />
+                </FeatureBoundary>
               }
             />
-            <Route path="/projects" element={<Projects userRole={role} />} />
-            <Route path="/opportunities" element={<Opportunities />} />
-            <Route path="/community" element={<Community isAdmin={role === 'admin'} />} />
-            <Route path="/collaborate" element={<FormPage type="collaboration" />} />
+            <Route
+              path="/projects"
+              element={
+                <FeatureBoundary
+                  feature="projects"
+                  title="Projects catalog paused"
+                  message="The student Projects catalog and idea submissions are temporarily paused."
+                >
+                  <Projects />
+                </FeatureBoundary>
+              }
+            />
+            <Route
+              path="/opportunities"
+              element={
+                <FeatureBoundary
+                  feature="opportunities"
+                  title="Opportunities board paused"
+                  message="The Opportunities board is temporarily paused. Check back soon."
+                >
+                  <Opportunities />
+                </FeatureBoundary>
+              }
+            />
+            <Route
+              path="/community"
+              element={
+                <FeatureBoundary
+                  feature="communityDirectory"
+                  title="Community directory paused"
+                  message="The live Community directory and recruitment board are temporarily paused."
+                >
+                  <Community isAdmin={isAdmin} />
+                </FeatureBoundary>
+              }
+            />
+            <Route
+              path="/collaborate"
+              element={
+                <FeatureBoundary
+                  feature="contactForms"
+                  title="Collaboration form paused"
+                  message="Online collaboration enquiries are temporarily paused. Email hello@innovanta.org instead."
+                >
+                  <FormPage type="collaboration" />
+                </FeatureBoundary>
+              }
+            />
             <Route
               path="/admin"
               element={
                 <ProtectedRoute
                   user={user}
                   allowedRoles={['admin']}
-                  access={isSupabaseConfigured() ? adminAccess : undefined}
+                  access={adminAccess}
+                  loading={authLoading}
                   onOpenLogin={onOpenLogin}
                 >
-                  <AdminHub user={user} />
+                  <AdminHub />
                 </ProtectedRoute>
               }
             />
             <Route
               path="/account"
               element={
-                <ProtectedRoute user={user} allowedRoles={['member', 'builder', 'admin']} onOpenLogin={onOpenLogin}>
-                  {user ? <AccountSection user={user} onUpdateUser={onUpdateUser} /> : null}
+                <ProtectedRoute user={user} allowedRoles={['member', 'builder', 'admin']} loading={authLoading} onOpenLogin={onOpenLogin}>
+                  {user ? <AccountSection user={user} /> : null}
                 </ProtectedRoute>
               }
             />
@@ -1230,7 +1299,18 @@ function AnimatedRoutes({
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/contact" element={<FormPage type="contact" />} />
+            <Route
+              path="/contact"
+              element={
+                <FeatureBoundary
+                  feature="contactForms"
+                  title="Contact form paused"
+                  message="Online contact enquiries are temporarily paused. Email hello@innovanta.org instead."
+                >
+                  <FormPage type="contact" />
+                </FeatureBoundary>
+              }
+            />
           </Routes>
         </Suspense>
       </motion.div>
@@ -1239,28 +1319,46 @@ function AnimatedRoutes({
 }
 
 function AppShellContent() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [introDone, setIntroDone] = useState(false)
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const logoutNotice = logoutError
   const supaAuth = useAuth()
-  const legacySessionEnabled = !isSupabaseConfigured()
-  const [localUser, setLocalUser] = useState<AuthUser | null>(() => {
-    if (!legacySessionEnabled) return null
-    try {
-      const saved = localStorage.getItem('innovanta-session-v1')
-      return saved ? (JSON.parse(saved) as AuthUser) : null
-    } catch {
-      return null
-    }
-  })
+  const siteFlags = useSiteControl()
+  const globalSearchEnabled = siteFlags.globalSearch.enabled
+  const maintenanceActive = siteFlags.maintenanceMode.enabled
+  const isControlOrAuthRoute =
+    location.pathname.startsWith('/admin') ||
+    ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email'].includes(
+      location.pathname,
+    )
+  const showMaintenanceScreen = maintenanceActive && !isControlOrAuthRoute
 
-  // Drop any legacy client-side session/admin keys left in browsers that used
-  // the pre-Supabase auth flow; they must never authorize anything again.
   useEffect(() => {
-    if (isSupabaseConfigured()) purgeLegacyAuthStorage()
+    return installGlobalErrorCapture()
   }, [])
 
+  // Show a routed logout warning once, then strip only that key from history
+  // state. Replacing the entry (keeping path, search, hash and other state)
+  // means the effect cannot retrigger for the same warning.
   useEffect(() => {
+    const state: unknown = location.state
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return
+    const { logoutWarning, ...rest } = state as Record<string, unknown>
+    if (typeof logoutWarning !== 'string') return
+
+    setLogoutError(logoutWarning)
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: Object.keys(rest).length > 0 ? rest : null,
+    })
+  }, [location.hash, location.pathname, location.search, location.state, navigate])
+
+  useEffect(() => {
+    if (!globalSearchEnabled) return
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -1269,24 +1367,10 @@ function AppShellContent() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
-
-  useEffect(() => {
-    const syncLocalSession = () => {
-      try {
-        const saved = localStorage.getItem(SESSION_STORAGE_KEY)
-        setLocalUser(saved ? (JSON.parse(saved) as AuthUser) : null)
-      } catch {
-        setLocalUser(null)
-      }
-    }
-    window.addEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
-    return () => window.removeEventListener(SESSION_UPDATED_EVENT, syncLocalSession)
-  }, [])
+  }, [globalSearchEnabled])
 
   // Admin authorization is resolved from the Supabase session and the profile row
-  // loaded under RLS. It fails closed, so a forged localStorage session cannot
-  // unlock /admin.
+  // loaded under RLS, and fails closed if identity verification is incomplete.
   const adminAccess = resolveAdminAccess({
     configured: supaAuth.configured,
     error: supaAuth.error,
@@ -1294,35 +1378,27 @@ function AppShellContent() {
     profile: supaAuth.profile,
   })
 
-  // The trusted Supabase identity wins whenever a backend is configured; the
-  // legacy localStorage session is only a local demo fallback.
-  const user: AuthUser | null = isSupabaseConfigured()
-    ? resolveIdentity(supaAuth.user, supaAuth.profile)
-    : localUser
+  const user: AuthUser | null = resolveIdentity(supaAuth.user, supaAuth.profile)
+  const isAdmin = adminAccess.allowed
 
-  const handleAuthSuccess = (nextUser: AuthUser) => {
-    const normalized: AuthUser = { ...nextUser, role: normalizeRole(nextUser.role) }
-    setLocalUser(normalized)
+  const handleAuthSuccess = () => {
     setLoginRequested(false)
-    if (!isSupabaseConfigured()) {
-      try {
-        localStorage.setItem('innovanta-session-v1', JSON.stringify(normalized))
-      } catch {
-        // ignore
-      }
-    }
   }
 
-  const handleLogout = () => {
-    setLocalUser(null)
-    if (isSupabaseConfigured() && supaAuth.user) {
-      void supaAuth.signOut()
-    }
+  const handleLogout = async () => {
+    setLogoutError('')
     try {
-      localStorage.removeItem('innovanta-session-v1')
-      sessionStorage.removeItem('innovanta-admin-unlocked')
-    } catch {
-      // ignore
+      const outcome = await endAuthenticatedSession(
+        supaAuth.signOut,
+        supaAuth.clearLocalAuthState,
+      )
+      if (!outcome.serverSignedOut) {
+        setLogoutError(
+          'You have been signed out on this device, but the server could not confirm the session ended. Check your connection before signing in again.',
+        )
+      }
+    } catch (caught) {
+      setLogoutError(caught instanceof Error ? caught.message : 'Could not sign out. Please try again.')
     }
   }
 
@@ -1336,9 +1412,24 @@ function AppShellContent() {
         Skip to main content
       </a>
       <RouteMetaAndAnalytics />
-      <IntroSplash onComplete={handleIntroComplete} />
+      {maintenanceActive && (
+        <div className="maintenance-banner" role="status">
+          <span className="ticket-pill">MAINTENANCE MODE</span>
+          <span>Public routes are currently in scheduled maintenance mode.</span>
+          {isControlOrAuthRoute && <Link to="/admin">Manage in Admin</Link>}
+        </div>
+      )}
+      <FeatureBoundary feature="introSplash" silent>
+        <IntroSplash onComplete={handleIntroComplete} />
+      </FeatureBoundary>
       <LoginGate
-        open={introDone && !user && loginRequested}
+        open={
+          !showMaintenanceScreen &&
+          (introDone || !siteFlags.introSplash.enabled) &&
+          !supaAuth.loading &&
+          !user &&
+          loginRequested
+        }
         onSuccess={handleAuthSuccess}
         onSkip={() => {
           setLoginRequested(false)
@@ -1348,15 +1439,19 @@ function AppShellContent() {
       <ScrollToTop />
       <Navbar
         user={user}
+        isAdmin={isAdmin}
         onAuthSuccess={handleAuthSuccess}
-        onLogout={handleLogout}
+        onLogout={() => { void handleLogout() }}
         onOpenSearch={() => setSearchOpen(true)}
       />
-      <GlobalSearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')}
-      />
+      {logoutNotice && <p className="auth-error" role="alert">{logoutNotice}</p>}
+      <FeatureBoundary feature="globalSearch" silent>
+        <GlobalSearchModal
+          open={searchOpen && globalSearchEnabled}
+          onClose={() => setSearchOpen(false)}
+          isAdmin={isAdmin}
+        />
+      </FeatureBoundary>
       {(() => {
         const broadcast = loadClubBroadcast()
         if (!broadcast.active) return null
@@ -1371,16 +1466,40 @@ function AppShellContent() {
           </div>
         )
       })()}
-      <RadialNav isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')} />
-      <SiteAssistant isAdmin={Boolean(user && normalizeRole(user.role) === 'admin')} />
-      <AnimatedRoutes
-        user={user}
-        adminAccess={adminAccess}
-        onOpenLogin={() => {
-          setLoginRequested(true)
-        }}
-        onUpdateUser={handleAuthSuccess}
-      />
+      {!showMaintenanceScreen && (
+        <FeatureBoundary silent>
+          <RadialNav isAdmin={isAdmin} />
+        </FeatureBoundary>
+      )}
+      {!showMaintenanceScreen && (
+        <FeatureBoundary feature="siteAssistant" silent>
+          <SiteAssistant isAdmin={isAdmin} />
+        </FeatureBoundary>
+      )}
+      {showMaintenanceScreen ? (
+        <main id="main-content" tabIndex={-1} className="maintenance-screen" role="status">
+          <span className="eyebrow">SCHEDULED MAINTENANCE</span>
+          <h1>INNOVANTA is updating its workspace.</h1>
+          <p>
+            Public sections are temporarily paused while our team performs maintenance. Check back shortly, or
+            sign in if you are an administrator.
+          </p>
+          <div className="feature-boundary-actions">
+            <Link className="outline-button" to="/login">
+              Admin sign in
+            </Link>
+          </div>
+        </main>
+      ) : (
+        <AnimatedRoutes
+          user={user}
+          adminAccess={adminAccess}
+          authLoading={supaAuth.loading}
+          onOpenLogin={() => {
+            setLoginRequested(true)
+          }}
+        />
+      )}
       <Footer onOpenSearch={() => setSearchOpen(true)} />
     </>
   )

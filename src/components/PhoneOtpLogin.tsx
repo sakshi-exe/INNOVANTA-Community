@@ -1,14 +1,52 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { ArrowRight, MessageSquareCheck } from 'lucide-react'
-import {
-  dispatchPhoneVerificationOtp,
-  isPhoneNumberTaken,
-  normalizeE164,
-  verifyPhoneVerificationOtp,
-} from '../lib/accountRegistry'
+import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
 import './PhoneOtpLogin.css'
 
 const E164_PHONE_PATTERN = /^\+[1-9]\d{7,14}$/
+
+/** Normalizes a country code + local number into an E.164 phone number. */
+export function normalizeE164(countryCode: string, rawPhone: string): string {
+  const trimmed = rawPhone.trim()
+  if (trimmed.startsWith('+')) {
+    return `+${trimmed.slice(1).replace(/\D/g, '')}`
+  }
+  const digits = trimmed.replace(/\D/g, '').replace(/^0+/, '')
+  return `${countryCode}${digits}`
+}
+
+type PhoneOtpMode = 'login' | 'signup' | 'phone_change'
+
+/** Requests an OTP for the given phone through Supabase Auth only. */
+async function requestPhoneOtp(phone: string, mode: PhoneOtpMode): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Phone verification requires a configured Supabase backend.')
+  }
+  const supabase = getSupabaseClient()
+  if (mode === 'phone_change') {
+    const { error } = await supabase.auth.updateUser({ phone })
+    if (error) throw error
+    return
+  }
+  const { error } = await supabase.auth.signInWithOtp({
+    phone,
+    options: { shouldCreateUser: mode === 'signup' },
+  })
+  if (error) throw error
+}
+
+/** Verifies an OTP through Supabase Auth. */
+async function verifyPhoneOtp(phone: string, token: string, mode: PhoneOtpMode): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Phone verification requires a configured Supabase backend.')
+  }
+  const { error } = await getSupabaseClient().auth.verifyOtp({
+    phone,
+    token,
+    type: mode === 'phone_change' ? 'phone_change' : 'sms',
+  })
+  if (error) throw error
+}
 const OTP_LENGTH = 6
 const RESEND_COOLDOWN_SECONDS = 60
 
@@ -24,8 +62,7 @@ const COUNTRY_CODES = [
 interface PhoneOtpLoginProps {
   onVerified: (phone: string) => void
   headingVariant?: 'modal' | 'page'
-  mode?: 'login' | 'signup' | 'phone_change'
-  excludeEmail?: string
+  mode?: PhoneOtpMode
   title?: string
   subtitle?: string
   verifyButtonLabel?: string
@@ -103,7 +140,6 @@ export function PhoneOtpLogin({
   onVerified,
   headingVariant = 'modal',
   mode = 'login',
-  excludeEmail,
   title,
   subtitle,
   verifyButtonLabel,
@@ -164,22 +200,13 @@ export function PhoneOtpLogin({
       return
     }
 
-    if ((mode === 'signup' || mode === 'phone_change') && isPhoneNumberTaken(normalizedPhone, excludeEmail)) {
-      setError('This mobile number is already registered. Each phone number can only be used once.')
-      return
-    }
-
     setSending(true)
     try {
-      const { devCode } = await dispatchPhoneVerificationOtp(normalizedPhone, { mode })
+      await requestPhoneOtp(normalizedPhone, mode)
       setDigits(Array(OTP_LENGTH).fill(''))
       setStep('verify')
       setCooldown(RESEND_COOLDOWN_SECONDS)
-      setNotice(
-        devCode
-          ? `Verification code (Local preview): ${devCode}`
-          : 'A 6-digit SMS verification code has been sent to your phone.',
-      )
+      setNotice('A 6-digit SMS verification code has been sent to your phone.')
     } catch (caught) {
       setError(mapPhoneOtpAuthError(caught, 'send'))
     } finally {
@@ -194,14 +221,10 @@ export function PhoneOtpLogin({
 
     setSending(true)
     try {
-      const { devCode } = await dispatchPhoneVerificationOtp(normalizedPhone, { mode })
+      await requestPhoneOtp(normalizedPhone, mode)
       setDigits(Array(OTP_LENGTH).fill(''))
       setCooldown(RESEND_COOLDOWN_SECONDS)
-      setNotice(
-        devCode
-          ? `New verification code (Local preview): ${devCode}`
-          : 'A new 6-digit SMS verification code has been sent.',
-      )
+      setNotice('A new 6-digit SMS verification code has been sent.')
       inputRefs.current[0]?.focus()
     } catch (caught) {
       setError(mapPhoneOtpAuthError(caught, 'send'))
@@ -295,14 +318,9 @@ export function PhoneOtpLogin({
       return
     }
 
-    if ((mode === 'signup' || mode === 'phone_change') && isPhoneNumberTaken(normalizedPhone, excludeEmail)) {
-      setError('This mobile number is already registered. Each phone number can only be used once.')
-      return
-    }
-
     setVerifying(true)
     try {
-      await verifyPhoneVerificationOtp(normalizedPhone, otpValue, mode)
+      await verifyPhoneOtp(normalizedPhone, otpValue, mode)
       onVerified(normalizedPhone)
     } catch (caught) {
       setError(mapPhoneOtpAuthError(caught, 'verify'))

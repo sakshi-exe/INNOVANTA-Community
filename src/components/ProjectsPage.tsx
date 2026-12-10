@@ -11,7 +11,6 @@ import {
   ExternalLink,
   FolderGit2,
   Globe,
-  Lock,
   Plus,
   RotateCcw,
   Settings2,
@@ -30,18 +29,17 @@ import {
   type ProjectSubmission,
   type SubmissionKind,
 } from '../data/projects'
-import type { UserRole } from './AuthModal'
 import './ProjectsHero.css'
-
-const ADMIN_SESSION_KEY = 'innovanta-admin-unlocked'
+import { useAuth } from '../auth/AuthProvider'
+import { resolveAdminAccess } from '../auth/identity'
 
 interface ProjectsPageProps {
   Blueprint: React.ComponentType<{ children?: React.ReactNode; className?: string }>
   InfinityArt: React.ComponentType<{ compact?: boolean }>
-  userRole?: UserRole
 }
 
-export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }: ProjectsPageProps) {
+export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsPageProps) {
+  const { profile, user, loading: authLoading, configured, error: authError } = useAuth()
   const [projects, setProjects] = useState<ProjectItem[]>(() => {
     try {
       const saved = localStorage.getItem(PROJECTS_STORAGE_KEY)
@@ -82,22 +80,11 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }:
   // Admin state
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminTab, setAdminTab] = useState<'submissions' | 'projects'>('submissions')
-  const [isAdmin, setIsAdmin] = useState(() => {
-    if (userRole === 'admin') return true
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
-    } catch {
-      return false
-    }
-  })
-
-  useEffect(() => {
-    if (userRole === 'admin') {
-      setIsAdmin(true)
-    } else if (userRole) {
-      setIsAdmin(false)
-    }
-  }, [userRole])
+  const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
+  const isAdmin = !authLoading && adminAccess.allowed
+  const adminDeniedMessage = adminAccess.allowed
+    ? 'Admin access is required to manage projects.'
+    : adminAccess.message
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -375,7 +362,7 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }:
             ))}
           </div>
 
-          {userRole === 'admin' && (
+          {isAdmin && (
             <Link className="outline-button admin-trigger" to="/admin">
               <Settings2 size={15} strokeWidth={1.5} /> Admin Studio
               {pendingCount > 0 ? ` (${pendingCount})` : ''}
@@ -685,7 +672,7 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }:
 
       {/* Admin Manage Projects & Submissions Drawer */}
       <AnimatePresence>
-        {adminOpen && isAdmin && (
+        {adminOpen && (
           <motion.div
             className="modal-backdrop"
             initial={{ opacity: 0 }}
@@ -717,7 +704,12 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }:
                 </button>
               </div>
 
-              <>
+              {!isAdmin ? (
+                <div className="admin-add-form" role="alert">
+                  <p className="admin-hint">{adminDeniedMessage}</p>
+                </div>
+              ) : (
+                <>
                   <div className="admin-actions-bar">
                     <button type="button" className="outline-button" onClick={copyJson}>
                       <Copy size={14} strokeWidth={1.5} /> {copied ? 'Copied JSON' : 'Copy JSON'}
@@ -732,20 +724,6 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }:
                       }}
                     >
                       <RotateCcw size={14} strokeWidth={1.5} /> Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => {
-                        setIsAdmin(false)
-                        try {
-                          sessionStorage.removeItem(ADMIN_SESSION_KEY)
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                    >
-                      <Lock size={14} strokeWidth={1.5} /> Lock
                     </button>
                   </div>
 
@@ -971,6 +949,7 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt, userRole }:
                     </>
                   )}
                 </>
+              )}
             </motion.aside>
           </motion.div>
         )}
