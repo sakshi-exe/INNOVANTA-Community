@@ -141,6 +141,7 @@ export const defaultPastEvents: PastEventHighlight[] = [
         type: 'photo',
         title: 'Keynote & Opening Circle',
         caption: 'Builders gathered around the blueprint table kicking off the first cohort.',
+        url: '/assets/about-studio.jpg',
       },
       {
         id: 'kickoff-video-1',
@@ -153,6 +154,7 @@ export const defaultPastEvents: PastEventHighlight[] = [
         type: 'photo',
         title: 'Cross-Disciplinary Pod Formation',
         caption: 'Engineers, designers, and researchers pairing up for Q4 builds.',
+        url: '/assets/community-enrollment-banner.png',
       },
     ],
   },

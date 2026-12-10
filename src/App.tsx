@@ -468,8 +468,23 @@ function Home() {
   </>
 }
 
-function Events({ userRole }: { userRole?: UserRole }) {
-  return <EventsPage PageTitle={PageTitle} userRole={userRole} />
+function Events({
+  userRole,
+  isAuthenticated,
+  onRequireLogin,
+}: {
+  userRole?: UserRole
+  isAuthenticated?: boolean
+  onRequireLogin?: () => void
+}) {
+  return (
+    <EventsPage
+      PageTitle={PageTitle}
+      userRole={userRole}
+      isAuthenticated={isAuthenticated}
+      onRequireLogin={onRequireLogin}
+    />
+  )
 }
 
 function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: string; script?: string; title: string; intro: string; children?: React.ReactNode }) {
@@ -1178,9 +1193,11 @@ function AnimatedRoutes({
             <Route
               path="/events"
               element={
-                <ProtectedRoute user={user} onOpenLogin={onOpenLogin}>
-                  <Events userRole={role} />
-                </ProtectedRoute>
+                <Events
+                  userRole={role}
+                  isAuthenticated={Boolean(user)}
+                  onRequireLogin={onOpenLogin}
+                />
               }
             />
             <Route path="/projects" element={<Projects userRole={role} />} />
@@ -1222,9 +1239,7 @@ function AnimatedRoutes({
 }
 
 function AppShellContent() {
-  const location = useLocation()
   const [introDone, setIntroDone] = useState(false)
-  const [eventsGateDismissed, setEventsGateDismissed] = useState(false)
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const supaAuth = useAuth()
@@ -1244,12 +1259,6 @@ function AppShellContent() {
   useEffect(() => {
     if (isSupabaseConfigured()) purgeLegacyAuthStorage()
   }, [])
-
-  useEffect(() => {
-    if (location.pathname !== '/events') {
-      setEventsGateDismissed(false)
-    }
-  }, [location.pathname])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1294,7 +1303,6 @@ function AppShellContent() {
   const handleAuthSuccess = (nextUser: AuthUser) => {
     const normalized: AuthUser = { ...nextUser, role: normalizeRole(nextUser.role) }
     setLocalUser(normalized)
-    setEventsGateDismissed(true)
     setLoginRequested(false)
     if (!isSupabaseConfigured()) {
       try {
@@ -1322,8 +1330,6 @@ function AppShellContent() {
     setIntroDone(true)
   }, [])
 
-  const isEventsRoute = location.pathname === '/events'
-
   return (
     <>
       <a href="#main-content" className="skip-link">
@@ -1332,11 +1338,10 @@ function AppShellContent() {
       <RouteMetaAndAnalytics />
       <IntroSplash onComplete={handleIntroComplete} />
       <LoginGate
-        open={introDone && !user && (loginRequested || (isEventsRoute && !eventsGateDismissed))}
+        open={introDone && !user && loginRequested}
         onSuccess={handleAuthSuccess}
         onSkip={() => {
           setLoginRequested(false)
-          setEventsGateDismissed(true)
         }}
       />
       <ScrollProgressBar />
@@ -1373,7 +1378,6 @@ function AppShellContent() {
         adminAccess={adminAccess}
         onOpenLogin={() => {
           setLoginRequested(true)
-          setEventsGateDismissed(false)
         }}
         onUpdateUser={handleAuthSuccess}
       />
