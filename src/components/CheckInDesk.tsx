@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Award,
@@ -47,6 +47,102 @@ export function CheckInDesk({
   const [certAttendee, setCertAttendee] = useState<Attendee | null>(null)
   const [showAdd, setShowAdd] = useState(false)
   const [busyAction, setBusyAction] = useState('')
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraError, setCameraError] = useState('')
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const cameraStreamRef = useRef<MediaStream | null>(null)
+  const scanActiveRef = useRef(false)
+
+  useEffect(() => {
+    if (!open || !cameraOpen) {
+      scanActiveRef.current = false
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop())
+      cameraStreamRef.current = null
+      return
+    }
+
+    let frameId = 0
+    let detector: { detect: (source: CanvasImageSource) => Promise<Array<{ rawValue: string }>> } | null = null
+    let scanning = false
+
+    const stopCamera = () => {
+      scanActiveRef.current = false
+      if (frameId) cancelAnimationFrame(frameId)
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop())
+      cameraStreamRef.current = null
+    }
+
+    const startCamera = async () => {
+      const DetectorWindow = window as Window & {
+        BarcodeDetector?: new (options?: { formats: string[] }) => {
+          detect: (source: CanvasImageSource) => Promise<Array<{ rawValue: string }>>
+        }
+      }
+      if (!DetectorWindow.BarcodeDetector) {
+        setCameraError('Camera QR scanning is not supported in this browser. Use Chrome or Edge, or enter the ticket ID manually.')
+        setCameraOpen(false)
+        return
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Camera access requires a secure connection (HTTPS) and browser permission.')
+        setCameraOpen(false)
+        return
+      }
+
+      try {
+        detector = new DetectorWindow.BarcodeDetector({ formats: ['qr_code'] })
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' } },
+        })
+        if (!scanActiveRef.current) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
+        cameraStreamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          await videoRef.current.play()
+        }
+
+        const scanFrame = async () => {
+          if (!scanActiveRef.current || !videoRef.current || !detector || scanning) {
+            if (scanActiveRef.current) frameId = requestAnimationFrame(scanFrame)
+            return
+          }
+          if (videoRef.current.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            scanning = true
+            try {
+              const codes = await detector.detect(videoRef.current)
+              const rawValue = codes[0]?.rawValue?.trim()
+              if (rawValue) {
+                setTicketInput(rawValue)
+                setCameraOpen(false)
+                setCameraError('')
+                stopCamera()
+                return
+              }
+            } catch {
+              // Keep scanning; transient camera frames can fail detection.
+            } finally {
+              scanning = false
+            }
+          }
+          if (scanActiveRef.current) frameId = requestAnimationFrame(scanFrame)
+        }
+        scanActiveRef.current = true
+        frameId = requestAnimationFrame(scanFrame)
+      } catch (caught) {
+        setCameraError(caught instanceof Error ? caught.message : 'Unable to open the camera. Check browser permissions.')
+        setCameraOpen(false)
+        stopCamera()
+      }
+    }
+
+    scanActiveRef.current = true
+    void startCamera()
+    return stopCamera
+  }, [open, cameraOpen])
 
   const downloadCertificate = (att: Attendee) => {
     const safeName = att.name.replace(/[<>&"]/g, '')
@@ -354,15 +450,36 @@ export function CheckInDesk({
                 <form className="checkin-scan-form" onSubmit={handleScanSubmit}>
                   <QrCode size={16} strokeWidth={1.5} />
                   <input
-                    aria-label="Enter Ticket ID"
-                    placeholder="Enter Ticket ID (e.g. INV-BB-2089)"
+                    aria-label="Enter Ticket ID or scan QR"
+                    placeholder="Scan QR or enter ticket ID"
                     value={ticketInput}
                     onChange={(e) => setTicketInput(e.target.value)}
                   />
                   <button type="submit" className="solid-button" disabled={busyAction === 'scan'}>
                     <UserCheck size={14} strokeWidth={1.5} /> {busyAction === 'scan' ? 'Checking…' : 'Check in'}
                   </button>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() => { setCameraError(''); setCameraOpen((value) => !value) }}
+                    disabled={Boolean(busyAction)}
+                  >
+                    <QrCode size={14} strokeWidth={1.5} /> {cameraOpen ? 'Close camera' : 'Scan with camera'}
+                  </button>
                 </form>
+                {cameraOpen && (
+                  <div className="checkin-camera-panel">
+                    <video
+                      ref={videoRef}
+                      muted
+                      playsInline
+                      aria-label="Live QR code scanner camera"
+                      style={{ width: '100%', maxWidth: 420, aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 12, background: '#111' }}
+                    />
+                    <p className="checkin-camera-hint">Point the rear camera at the attendee’s INNOVANTA ticket QR code.</p>
+                  </div>
+                )}
+                {cameraError && <p className="checkin-error" role="alert">{cameraError}</p>}
 
                 <div className="checkin-search-box">
                   <Search size={15} strokeWidth={1.5} />
