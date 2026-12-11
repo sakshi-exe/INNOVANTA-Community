@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from 'react'
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
@@ -13,13 +13,42 @@ import { HeroSection } from './components/HeroSection'
 import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
 import { FeaturedEventsSection } from './components/FeaturedEventsSection'
-const GlobalSearchModal = lazy(() =>
+const CHUNK_RELOAD_KEY = 'innovanta-chunk-reload-ts'
+
+function isChunkLoadError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '')
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk .* failed/i.test(
+    msg,
+  )
+}
+
+function lazyWithRetry<T extends ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+) {
+  return lazy(async () => {
+    try {
+      return await loader()
+    } catch (error) {
+      if (typeof window !== 'undefined' && isChunkLoadError(error)) {
+        const lastReload = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0')
+        if (!Number.isFinite(lastReload) || Date.now() - lastReload > 15_000) {
+          window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+          window.location.reload()
+          return new Promise<{ default: T }>(() => {})
+        }
+      }
+      throw error
+    }
+  })
+}
+
+const GlobalSearchModal = lazyWithRetry(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
 )
-const SiteAssistant = lazy(() =>
+const SiteAssistant = lazyWithRetry(() =>
   import('./components/SiteAssistant').then((m) => ({ default: m.SiteAssistant })),
 )
-const LoginGate = lazy(() =>
+const LoginGate = lazyWithRetry(() =>
   import('./components/LoginGate').then((m) => ({ default: m.LoginGate })),
 )
 import { FeatureBoundary } from './components/FeatureBoundary'
@@ -35,34 +64,34 @@ import {
 } from './lib/analytics'
 import { validateAndSaveEnquiry, sanitizeHttpUrl } from './lib/formSecurity'
 
-const EventsPage = lazy(() =>
+const EventsPage = lazyWithRetry(() =>
   import('./components/EventsPage').then((m) => ({ default: m.EventsPage })),
 )
-const ProjectsPage = lazy(() =>
+const ProjectsPage = lazyWithRetry(() =>
   import('./components/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
 )
-const CommunityPage = lazy(() =>
+const CommunityPage = lazyWithRetry(() =>
   import('./components/CommunityPage').then((m) => ({ default: m.CommunityPage })),
 )
-const AdminCommandCenter = lazy(() =>
+const AdminCommandCenter = lazyWithRetry(() =>
   import('./components/admin/AdminCommandCenter').then((m) => ({ default: m.AdminCommandCenter })),
 )
-const AccountSection = lazy(() =>
+const AccountSection = lazyWithRetry(() =>
   import('./components/AccountSection').then((m) => ({ default: m.AccountSection })),
 )
-const LoginPage = lazy(() =>
+const LoginPage = lazyWithRetry(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.LoginPage })),
 )
-const SignupPage = lazy(() =>
+const SignupPage = lazyWithRetry(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.SignupPage })),
 )
-const ForgotPasswordPage = lazy(() =>
+const ForgotPasswordPage = lazyWithRetry(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.ForgotPasswordPage })),
 )
-const ResetPasswordPage = lazy(() =>
+const ResetPasswordPage = lazyWithRetry(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.ResetPasswordPage })),
 )
-const VerifyEmailPage = lazy(() =>
+const VerifyEmailPage = lazyWithRetry(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.VerifyEmailPage })),
 )
 import {
