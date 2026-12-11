@@ -72,6 +72,7 @@ export interface ClubTeamMember {
   photoUrl?: string
   linkedin?: string
   github?: string
+  instagram?: string
   phone?: string
   extraFields?: { label: string; value: string }[]
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import {
+  buildCoreTeamExcelTemplateRows,
+  CORE_TEAM_TEMPLATE_HEADERS,
   createTeamExcelWorkbook,
   memberIdentityKeys,
   mergeTeamMembers,
@@ -140,6 +142,52 @@ describe('teamExcel workbook import', () => {
     expect(externalWorkbook).toMatchObject({
       ok: false,
       error: 'Workbooks with external links are not supported.',
+    })
+  })
+
+  it('uses the 9-column Community Members template and parses LinkedIn, Github, and Instagram', async () => {
+    const templateRows = buildCoreTeamExcelTemplateRows([])
+    expect(templateRows[0]).toEqual([...CORE_TEAM_TEMPLATE_HEADERS])
+    expect(templateRows[1]).toEqual([
+      'Monish Oswal',
+      'Lead',
+      'Innovation & Projects',
+      'Yes',
+      'monishoswal52@gmail.com',
+      'Active',
+      '',
+      '',
+      '',
+    ])
+
+    const parsed = await parseTeamExcelFile(
+      workbookFile([
+        [...CORE_TEAM_TEMPLATE_HEADERS],
+        [
+          'Monish Oswal',
+          'Lead',
+          'Innovation & Projects',
+          'Yes',
+          'monishoswal52@gmail.com',
+          'Active',
+          'https://www.linkedin.com/in/monish-oswal-75485a369',
+          'https://github.com/Monishoswal',
+          'https://instagram.com/monishoswal',
+        ],
+      ]),
+    )
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.sheetName).toBe('Community Members')
+    expect(parsed.members[0]).toMatchObject({
+      name: 'Monish Oswal',
+      roleTitle: 'Lead',
+      isLeader: true,
+      email: 'monishoswal52@gmail.com',
+      status: 'Active',
+      linkedin: 'https://www.linkedin.com/in/monish-oswal-75485a369',
+      github: 'https://github.com/Monishoswal',
+      instagram: 'https://instagram.com/monishoswal',
     })
   })
 })
