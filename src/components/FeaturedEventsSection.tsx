@@ -1,7 +1,10 @@
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { loadUpcomingEvents } from '../lib/clubStore'
+import { fetchPublicEvents } from '../lib/publicData'
+import { isSupabaseConfigured } from '../lib/supabase'
 import './FeaturedEventsSection.css'
 
 const MONTH_SHORT = [
@@ -41,7 +44,23 @@ function renderEventTitle(name: string) {
 }
 
 export function FeaturedEventsSection() {
-  const upcoming = loadUpcomingEvents()
+  const [upcoming, setUpcoming] = useState(() => loadUpcomingEvents())
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return
+    let active = true
+    void fetchPublicEvents().then((catalog) => {
+      if (active && catalog) {
+        setUpcoming(catalog.upcoming)
+      }
+    }).catch(() => {
+      // keep fallback if Supabase fetch fails
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const featuredEvent = upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
   if (!featuredEvent) return null
 

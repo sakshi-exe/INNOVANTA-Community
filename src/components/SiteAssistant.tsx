@@ -10,6 +10,9 @@ import {
   loadRecruitmentConfig,
   loadUpcomingEvents,
 } from '../lib/clubStore'
+import { loadAllPublicFromSupabase } from '../lib/adminSync'
+import { fetchAllSiteSettings } from '../lib/siteSettings'
+import { isSupabaseConfigured } from '../lib/supabase'
 
 interface ChatMessage {
   id: string
@@ -25,13 +28,25 @@ const STARTER_PROMPTS = [
   'How do I collaborate?',
 ]
 
-function buildAssistantReply(query: string, isAdmin = false): Omit<ChatMessage, 'id' | 'sender'> {
+interface AssistantContextData {
+  events: ReturnType<typeof loadUpcomingEvents>
+  projects: ReturnType<typeof loadProjects>
+  roles: ReturnType<typeof loadOpenRoles>
+  recruitment: ReturnType<typeof loadRecruitmentConfig>
+  opportunities: ReturnType<typeof loadOpportunities>
+}
+
+function buildAssistantReply(
+  query: string,
+  isAdmin = false,
+  ctx?: AssistantContextData | null,
+): Omit<ChatMessage, 'id' | 'sender'> {
   const q = query.trim().toLowerCase()
-  const events = loadUpcomingEvents()
-  const projects = loadProjects()
-  const roles = loadOpenRoles()
-  const recruitment = loadRecruitmentConfig()
-  const opportunities = loadOpportunities()
+  const events = ctx?.events ?? loadUpcomingEvents()
+  const projects = ctx?.projects ?? loadProjects()
+  const roles = ctx?.roles ?? loadOpenRoles()
+  const recruitment = ctx?.recruitment ?? loadRecruitmentConfig()
+  const opportunities = ctx?.opportunities ?? loadOpportunities()
 
   if (q.includes('event') || q.includes('brew') || q.includes('rsvp') || q.includes('pass') || q.includes('ticket')) {
     const openEvents = events.filter((e) => e.status === 'OPEN')
@@ -132,6 +147,28 @@ export function SiteAssistant({ isAdmin = false }: { isAdmin?: boolean }) {
   ])
   const listRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
+  const [remoteContext, setRemoteContext] = useState<AssistantContextData | null>(null)
+
+  useEffect(() => {
+    if (!open || !isSupabaseConfigured()) return
+    let active = true
+    void Promise.all([
+      loadAllPublicFromSupabase().catch(() => null),
+      fetchAllSiteSettings().catch(() => null),
+    ]).then(([catalog, settings]) => {
+      if (!active || !catalog) return
+      setRemoteContext({
+        events: catalog.upcoming,
+        projects: catalog.projects,
+        opportunities: catalog.opportunities,
+        roles: settings?.open_roles ?? loadOpenRoles(),
+        recruitment: settings?.recruitment_config ?? loadRecruitmentConfig(),
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [open])
 
   useEffect(() => {
     const checkOverlay = () => {
@@ -166,7 +203,7 @@ export function SiteAssistant({ isAdmin = false }: { isAdmin?: boolean }) {
     const clean = text.trim()
     if (!clean) return
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, sender: 'user', text: clean }
-    const reply = buildAssistantReply(clean, isAdmin)
+    const reply = buildAssistantReply(clean, isAdmin, remoteContext)
     const botMsg: ChatMessage = {
       id: `a-${Date.now() + 1}`,
       sender: 'assistant',

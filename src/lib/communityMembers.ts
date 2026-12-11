@@ -47,6 +47,7 @@ function toClubTeamMember(row: CommunityMemberRecord): ClubTeamMember {
     ...(row.cohort ? { cohort: row.cohort } : {}),
     ...(row.linkedin ? { linkedin: row.linkedin } : {}),
     ...(row.phone ? { phone: row.phone } : {}),
+    ...(row.photo_url ? { photoUrl: row.photo_url } : {}),
     ...(parseExtraFields(row.extra_fields) ? { extraFields: parseExtraFields(row.extra_fields) } : {}),
   }
 }
@@ -61,6 +62,7 @@ export function toPublicClubTeamMember(row: PublicCommunityMemberRecord): ClubTe
     isLeader: Boolean(row.is_leader),
     status: row.status,
     ...(row.leadership_role ? { leadershipRole: row.leadership_role } : {}),
+    ...(row.photo_url ? { photoUrl: row.photo_url } : {}),
   }
 }
 
@@ -83,6 +85,7 @@ function toDbPayload(member: Omit<ClubTeamMember, 'id'>) {
     cohort: member.cohort?.trim() || null,
     linkedin: member.linkedin?.trim() || null,
     phone: member.phone?.trim() || null,
+    photo_url: member.photoUrl?.trim() || null,
     extra_fields: extraFieldsJson,
   }
 }
@@ -91,6 +94,11 @@ function throwMemberDbError(
   error: { code?: string; message: string } | null,
   fallbackContext: string,
 ): never {
+  if (error?.code && ['42703', 'PGRST204'].includes(error.code)) {
+    throw new Error(
+      'The Supabase community_members.photo_url column is missing. Apply supabase/migrations/20261212000000_community_member_photos.sql in Supabase SQL Editor.',
+    )
+  }
   if (error?.code && ['PGRST202', 'PGRST205', '42P01'].includes(error.code)) {
     throw new Error(
       'The Supabase community_members table or RPC has not been migrated yet. Apply supabase/migrations/20261206000000_community_members.sql first.',
@@ -117,6 +125,7 @@ export async function fetchPublicCommunityMembers(): Promise<ClubTeamMember[]> {
         isLeader: member.isLeader,
         status: member.status,
         ...(member.leadershipRole ? { leadershipRole: member.leadershipRole } : {}),
+        ...(member.photoUrl ? { photoUrl: member.photoUrl } : {}),
       }))
   }
 
@@ -212,6 +221,39 @@ export async function updateCommunityMember(
 
   const updated = toClubTeamMember(data)
   return currentLocal.map((m) => (m.id === id ? updated : m))
+}
+
+export async function updateCommunityMemberPhoto(
+  id: string,
+  photoUrl: string | null,
+  currentLocal: ClubTeamMember[],
+): Promise<ClubTeamMember[]> {
+  if (!isSupabaseConfigured()) {
+    const next = currentLocal.map((m) =>
+      m.id === id ? { ...m, ...(photoUrl ? { photoUrl } : { photoUrl: undefined }) } : m,
+    )
+    if (!saveTeamMembers(next)) {
+      throw new Error('Could not save member photo to browser storage.')
+    }
+    return next
+  }
+
+  const { data, error } = await getSupabaseClient()
+    .from('community_members')
+    .update({ photo_url: photoUrl })
+    .eq('id', id)
+    .select('id, photo_url')
+    .single()
+
+  if (error || !data) {
+    throwMemberDbError(error, 'Failed to update member photo in Supabase.')
+  }
+
+  return currentLocal.map((m) =>
+    m.id === id
+      ? { ...m, ...(data.photo_url ? { photoUrl: data.photo_url } : { photoUrl: undefined }) }
+      : m,
+  )
 }
 
 export async function deleteCommunityMember(

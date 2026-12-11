@@ -40,6 +40,7 @@ export const CLUB_KEYS = {
 } as const
 
 export interface NewsletterSubscriber {
+  id?: string
   email: string
   interest: string
   subscribedAt: string

@@ -11,6 +11,9 @@ import {
   loadProjects,
   loadUpcomingEvents,
 } from '../lib/clubStore'
+import { loadAllPublicFromSupabase } from '../lib/adminSync'
+import { fetchAllSiteSettings } from '../lib/siteSettings'
+import { isSupabaseConfigured } from '../lib/supabase'
 
 interface SearchHit {
   id: string
@@ -33,6 +36,34 @@ export function GlobalSearchModal({
   const [kindFilter, setKindFilter] = useState<'All' | SearchHit['kind']>('All')
   const inputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
+  const [remoteData, setRemoteData] = useState<{
+    upcoming: ReturnType<typeof loadUpcomingEvents>
+    past: ReturnType<typeof loadPastEvents>
+    projects: ReturnType<typeof loadProjects>
+    opportunities: ReturnType<typeof loadOpportunities>
+    roles: ReturnType<typeof loadOpenRoles>
+  } | null>(null)
+
+  useEffect(() => {
+    if (!open || !isSupabaseConfigured()) return
+    let active = true
+    void Promise.all([
+      loadAllPublicFromSupabase().catch(() => null),
+      fetchAllSiteSettings().catch(() => null),
+    ]).then(([catalog, settings]) => {
+      if (!active || !catalog) return
+      setRemoteData({
+        upcoming: catalog.upcoming,
+        past: catalog.past,
+        projects: catalog.projects,
+        opportunities: catalog.opportunities,
+        roles: settings?.open_roles ?? loadOpenRoles(),
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -62,15 +93,21 @@ export function GlobalSearchModal({
       { id: 'page-contact', kind: 'Page', title: 'Contact', subtitle: 'Send an enquiry to INNOVANTA', to: '/contact' },
     ]
 
+    const upcomingSource = remoteData?.upcoming ?? loadUpcomingEvents()
+    const pastSource = remoteData?.past ?? loadPastEvents()
+    const projectsSource = remoteData?.projects ?? loadProjects()
+    const rolesSource = remoteData?.roles ?? loadOpenRoles()
+    const oppsSource = remoteData?.opportunities ?? loadOpportunities()
+
     const events: SearchHit[] = [
-      ...loadUpcomingEvents().map((ev) => ({
+      ...upcomingSource.map((ev) => ({
         id: `ev-${ev.id}`,
         kind: 'Event' as const,
         title: ev.name,
         subtitle: `${ev.date} · ${ev.format} · ${ev.status}`,
         to: '/events',
       })),
-      ...loadPastEvents().map((ev) => ({
+      ...pastSource.map((ev) => ({
         id: `past-${ev.id}`,
         kind: 'Event' as const,
         title: ev.name,
@@ -79,7 +116,7 @@ export function GlobalSearchModal({
       })),
     ]
 
-    const projects: SearchHit[] = loadProjects().map((p) => ({
+    const projects: SearchHit[] = projectsSource.map((p) => ({
       id: `proj-${p.id}`,
       kind: 'Project' as const,
       title: p.title,
@@ -95,7 +132,7 @@ export function GlobalSearchModal({
       to: '/community',
     }))
 
-    const roles: SearchHit[] = loadOpenRoles().map((r) => ({
+    const roles: SearchHit[] = rolesSource.map((r) => ({
       id: `role-${r.id}`,
       kind: 'Role' as const,
       title: r.roleTitle,
@@ -103,7 +140,7 @@ export function GlobalSearchModal({
       to: '/community',
     }))
 
-    const opps: SearchHit[] = loadOpportunities().map((o) => ({
+    const opps: SearchHit[] = oppsSource.map((o) => ({
       id: `opp-${o.id}`,
       kind: 'Opportunity' as const,
       title: o.title,
@@ -112,7 +149,7 @@ export function GlobalSearchModal({
     }))
 
     return [...events, ...projects, ...teams, ...roles, ...opps, ...pages]
-  }, [open, isAdmin])
+  }, [isAdmin, remoteData])
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()

@@ -132,6 +132,15 @@ import {
 } from '../../lib/adminSync'
 import { saveEventMedia } from '../../lib/publicData'
 import {
+  deleteNewsletterSubscriberFromSupabase,
+  deleteProjectSubmissionFromSupabase,
+  fetchAllSiteSettings,
+  fetchNewsletterSubscribersFromSupabase,
+  fetchProjectSubmissionsFromSupabase,
+  saveSiteSetting,
+  updateProjectSubmissionStatusInSupabase,
+} from '../../lib/siteSettings'
+import {
   resetAllSiteFeatureFlags,
   setSiteFeatureFlag,
   SITE_FEATURE_CATALOG,
@@ -576,6 +585,34 @@ export function AdminCommandCenter() {
           setToast(caught instanceof Error ? caught.message : 'Failed to load live Supabase catalog')
         }
       })
+
+    void Promise.all([
+      fetchAllSiteSettings().catch(() => null),
+      fetchProjectSubmissionsFromSupabase().catch(() => null),
+      fetchNewsletterSubscribersFromSupabase().catch(() => null),
+    ]).then(([settingsBundle, remoteSubs, remoteSubscribers]) => {
+      if (!active) return
+      if (settingsBundle?.club_broadcast) {
+        setBroadcast(settingsBundle.club_broadcast)
+        saveClubBroadcast(settingsBundle.club_broadcast)
+      }
+      if (settingsBundle?.recruitment_config) {
+        setRecruitment(settingsBundle.recruitment_config)
+        saveRecruitmentConfig(settingsBundle.recruitment_config)
+      }
+      if (settingsBundle?.open_roles) {
+        setOpenRoles(settingsBundle.open_roles)
+        saveOpenRoles(settingsBundle.open_roles)
+      }
+      if (remoteSubs && remoteSubs.length > 0) {
+        setSubmissions(remoteSubs)
+        saveSubmissions(remoteSubs)
+      }
+      if (remoteSubscribers && remoteSubscribers.length > 0) {
+        setSubscribers(remoteSubscribers)
+        saveNewsletterSubscribers(remoteSubscribers)
+      }
+    })
     return () => {
       active = false
     }
@@ -790,6 +827,11 @@ export function AdminCommandCenter() {
     const next: ClubBroadcast = { ...broadcast, updatedAt: new Date().toISOString() }
     setBroadcast(next)
     saveClubBroadcast(next)
+    if (supabaseReady) {
+      void saveSiteSetting('club_broadcast', next, authUser?.id).catch((caught) => {
+        setToast(caught instanceof Error ? caught.message : 'Failed to save announcement to Supabase')
+      })
+    }
     notify(
       next.active ? 'Club announcement published live' : 'Club announcement saved as draft',
       'Club',
@@ -803,6 +845,11 @@ export function AdminCommandCenter() {
     const next = { ...recruitment, state, openDepartments }
     setRecruitment(next)
     saveRecruitmentConfig(next)
+    if (supabaseReady) {
+      void saveSiteSetting('recruitment_config', next, authUser?.id).catch((caught) => {
+        setToast(caught instanceof Error ? caught.message : 'Failed to save recruitment status to Supabase')
+      })
+    }
     notify(
       `Recruitment set to ${state.toUpperCase()} for all teams`,
       'Club',
@@ -864,6 +911,9 @@ export function AdminCommandCenter() {
       const nextSubs = submissions.map((s) =>
         s.id === sub.id ? { ...s, reviewStatus: 'Approved' as const } : s,
       )
+      if (supabaseReady) {
+        await updateProjectSubmissionStatusInSupabase(sub.id, 'Approved').catch(() => {})
+      }
       setProjects(nextProjects)
       saveProjects(nextProjects)
       setSubmissions(nextSubs)
@@ -880,6 +930,9 @@ export function AdminCommandCenter() {
     )
     setSubmissions(nextSubs)
     saveSubmissions(nextSubs)
+    if (supabaseReady) {
+      void updateProjectSubmissionStatusInSupabase(id, 'Archived').catch(() => {})
+    }
     notify(`Archived proposal "${title}"`, 'Projects', `Archived proposal: ${title}`)
   }
 
@@ -888,6 +941,9 @@ export function AdminCommandCenter() {
     const nextSubs = submissions.filter((s) => s.id !== id)
     setSubmissions(nextSubs)
     saveSubmissions(nextSubs)
+    if (supabaseReady) {
+      void deleteProjectSubmissionFromSupabase(id).catch(() => {})
+    }
     notify(`Deleted proposal "${title}"`, 'Projects', `Deleted proposal: ${title}`)
   }
 
@@ -1011,14 +1067,21 @@ export function AdminCommandCenter() {
     const next = openRoles.filter((r) => r.id !== id)
     setOpenRoles(next)
     saveOpenRoles(next)
+    if (supabaseReady) {
+      void saveSiteSetting('open_roles', next, authUser?.id).catch(() => {})
+    }
     notify(`Removed open role "${roleTitle}"`, 'Club', `Deleted open role: ${roleTitle}`)
   }
 
   const removeSubscriber = (email: string) => {
     if (!window.confirm(`Remove subscriber "${email}"?`)) return
+    const target = subscribers.find((s) => s.email === email)
     const next = subscribers.filter((s) => s.email !== email)
     setSubscribers(next)
     saveNewsletterSubscribers(next)
+    if (supabaseReady && target?.id) {
+      void deleteNewsletterSubscriberFromSupabase(target.id).catch(() => {})
+    }
     notify(`Removed subscriber ${email}`, 'Club', `Deleted subscriber: ${email}`)
   }
 
@@ -3426,6 +3489,14 @@ export function AdminCommandCenter() {
                                     value={editingDraft.linkedin ?? ''}
                                     onChange={(e) =>
                                       setEditingDraft({ ...editingDraft, linkedin: e.target.value })
+                                    }
+                                  />
+                                  <input
+                                    aria-label="Member Photo URL"
+                                    placeholder="Photo URL (https://... or data URL)"
+                                    value={editingDraft.photoUrl ?? ''}
+                                    onChange={(e) =>
+                                      setEditingDraft({ ...editingDraft, photoUrl: e.target.value })
                                     }
                                   />
                                   <textarea

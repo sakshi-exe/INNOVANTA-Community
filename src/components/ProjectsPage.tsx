@@ -32,8 +32,13 @@ import {
 import './ProjectsHero.css'
 import { useAuth } from '../auth/AuthProvider'
 import { resolveAdminAccess } from '../auth/identity'
-import { mapSupabaseProjectRow } from '../lib/adminSync'
+import {
+  deleteProjectInSupabase,
+  mapSupabaseProjectRow,
+  updateProjectStatusInSupabase,
+} from '../lib/adminSync'
 import { fetchPublicProjects } from '../lib/publicData'
+import { submitProjectProposalToSupabase } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
 
 interface ProjectsPageProps {
@@ -162,6 +167,17 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
       reviewStatus: 'Pending',
     }
     setSubmissions((prev) => [item, ...prev])
+    if (isSupabaseConfigured()) {
+      void submitProjectProposalToSupabase({
+        title: item.title,
+        kind: item.kind,
+        summary: item.summary,
+        proposerName: item.proposerName,
+        proposerEmail: item.proposerEmail,
+      }).catch(() => {
+        // local copy preserved as fallback
+      })
+    }
     if (loadWebhookConfig().notifyOnProposal) {
       void dispatchClubWebhook(
         `🚀 **New INNOVANTA Project Proposal:** "${item.title}" (${item.kind}) by ${item.proposerName}`,
@@ -176,15 +192,22 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
 
   const cycleProjectStatus = (id: string) => {
     const order: ProjectStatus[] = ['In progress', 'Prototype', 'Shipped']
+    const current = projects.find((p) => p.id === id)
+    if (!current) return
+    const nextStatus = order[(order.indexOf(current.status) + 1) % order.length]
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, status: order[(order.indexOf(p.status) + 1) % order.length] } : p,
-      ),
+      prev.map((p) => (p.id === id ? { ...p, status: nextStatus } : p)),
     )
+    if (isSupabaseConfigured()) {
+      void updateProjectStatusInSupabase(id, nextStatus).catch(() => {})
+    }
   }
 
   const deleteProject = (id: string) => {
     setProjects((prev) => prev.filter((p) => p.id !== id))
+    if (isSupabaseConfigured()) {
+      void deleteProjectInSupabase(id).catch(() => {})
+    }
   }
 
   const removeContributor = (projectId: string, contribId: string) => {

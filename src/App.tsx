@@ -102,6 +102,12 @@ import {
 } from './lib/clubStore'
 import { mapSupabaseOpportunityRow } from './lib/adminSync'
 import { fetchPublicOpportunities } from './lib/publicData'
+import {
+  fetchSiteSetting,
+  SITE_SETTINGS_UPDATED_EVENT,
+  submitNewsletterToSupabase,
+  subscribeToSiteSettings,
+} from './lib/siteSettings'
 import { isSupabaseConfigured } from './lib/supabase'
 import {
   endAuthenticatedSession,
@@ -903,6 +909,7 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
     e.preventDefault()
     if (!email.trim()) return
     addNewsletterSubscriber(email, 'Website Footer')
+    void submitNewsletterToSupabase(email, 'Website Footer').catch(() => {})
     trackEvent('newsletter_subscribed')
     setEmail('')
     setSubscribed(true)
@@ -1416,6 +1423,30 @@ function AppShellContent() {
   const user: AuthUser | null = resolveIdentity(supaAuth.user, supaAuth.profile)
   const isAdmin = adminAccess.allowed
 
+  const [broadcast, setBroadcast] = useState(() => loadClubBroadcast())
+
+  useEffect(() => {
+    let active = true
+    const refreshBroadcast = () => {
+      if (!isSupabaseConfigured()) {
+        if (active) setBroadcast(loadClubBroadcast())
+        return
+      }
+      void fetchSiteSetting('club_broadcast', loadClubBroadcast()).then((next) => {
+        if (active) setBroadcast(next)
+      })
+    }
+    refreshBroadcast()
+    const unsubscribe = subscribeToSiteSettings(refreshBroadcast)
+    const onLocalUpdate = () => refreshBroadcast()
+    window.addEventListener(SITE_SETTINGS_UPDATED_EVENT, onLocalUpdate)
+    return () => {
+      active = false
+      unsubscribe()
+      window.removeEventListener(SITE_SETTINGS_UPDATED_EVENT, onLocalUpdate)
+    }
+  }, [])
+
   const handleAuthSuccess = () => {
     setLoginRequested(false)
   }
@@ -1489,20 +1520,16 @@ function AppShellContent() {
           </Suspense>
         </FeatureBoundary>
       )}
-      {(() => {
-        const broadcast = loadClubBroadcast()
-        if (!broadcast.active) return null
-        return (
-          <div className="club-broadcast-bar" role="region" aria-label="Club announcement">
-            <span className="ticket-pill">{broadcast.tag}</span>
-            <strong>{broadcast.headline}</strong>
-            <span>{broadcast.message}</span>
-            <Link to={broadcast.ctaPath}>
-              {broadcast.ctaLabel} <ArrowRight size={13} />
-            </Link>
-          </div>
-        )
-      })()}
+      {broadcast.active && (
+        <div className="club-broadcast-bar" role="region" aria-label="Club announcement">
+          <span className="ticket-pill">{broadcast.tag}</span>
+          <strong>{broadcast.headline}</strong>
+          <span>{broadcast.message}</span>
+          <Link to={broadcast.ctaPath}>
+            {broadcast.ctaLabel} <ArrowRight size={13} />
+          </Link>
+        </div>
+      )}
       {!showMaintenanceScreen && (
         <FeatureBoundary silent>
           <RadialNav isAdmin={isAdmin} />

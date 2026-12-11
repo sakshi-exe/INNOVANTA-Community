@@ -42,6 +42,7 @@ export type CommunityMemberRecord = {
   cohort: string | null
   linkedin: string | null
   phone: string | null
+  photo_url: string | null
   extra_fields: Json
   created_by: string | null
   created_at: string
@@ -56,6 +57,7 @@ export type PublicCommunityMemberRecord = {
   is_leader: boolean
   leadership_role: string | null
   status: CommunityMemberStatus
+  photo_url: string | null
 }
 
 export type EventRegistrationRecord = {
@@ -425,6 +427,7 @@ export interface Database {
           cohort?: string | null
           linkedin?: string | null
           phone?: string | null
+          photo_url?: string | null
           extra_fields?: Json
           created_by?: string | null
           created_at?: string
@@ -443,6 +446,7 @@ export interface Database {
           cohort?: string | null
           linkedin?: string | null
           phone?: string | null
+          photo_url?: string | null
           extra_fields?: Json
           updated_at?: string
         }
@@ -499,6 +503,72 @@ export interface Database {
           area?: 'Events' | 'Projects' | 'Check-In' | 'Club' | 'Opportunities'
           action?: string
           expires_at?: string
+        }
+      >
+      site_settings: Table<
+        {
+          key: string
+          value: Json
+          updated_by: string | null
+          updated_at: string
+        },
+        {
+          key: string
+          value: Json
+          updated_by?: string | null
+          updated_at?: string
+        },
+        {
+          value?: Json
+          updated_by?: string | null
+          updated_at?: string
+        }
+      >
+      newsletter_subscribers: Table<
+        {
+          id: string
+          email: string
+          source: string
+          created_at: string
+        },
+        {
+          id?: string
+          email: string
+          source?: string
+          created_at?: string
+        },
+        {
+          email?: string
+          source?: string
+        }
+      >
+      project_submissions: Table<
+        {
+          id: string
+          title: string
+          kind: 'Collaboration' | 'Prototype' | 'Research' | 'Open source'
+          summary: string
+          proposer_name: string
+          proposer_email: string
+          linkedin: string | null
+          github: string | null
+          review_status: 'Pending' | 'Approved' | 'Archived'
+          submitted_at: string
+        },
+        {
+          id?: string
+          title: string
+          kind?: 'Collaboration' | 'Prototype' | 'Research' | 'Open source'
+          summary: string
+          proposer_name: string
+          proposer_email: string
+          linkedin?: string | null
+          github?: string | null
+          review_status?: 'Pending' | 'Approved' | 'Archived'
+          submitted_at?: string
+        },
+        {
+          review_status?: 'Pending' | 'Approved' | 'Archived'
         }
       >
     }

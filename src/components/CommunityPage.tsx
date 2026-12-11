@@ -21,7 +21,6 @@ import {
   loadTeamMembers,
   loadTeams,
   loadUpcomingEvents,
-  saveTeamMembers,
   type ClubTeam,
   type ClubTeamMember,
 } from '../lib/clubStore'
@@ -29,7 +28,15 @@ import {
   fetchCommunityTeams,
   fetchPublicCommunityMembers,
   subscribeToCommunityMembers,
+  updateCommunityMemberPhoto,
 } from '../lib/communityMembers'
+import { fetchPublicEvents } from '../lib/publicData'
+import {
+  fetchAllSiteSettings,
+  SITE_SETTINGS_UPDATED_EVENT,
+  submitNewsletterToSupabase,
+  subscribeToSiteSettings,
+} from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { sanitizeHttpUrl } from '../lib/formSecurity'
 import './ProjectsHero.css'
@@ -119,8 +126,8 @@ export function CommunityPage({
     'https://docs.google.com/forms/d/e/1FAIpQLSczCWey4lBtcnEA6KGtdr54m03EU6zxE84C6eJOOj3pQwy7nQ/viewform?usp=header'
 
   const supabaseEnabled = isSupabaseConfigured()
-  const recruitment = loadRecruitmentConfig()
-  const broadcast = loadClubBroadcast()
+  const [recruitment, setRecruitment] = useState(() => loadRecruitmentConfig())
+  const [broadcast, setBroadcast] = useState(() => loadClubBroadcast())
   const [teams, setTeams] = useState<ClubTeam[]>(() =>
     supabaseEnabled ? [] : loadTeams(),
   )
@@ -129,8 +136,8 @@ export function CommunityPage({
   )
   const [membersLoading, setMembersLoading] = useState(supabaseEnabled)
   const [membersError, setMembersError] = useState('')
-  const openRoles = loadOpenRoles()
-  const upcoming = loadUpcomingEvents()
+  const [openRoles, setOpenRoles] = useState(() => loadOpenRoles())
+  const [upcoming, setUpcoming] = useState(() => loadUpcomingEvents())
   const nextOpenEvent = upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null)
   const [expandedMemberLists, setExpandedMemberLists] = useState<Record<string, boolean>>({})
@@ -140,14 +147,12 @@ export function CommunityPage({
     e.target.value = ''
     if (!file || !isAdmin) return
     try {
+      setMembersError('')
       const dataUrl = await resizeMemberPhotoToDataUrl(file)
-      setTeamMembers((prev) => {
-        const next = prev.map((m) => (m.id === memberId ? { ...m, photoUrl: dataUrl } : m))
-        saveTeamMembers(next)
-        return next
-      })
-    } catch {
-      // ignore invalid file
+      const next = await updateCommunityMemberPhoto(memberId, dataUrl, teamMembers)
+      setTeamMembers(next)
+    } catch (caught) {
+      setMembersError(caught instanceof Error ? caught.message : 'Could not update member photo.')
     }
   }
 
@@ -193,9 +198,45 @@ export function CommunityPage({
       void refreshRoster()
     })
 
+    const refreshSettings = async () => {
+      if (!supabaseEnabled) {
+        if (active) {
+          setRecruitment(loadRecruitmentConfig())
+          setBroadcast(loadClubBroadcast())
+          setOpenRoles(loadOpenRoles())
+          setUpcoming(loadUpcomingEvents())
+        }
+        return
+      }
+      try {
+        const [bundle, eventsCatalog] = await Promise.all([
+          fetchAllSiteSettings(),
+          fetchPublicEvents().catch(() => null),
+        ])
+        if (!active) return
+        if (bundle?.recruitment_config) setRecruitment(bundle.recruitment_config)
+        if (bundle?.club_broadcast) setBroadcast(bundle.club_broadcast)
+        if (bundle?.open_roles) setOpenRoles(bundle.open_roles)
+        if (eventsCatalog?.upcoming) setUpcoming(eventsCatalog.upcoming)
+      } catch {
+        // keep local fallback on transient network error
+      }
+    }
+
+    void refreshSettings()
+    const unsubSettings = subscribeToSiteSettings(() => {
+      void refreshSettings()
+    })
+    const onLocalSettings = () => {
+      void refreshSettings()
+    }
+    window.addEventListener(SITE_SETTINGS_UPDATED_EVENT, onLocalSettings)
+
     return () => {
       active = false
       unsubscribe()
+      unsubSettings()
+      window.removeEventListener(SITE_SETTINGS_UPDATED_EVENT, onLocalSettings)
     }
   }, [supabaseEnabled])
 
@@ -277,6 +318,7 @@ export function CommunityPage({
     e.preventDefault()
     if (!newsEmail.trim()) return
     addNewsletterSubscriber(newsEmail, newsInterest)
+    void submitNewsletterToSupabase(newsEmail, newsInterest).catch(() => {})
     setNewsEmail('')
     setNewsDone(true)
   }

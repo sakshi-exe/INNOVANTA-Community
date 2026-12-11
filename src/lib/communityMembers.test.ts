@@ -12,6 +12,7 @@ describe('public community member mapping', () => {
       is_leader: false,
       leadership_role: null,
       status: 'Active',
+      photo_url: 'https://example.org/avatar.jpg',
     }
     const row = {
       ...safeRow,
@@ -34,5 +35,6 @@ describe('public community member mapping', () => {
     expect(member).not.toHaveProperty('cohort')
     expect(member).not.toHaveProperty('linkedin')
     expect(member.name).toBe('Public Member')
+    expect(member.photoUrl).toBe('https://example.org/avatar.jpg')
   })
 })

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { CheckCircle2, FileText, Mail, ShieldCheck, Smartphone, User } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { useAuth } from '../auth/AuthProvider'
@@ -8,6 +8,8 @@ import {
   loadSubmissions,
 } from '../lib/clubStore'
 import { loadEnquiries } from '../lib/formSecurity'
+import { fetchEventRegistrations, fetchPublicEvents } from '../lib/publicData'
+import { fetchProjectSubmissionsFromSupabase } from '../lib/siteSettings'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
 import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
 import './AccountSection.css'
@@ -87,13 +89,54 @@ export function AccountSection({ user }: AccountSectionProps) {
   const [phoneSuccess, setPhoneSuccess] = useState('')
   const [phoneKey, setPhoneKey] = useState(0)
 
+  const [remoteSubmissions, setRemoteSubmissions] = useState<ReturnType<typeof loadSubmissions> | null>(null)
+  const [remoteRegistrations, setRemoteRegistrations] = useState<
+    { id: string; eventName: string; ticketCode: string; registeredAt: string; status: string }[] | null
+  >(null)
+
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !user.email.trim()) return
+    let active = true
+    const cleanEmail = user.email.trim().toLowerCase()
+    void Promise.all([
+      fetchProjectSubmissionsFromSupabase().catch(() => null),
+      fetchEventRegistrations().catch(() => null),
+      fetchPublicEvents().catch(() => null),
+    ]).then(([subs, regs, eventsCatalog]) => {
+      if (!active) return
+      if (subs) {
+        setRemoteSubmissions(subs.filter((s) => s.proposerEmail.trim().toLowerCase() === cleanEmail))
+      }
+      if (regs) {
+        const eventsById = new Map<string, string>()
+        for (const ev of eventsCatalog?.upcoming ?? []) eventsById.set(ev.id, ev.name)
+        for (const ev of eventsCatalog?.past ?? []) eventsById.set(ev.id, ev.name)
+        setRemoteRegistrations(
+          regs
+            .filter((r) => r.attendee_email.trim().toLowerCase() === cleanEmail)
+            .map((r) => ({
+              id: r.id,
+              eventName: eventsById.get(r.event_id) ?? 'INNOVANTA Event',
+              ticketCode: r.ticket_code,
+              registeredAt: r.registered_at,
+              status: r.status === 'checked_in' ? 'Checked in' : 'Confirmed',
+            })),
+        )
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [user.email])
+
   const submittedForms = useMemo<SubmittedFormEntry[]>(() => {
     const cleanEmail = user.email.trim().toLowerCase()
     if (!cleanEmail) return []
 
     const entries: SubmittedFormEntry[] = []
 
-    for (const sub of loadSubmissions()) {
+    const subsSource = remoteSubmissions ?? loadSubmissions()
+    for (const sub of subsSource) {
       if (sub.proposerEmail.trim().toLowerCase() === cleanEmail) {
         entries.push({
           id: `sub-${sub.id}`,
@@ -105,15 +148,27 @@ export function AccountSection({ user }: AccountSectionProps) {
       }
     }
 
-    for (const att of loadAttendees()) {
-      if (att.email.trim().toLowerCase() === cleanEmail) {
+    if (remoteRegistrations) {
+      for (const reg of remoteRegistrations) {
         entries.push({
-          id: `att-${att.id}`,
+          id: `att-${reg.id}`,
           formType: 'Event Registration',
-          title: att.eventName,
-          meta: `Pass ${att.ticketCode} · ${new Date(att.registeredAt).toLocaleDateString()}`,
-          status: att.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed',
+          title: reg.eventName,
+          meta: `Pass ${reg.ticketCode} · ${new Date(reg.registeredAt).toLocaleDateString()}`,
+          status: reg.status,
         })
+      }
+    } else {
+      for (const att of loadAttendees()) {
+        if (att.email.trim().toLowerCase() === cleanEmail) {
+          entries.push({
+            id: `att-${att.id}`,
+            formType: 'Event Registration',
+            title: att.eventName,
+            meta: `Pass ${att.ticketCode} · ${new Date(att.registeredAt).toLocaleDateString()}`,
+            status: att.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed',
+          })
+        }
       }
     }
 
@@ -142,7 +197,7 @@ export function AccountSection({ user }: AccountSectionProps) {
     }
 
     return entries
-  }, [user.email])
+  }, [remoteRegistrations, remoteSubmissions, user.email])
 
   const toggleInterest = (topic: string) => {
     setProfileError('')
