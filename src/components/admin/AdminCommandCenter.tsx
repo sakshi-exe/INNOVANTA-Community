@@ -32,7 +32,7 @@ import {
   generateTicketCode,
   type Attendee,
 } from '../../data/attendees'
-import { communityDepartments } from '../../data/communityDepartments'
+import { communityDepartments, type OpenRole } from '../../data/communityDepartments'
 import {
   defaultPastEvents,
   defaultUpcomingEvents,
@@ -69,6 +69,8 @@ import {
   loadAuditLog,
   loadClubBroadcast,
   loadEventOpsMap,
+  loadNewsletterSubscribers,
+  loadOpenRoles,
   loadOpportunities,
   loadPastEvents,
   loadProjects,
@@ -79,8 +81,11 @@ import {
   loadUpcomingEvents,
   loadWebhookConfig,
   saveAttendees,
+  saveAuditLog,
   saveClubBroadcast,
   saveEventOpsMap,
+  saveNewsletterSubscribers,
+  saveOpenRoles,
   saveOpportunities,
   savePastEvents,
   saveProjects,
@@ -96,6 +101,7 @@ import {
   type ClubTeamMember,
   type EventBudgetItem,
   type EventOpsData,
+  type NewsletterSubscriber,
   type RecruitmentConfig,
   type WebhookConfig,
 } from '../../lib/clubStore'
@@ -256,6 +262,8 @@ export function AdminCommandCenter() {
   const [broadcast, setBroadcast] = useState<ClubBroadcast>(loadClubBroadcast)
   const [recruitment, setRecruitment] = useState<RecruitmentConfig>(loadRecruitmentConfig)
   const [opportunities, setOpportunities] = useState<OpportunityListing[]>(loadOpportunities)
+  const [openRoles, setOpenRoles] = useState<OpenRole[]>(loadOpenRoles)
+  const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>(loadNewsletterSubscribers)
   const [teams, setTeams] = useState<ClubTeam[]>(() =>
     isSupabaseConfigured() ? [] : loadTeams(),
   )
@@ -665,6 +673,26 @@ export function AdminCommandCenter() {
     notify(`Removed "${name}"`, 'Events', `Deleted event: ${name}`)
   }
 
+  const removePastEvent = (id: string, name: string) => {
+    if (!window.confirm(`Delete past event "${name}" and all its gallery photos?`)) return
+    const next = past.filter((p) => p.id !== id)
+    setPast(next)
+    savePastEvents(next)
+    notify(`Removed past event "${name}"`, 'Events', `Deleted past event: ${name}`)
+  }
+
+  const removePastEventPhoto = (eventId: string, photoId: string, label: string) => {
+    if (!window.confirm(`Delete photo "${label}" from gallery?`)) return
+    const next = past.map((item) =>
+      item.id === eventId
+        ? { ...item, media: (item.media ?? []).filter((m) => m.id !== photoId) }
+        : item,
+    )
+    setPast(next)
+    savePastEvents(next)
+    notify(`Removed gallery photo "${label}"`, 'Events', `Deleted gallery photo: ${label}`)
+  }
+
   const handleAddGalleryPhoto = (e: FormEvent) => {
     e.preventDefault()
     if (!galleryEventId || !galleryUrl.trim()) return
@@ -770,6 +798,22 @@ export function AdminCommandCenter() {
     notify(`Archived proposal "${title}"`, 'Projects', `Archived proposal: ${title}`)
   }
 
+  const removeSubmission = (id: string, title: string) => {
+    if (!window.confirm(`Delete proposal "${title}"?`)) return
+    const nextSubs = submissions.filter((s) => s.id !== id)
+    setSubmissions(nextSubs)
+    saveSubmissions(nextSubs)
+    notify(`Deleted proposal "${title}"`, 'Projects', `Deleted proposal: ${title}`)
+  }
+
+  const removeProject = (id: string, title: string) => {
+    if (!window.confirm(`Delete project "${title}" from the catalog?`)) return
+    const next = projects.filter((p) => p.id !== id)
+    setProjects(next)
+    saveProjects(next)
+    notify(`Deleted project "${title}"`, 'Projects', `Deleted project: ${title}`)
+  }
+
   const cycleProjectStatus = (id: string) => {
     const next = projects.map((p) =>
       p.id === id ? { ...p, status: NEXT_PROJECT_STATUS[p.status] } : p,
@@ -822,6 +866,41 @@ export function AdminCommandCenter() {
     setOpportunities(next)
     saveOpportunities(next)
     notify(`Removed "${title}"`, 'Opportunities', `Deleted opportunity: ${title}`)
+  }
+
+  const removeAttendee = (id: string, name: string) => {
+    if (!window.confirm(`Delete attendee pass for "${name}"?`)) return
+    const next = attendees.filter((a) => a.id !== id)
+    setAttendees(next)
+    saveAttendees(next)
+    notify(`Removed attendee "${name}"`, 'Check-In', `Deleted attendee: ${name}`)
+  }
+
+  const removeOpenRole = (id: string, roleTitle: string) => {
+    if (!window.confirm(`Delete open position "${roleTitle}"?`)) return
+    const next = openRoles.filter((r) => r.id !== id)
+    setOpenRoles(next)
+    saveOpenRoles(next)
+    notify(`Removed open role "${roleTitle}"`, 'Club', `Deleted open role: ${roleTitle}`)
+  }
+
+  const removeSubscriber = (email: string) => {
+    if (!window.confirm(`Remove subscriber "${email}"?`)) return
+    const next = subscribers.filter((s) => s.email !== email)
+    setSubscribers(next)
+    saveNewsletterSubscribers(next)
+    notify(`Removed subscriber ${email}`, 'Club', `Deleted subscriber: ${email}`)
+  }
+
+  const removeAuditEntry = (id: string) => {
+    const next = saveAuditLog(auditLog.filter((entry) => entry.id !== id))
+    setAuditLog(next)
+  }
+
+  const clearAuditHistory = () => {
+    if (!window.confirm(`Clear all ${auditLog.length} admin activity log entries?`)) return
+    const next = saveAuditLog([])
+    setAuditLog(next)
   }
 
   const handleCheckInByCode = async (code: string): Promise<Attendee> => {
@@ -1931,6 +2010,14 @@ export function AdminCommandCenter() {
                           ))}
                         </select>
                       </label>
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={clearAuditHistory}
+                        title="Delete all audit history entries"
+                      >
+                        <Trash2 size={14} /> Clear history
+                      </button>
                     </div>
                     <div className="studio-audit-list studio-audit-scroll">
                       {auditLog
@@ -1977,7 +2064,17 @@ export function AdminCommandCenter() {
                                   </small>
                                 </div>
                               </div>
-                              <span className="studio-audit-ttl">{retentionLabel}</span>
+                              <div className="studio-item-actions">
+                                <span className="studio-audit-ttl">{retentionLabel}</span>
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  aria-label={`Delete audit entry ${entry.action}`}
+                                  onClick={() => removeAuditEntry(entry.id)}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
                             </div>
                           )
                         })}
@@ -1985,6 +2082,35 @@ export function AdminCommandCenter() {
                   </>
                 )}
               </CollapsiblePanel>
+
+              {subscribers.length > 0 && (
+                <CollapsiblePanel
+                  eyebrow={`DISPATCH LIST (${subscribers.length})`}
+                  title="Newsletter & Community Subscribers"
+                  summary={`${subscribers.length} subscribed`}
+                  icon={<Users size={17} className="studio-accent-icon" />}
+                  style={{ marginTop: 18 }}
+                >
+                  <div className="studio-item-list" style={{ marginTop: 12 }}>
+                    {subscribers.map((sub) => (
+                      <div key={sub.email} className="studio-item-row">
+                        <div>
+                          <strong>{sub.email}</strong>
+                          <small>{sub.interest || 'All Teams'} · {new Date(sub.subscribedAt).toLocaleDateString()}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Delete subscriber ${sub.email}`}
+                          onClick={() => removeSubscriber(sub.email)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </CollapsiblePanel>
+              )}
 
               {/* Authorized Admins */}
               <CollapsiblePanel
@@ -2169,6 +2295,51 @@ export function AdminCommandCenter() {
                       </button>
                     </div>
                   </form>
+
+                  <div className="studio-subform" style={{ marginTop: 16 }}>
+                    <span className="eyebrow">PAST EVENTS &amp; GALLERY ({past.length})</span>
+                    {past.length === 0 ? (
+                      <p className="studio-muted">No past events in archive.</p>
+                    ) : (
+                      <div className="studio-item-list" style={{ marginTop: 8 }}>
+                        {past.map((p) => (
+                          <div key={p.id} className="studio-item-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                              <div>
+                                <strong>{p.name} <span className="ticket-pill">{(p.media ?? []).length} media</span></strong>
+                                <small>{p.date} · {p.venue}</small>
+                              </div>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label={`Delete past event ${p.name}`}
+                                onClick={() => removePastEvent(p.id, p.name)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                            {(p.media ?? []).length > 0 && (
+                              <div className="studio-item-list">
+                                {(p.media ?? []).map((media) => (
+                                  <div key={media.id} className="studio-item-row" style={{ padding: '6px 10px' }}>
+                                    <small>{media.title || media.caption || media.id} ({media.type})</small>
+                                    <button
+                                      type="button"
+                                      className="icon-button"
+                                      aria-label={`Delete photo ${media.title || media.id}`}
+                                      onClick={() => removePastEventPhoto(p.id, media.id, media.title || media.id)}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -2329,13 +2500,23 @@ export function AdminCommandCenter() {
                         <strong>{att.name} <span className="ticket-pill">{att.ticketCode}</span></strong>
                         <small>{att.email} · {att.eventName}</small>
                       </div>
-                      <button
-                        type="button"
-                        className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                        onClick={() => void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN')}
-                      >
-                        {att.status === 'CHECKED_IN' ? 'Checked in (Undo)' : 'Check in'}
-                      </button>
+                      <div className="studio-item-actions">
+                        <button
+                          type="button"
+                          className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
+                          onClick={() => void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN')}
+                        >
+                          {att.status === 'CHECKED_IN' ? 'Checked in (Undo)' : 'Check in'}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Delete attendee ${att.name}`}
+                          onClick={() => removeAttendee(att.id, att.name)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2381,16 +2562,26 @@ export function AdminCommandCenter() {
                           <strong>{sub.title} <span className="ticket-pill">{sub.reviewStatus}</span></strong>
                           <small>{sub.proposerName} · {sub.kind}</small>
                         </div>
-                        {sub.reviewStatus === 'Pending' && (
-                          <div className="studio-item-actions">
-                            <button type="button" className="solid-button" onClick={() => approveSubmission(sub)}>
-                              Approve
-                            </button>
-                            <button type="button" className="outline-button" onClick={() => archiveSubmission(sub.id, sub.title)}>
-                              Archive
-                            </button>
-                          </div>
-                        )}
+                        <div className="studio-item-actions">
+                          {sub.reviewStatus === 'Pending' && (
+                            <>
+                              <button type="button" className="solid-button" onClick={() => approveSubmission(sub)}>
+                                Approve
+                              </button>
+                              <button type="button" className="outline-button" onClick={() => archiveSubmission(sub.id, sub.title)}>
+                                Archive
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`Delete proposal ${sub.title}`}
+                            onClick={() => removeSubmission(sub.id, sub.title)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2440,9 +2631,19 @@ export function AdminCommandCenter() {
                           <strong>{p.title}</strong>
                           <small>{p.track || 'General'}</small>
                         </div>
-                        <button type="button" className="outline-button" onClick={() => cycleProjectStatus(p.id)}>
-                          {p.status}
-                        </button>
+                        <div className="studio-item-actions">
+                          <button type="button" className="outline-button" onClick={() => cycleProjectStatus(p.id)}>
+                            {p.status}
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`Delete project ${p.title}`}
+                            onClick={() => removeProject(p.id, p.title)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2711,6 +2912,35 @@ export function AdminCommandCenter() {
                 )}
               </CollapsiblePanel>
 
+              {subscribers.length > 0 && (
+                <CollapsiblePanel
+                  eyebrow={`DISPATCH LIST (${subscribers.length})`}
+                  title="Newsletter & Community Subscribers"
+                  summary={`${subscribers.length} subscribed`}
+                  icon={<Users size={17} className="studio-accent-icon" />}
+                  style={{ marginTop: 18 }}
+                >
+                  <div className="studio-item-list" style={{ marginTop: 12 }}>
+                    {subscribers.map((sub) => (
+                      <div key={sub.email} className="studio-item-row">
+                        <div>
+                          <strong>{sub.email}</strong>
+                          <small>{sub.interest || 'All Teams'} · {new Date(sub.subscribedAt).toLocaleDateString()}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Delete subscriber ${sub.email}`}
+                          onClick={() => removeSubscriber(sub.email)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </CollapsiblePanel>
+              )}
+
               <CollapsiblePanel
                 eyebrow={`MANAGE TEAMS (${teams.length})`}
                 title="Create, Rename & Organize Teams"
@@ -2752,6 +2982,35 @@ export function AdminCommandCenter() {
                   </p>
                 )}
               </CollapsiblePanel>
+
+              {subscribers.length > 0 && (
+                <CollapsiblePanel
+                  eyebrow={`DISPATCH LIST (${subscribers.length})`}
+                  title="Newsletter & Community Subscribers"
+                  summary={`${subscribers.length} subscribed`}
+                  icon={<Users size={17} className="studio-accent-icon" />}
+                  style={{ marginTop: 18 }}
+                >
+                  <div className="studio-item-list" style={{ marginTop: 12 }}>
+                    {subscribers.map((sub) => (
+                      <div key={sub.email} className="studio-item-row">
+                        <div>
+                          <strong>{sub.email}</strong>
+                          <small>{sub.interest || 'All Teams'} · {new Date(sub.subscribedAt).toLocaleDateString()}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Delete subscriber ${sub.email}`}
+                          onClick={() => removeSubscriber(sub.email)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </CollapsiblePanel>
+              )}
 
               <div className="studio-team-summary-grid">
                 {teams
@@ -3182,6 +3441,37 @@ export function AdminCommandCenter() {
                   )}
                 </div>
               </div>
+
+              <CollapsiblePanel
+                eyebrow={`VACANT POSITIONS (${openRoles.length})`}
+                title="Open Roles on Community Page"
+                summary={`${openRoles.length} role${openRoles.length === 1 ? '' : 's'}`}
+                icon={<Users size={17} className="studio-accent-icon" />}
+                style={{ marginTop: 18 }}
+              >
+                {openRoles.length === 0 ? (
+                  <p className="studio-muted" style={{ marginTop: 10 }}>No open roles listed.</p>
+                ) : (
+                  <div className="studio-item-list" style={{ marginTop: 12 }}>
+                    {openRoles.map((role) => (
+                      <div key={role.id} className="studio-item-row">
+                        <div>
+                          <strong>{role.roleTitle} <span className="ticket-pill">{role.department}</span></strong>
+                          <small>{role.skills} · {role.deadline}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Delete open role ${role.roleTitle}`}
+                          onClick={() => removeOpenRole(role.id, role.roleTitle)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CollapsiblePanel>
             </>
           )}
 
