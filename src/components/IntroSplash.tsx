@@ -10,11 +10,21 @@ const INTRO_VIDEO_SRC = '/assets/innovanta-intro.mp4'
 const FALLBACK_LOGO_SRC = '/assets/innovanta-wordmark.png'
 const PLAYBACK_RATE = 2.0
 const FADE_DURATION_MS = 300
-const LOAD_TIMEOUT_MS = 6000
-const FALLBACK_HOLD_MS = 800
+const LOAD_TIMEOUT_MS = 3500
+const FALLBACK_HOLD_MS = 650
+const INTRO_SEEN_KEY = 'innovanta-intro-seen'
 
-// Prevent replaying during client-side navigation or component remounts in the same app session
+// Prevent replaying during client-side navigation or reloads in the same browser tab session
 let hasPlayedIntro = false
+
+function wasIntroSeenInSession(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.sessionStorage.getItem(INTRO_SEEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -24,7 +34,7 @@ function prefersReducedMotion(): boolean {
 }
 
 export const IntroSplash = memo(function IntroSplash({ onComplete }: IntroSplashProps) {
-  const shouldSkipImmediately = hasPlayedIntro || prefersReducedMotion()
+  const shouldSkipImmediately = hasPlayedIntro || wasIntroSeenInSession() || prefersReducedMotion()
   const [phase, setPhase] = useState<IntroPhase>(shouldSkipImmediately ? 'done' : 'playing')
   const [videoFailed, setVideoFailed] = useState(false)
 
@@ -59,6 +69,11 @@ export const IntroSplash = memo(function IntroSplash({ onComplete }: IntroSplash
     if (fadingStartedRef.current) return
     fadingStartedRef.current = true
     hasPlayedIntro = true
+    try {
+      window.sessionStorage.setItem(INTRO_SEEN_KEY, '1')
+    } catch {
+      // ignore storage restrictions
+    }
     delete document.documentElement.dataset.introActive
     clearTimers()
     setPhase('fading')

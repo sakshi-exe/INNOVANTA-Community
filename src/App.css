@@ -1390,7 +1390,7 @@ html.theme-transitioning .pillar-card {
 
 /* Community Page — Minimalist Scoped Typography & Layout */
 .community-team-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.community-team-dropdown { contain: layout style; min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--card) 94%, transparent); overflow: hidden; transition: border-color .2s ease; }
+.community-team-dropdown { contain: layout style; content-visibility: auto; contain-intrinsic-size: auto 76px; min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--card) 94%, transparent); overflow: hidden; transition: border-color .2s ease; }
 .community-team-dropdown.is-open { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.22); }
 .community-team-dropdown-trigger { width: 100%; padding: 18px 20px; border: 0; background: transparent; color: var(--text); text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; transition: background-color .18s ease; }
 .community-team-dropdown-trigger:hover { background: color-mix(in srgb, var(--gold) 6%, transparent); }
