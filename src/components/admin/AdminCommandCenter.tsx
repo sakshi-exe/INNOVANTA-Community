@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { BrandLogo } from '../BrandLogo'
 import {
   Activity,
   AlertTriangle,
@@ -1393,7 +1394,7 @@ export function AdminCommandCenter() {
     <main className="admin-shell">
       <aside className="admin-sidebar">
         <Link className="admin-brand" to="/" aria-label="INNOVANTA home">
-          <img src="/assets/innovanta-logo.png" alt="INNOVANTA" />
+          <BrandLogo variant="symbol" decorative className="admin-sidebar-logo" />
           <span>ADMIN COMMAND CENTER</span>
         </Link>
 
