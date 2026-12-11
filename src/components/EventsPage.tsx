@@ -60,6 +60,7 @@ import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 import { EventPosterVisual } from './EventPosterVisual'
 import { FeatureBoundary } from './FeatureBoundary'
+import { PastEventSlideshow } from './PastEventSlideshow'
 import { TurnstileChallenge } from './TurnstileChallenge'
 import { resolveAdminAccess } from '../auth/identity'
 
@@ -71,6 +72,8 @@ type StatusFilter = 'All' | RegistrationStatus
 
 export function EventsPage({
   PageTitle,
+  isAuthenticated,
+  onRequireLogin,
 }: {
   PageTitle: React.ComponentType<{
     eyebrow: string
@@ -79,9 +82,12 @@ export function EventsPage({
     intro: string
     children?: React.ReactNode
   }>
+  isAuthenticated?: boolean
+  onRequireLogin?: () => void
 }) {
   const supabaseEnabled = isSupabaseConfigured()
   const { profile, user, loading: authLoading, configured, error: authError } = useAuth()
+  const canRegister = isAuthenticated !== undefined ? isAuthenticated : Boolean(user)
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
     if (supabaseEnabled) return defaultUpcomingEvents
     try {
@@ -688,6 +694,20 @@ export function EventsPage({
         </div>
 
         <div className="events-toolbar-actions">
+          <button
+            type="button"
+            className="outline-button"
+            onClick={() => {
+              setTimeline('Past')
+              window.setTimeout(() => {
+                document
+                  .getElementById('past-events')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }, 60)
+            }}
+          >
+            <Camera size={15} strokeWidth={1.5} /> Past events &amp; photos ({past.length})
+          </button>
           {isAdmin && (
             <>
               <button
@@ -721,6 +741,10 @@ export function EventsPage({
           upcoming={upcoming}
           past={past}
           onRegister={(ev) => {
+            if (!canRegister) {
+              onRequireLogin?.()
+              return
+            }
             setIssuedPass(null)
             setRegistrationError('')
             setTurnstileError('')
@@ -837,7 +861,15 @@ export function EventsPage({
 
                 <div className="event-cta-col">
                   {event.status === 'OPEN' ? (
-                    event.registrationUrl && event.registrationUrl !== 'https://forms.gle/' ? (
+                    !canRegister ? (
+                      <button
+                        type="button"
+                        className="solid-button"
+                        onClick={() => onRequireLogin?.()}
+                      >
+                        Log in to register <ArrowRight size={15} strokeWidth={1.5} />
+                      </button>
+                    ) : event.registrationUrl && event.registrationUrl !== 'https://forms.gle/' ? (
                       <a
                         className="solid-button"
                         href={event.registrationUrl}
@@ -888,13 +920,13 @@ export function EventsPage({
         </section>
       )}
 
-      {/* Section 4.3 — Past Events & Highlights */}
+      {/* Section 4.3 — Past Events & Photo Archive */}
       {(timeline === 'All' || timeline === 'Past') && (
-        <section className="events-section-block past-events-block">
+        <section id="past-events" className="events-section-block past-events-block">
           <div className="events-subhead">
             <div>
-              <span className="eyebrow">Archive and impact</span>
-              <h2 className="events-block-title">Past events and highlights</h2>
+              <span className="eyebrow">Past Events &amp; Photo Archive</span>
+              <h2 className="events-block-title">Past events and photos</h2>
             </div>
           </div>
 
@@ -912,6 +944,20 @@ export function EventsPage({
                 </div>
 
                 <p className="past-description">{item.description}</p>
+
+                {item.media.length > 0 && (
+                  <PastEventSlideshow
+                    eventName={item.name}
+                    media={item.media}
+                    onOpenGallery={() =>
+                      setGalleryTarget({
+                        eventId: item.id,
+                        eventName: item.name,
+                        eventDate: item.date,
+                      })
+                    }
+                  />
+                )}
 
                 <div className="past-photo-cta-row">
                   <button

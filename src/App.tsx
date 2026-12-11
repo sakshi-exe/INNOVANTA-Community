@@ -8,6 +8,7 @@ import {
   CheckCircle2, X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
+import { BrandLogo } from './components/BrandLogo'
 import { HeroSection } from './components/HeroSection'
 import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
@@ -94,12 +95,13 @@ import './components/CreativeHeroes.css'
 function Logo() {
   return (
     <Link className="logo" to="/" aria-label="INNOVANTA home">
-      <motion.img
-        src="/assets/innovanta-symbol.png"
-        alt=""
+      <motion.span
+        className="logo-motion"
         whileHover={{ rotate: 8, scale: 1.06 }}
         transition={{ type: 'spring', stiffness: 320, damping: 18 }}
-      />
+      >
+        <BrandLogo variant="symbol" className="logo-brand" decorative />
+      </motion.span>
     </Link>
   )
 }
@@ -476,8 +478,20 @@ function Home() {
   </>
 }
 
-function Events() {
-  return <EventsPage PageTitle={PageTitle} />
+function Events({
+  isAuthenticated,
+  onRequireLogin,
+}: {
+  isAuthenticated?: boolean
+  onRequireLogin?: () => void
+}) {
+  return (
+    <EventsPage
+      PageTitle={PageTitle}
+      isAuthenticated={isAuthenticated}
+      onRequireLogin={onRequireLogin}
+    />
+  )
 }
 
 function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: string; script?: string; title: string; intro: string; children?: React.ReactNode }) {
@@ -1198,15 +1212,16 @@ function AnimatedRoutes({
             <Route
               path="/events"
               element={
-                <ProtectedRoute user={user} loading={authLoading} onOpenLogin={onOpenLogin}>
-                  <FeatureBoundary
-                    feature="events"
-                    title="Events & RSVP paused"
-                    message="Event registration, schedules, and passes are temporarily paused."
-                  >
-                    <Events />
-                  </FeatureBoundary>
-                </ProtectedRoute>
+                <FeatureBoundary
+                  feature="events"
+                  title="Events & RSVP paused"
+                  message="Event registration, schedules, and passes are temporarily paused."
+                >
+                  <Events
+                    isAuthenticated={Boolean(user)}
+                    onRequireLogin={onOpenLogin}
+                  />
+                </FeatureBoundary>
               }
             />
             <Route
@@ -1307,7 +1322,6 @@ function AppShellContent() {
   const location = useLocation()
   const navigate = useNavigate()
   const [introDone, setIntroDone] = useState(false)
-  const [eventsGateDismissed, setEventsGateDismissed] = useState(false)
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -1326,12 +1340,6 @@ function AppShellContent() {
   useEffect(() => {
     return installGlobalErrorCapture()
   }, [])
-
-  useEffect(() => {
-    if (location.pathname !== '/events') {
-      setEventsGateDismissed(false)
-    }
-  }, [location.pathname])
 
   // Show a routed logout warning once, then strip only that key from history
   // state. Replacing the entry (keeping path, search, hash and other state)
@@ -1374,7 +1382,6 @@ function AppShellContent() {
   const isAdmin = adminAccess.allowed
 
   const handleAuthSuccess = () => {
-    setEventsGateDismissed(true)
     setLoginRequested(false)
   }
 
@@ -1399,8 +1406,6 @@ function AppShellContent() {
     setIntroDone(true)
   }, [])
 
-  const isEventsRoute = location.pathname === '/events'
-
   return (
     <>
       <a href="#main-content" className="skip-link">
@@ -1423,12 +1428,11 @@ function AppShellContent() {
           (introDone || !siteFlags.introSplash.enabled) &&
           !supaAuth.loading &&
           !user &&
-          (loginRequested || (isEventsRoute && !eventsGateDismissed))
+          loginRequested
         }
         onSuccess={handleAuthSuccess}
         onSkip={() => {
           setLoginRequested(false)
-          setEventsGateDismissed(true)
         }}
       />
       <ScrollProgressBar />
@@ -1493,7 +1497,6 @@ function AppShellContent() {
           authLoading={supaAuth.loading}
           onOpenLogin={() => {
             setLoginRequested(true)
-            setEventsGateDismissed(false)
           }}
         />
       )}

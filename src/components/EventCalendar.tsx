@@ -151,11 +151,10 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
   const defaultEntry =
     entries.find((e) => e.kind === 'upcoming' && e.event.status === 'OPEN') ?? entries[0]
 
-  const initialDate = defaultEntry ? parseDateKey(defaultEntry.dateKey) : null
-  const [viewYear, setViewYear] = useState(initialDate?.year ?? today.year)
-  const [viewMonth, setViewMonth] = useState(initialDate?.month ?? today.month)
+  const [viewYear, setViewYear] = useState(today.year)
+  const [viewMonth, setViewMonth] = useState(today.month)
   const [direction, setDirection] = useState(1)
-  const [selectedKey, setSelectedKey] = useState<string>(defaultEntry?.dateKey ?? today.dateKey)
+  const [selectedKey, setSelectedKey] = useState<string>(today.dateKey)
 
   useEffect(() => {
     let midnightTimer: number | undefined
@@ -306,35 +305,6 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
             <h2 className="events-block-title">Event calendar</h2>
           </div>
           <LiveClockReadout dateLabel={today.formattedDate} />
-        </div>
-
-        <div className="calendar-quick-jumps">
-          {entries.map((entry) => {
-            const active = selectedKey === entry.dateKey
-            const tone = getBadgeTone(entry).toLowerCase().replace(/\s+/g, '-')
-            const parsed = parseDateKey(entry.dateKey)
-            return (
-              <button
-                key={entry.event.id}
-                type="button"
-                className={`quick-jump-chip ${active ? 'active' : ''}`}
-                onClick={() => jumpToEntry(entry)}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="calendar-chip-active"
-                    className="quick-jump-bg"
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                  />
-                )}
-                <span className={`chip-dot tone-${tone}`} />
-                <span className="quick-jump-date">
-                  {SHORT_MONTHS[parsed.month]} {parsed.day}
-                </span>
-                <span className="quick-jump-label">{entry.event.name}</span>
-              </button>
-            )
-          })}
         </div>
       </div>
 
