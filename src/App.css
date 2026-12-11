@@ -91,7 +91,7 @@ a { color: inherit; text-decoration: none; }
   background: var(--purple);
 }
 
-.navbar { height: 64px; padding: 0 28px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.14); }
+.navbar { height: 64px; padding: 0 28px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.14); }
 .logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; }
 .logo img { width: 48px; height: 48px; object-fit: contain; display: block; background: transparent; border: none; clip-path: inset(18% 0 28% 0); }
 .nav-links { display: flex; align-items: center; justify-content: center; justify-self: center; gap: 2px; min-width: 0; max-width: 100%; overflow: hidden; }
