@@ -173,7 +173,6 @@ export interface Database {
           registration_url?: string | null
           registration_platform?: string | null
           registration_fields?: Json
-          registration_fields?: Json
           poster_tag?: string | null
           poster_image?: string | null
           media?: Json
