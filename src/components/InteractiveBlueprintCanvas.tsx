@@ -46,6 +46,8 @@ export function InteractiveBlueprintCanvas() {
     const trail: TrailPoint[] = []
     const waves: Wave[] = []
     let rafId = 0
+    let cachedRect: DOMRect | null = null
+    let isRunning = false
 
     const pointer = { x: -9999, y: -9999, active: false }
 
@@ -59,13 +61,18 @@ export function InteractiveBlueprintCanvas() {
     }
     let colors = readColors()
 
+    const refreshRect = () => {
+      cachedRect = canvas.getBoundingClientRect()
+    }
+
     const rebuildMesh = () => {
       const parent = canvas.parentElement
       if (!parent) return
       const rect = parent.getBoundingClientRect()
+      cachedRect = rect
       width = rect.width
       height = rect.height
-      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5)
       canvas.width = Math.max(1, Math.floor(width * dpr))
       canvas.height = Math.max(1, Math.floor(height * dpr))
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -83,12 +90,18 @@ export function InteractiveBlueprintCanvas() {
     }
 
     const toLocal = (cx: number, cy: number) => {
-      const rect = canvas.getBoundingClientRect()
+      const rect = cachedRect ?? canvas.getBoundingClientRect()
       return {
         x: cx - rect.left,
         y: cy - rect.top,
         inside: cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom,
       }
+    }
+
+    const wakeLoop = () => {
+      if (reducedMotion || isRunning || document.hidden) return
+      isRunning = true
+      rafId = window.requestAnimationFrame(tick)
     }
 
     const onMouseMove = (e: MouseEvent) => {
@@ -99,6 +112,7 @@ export function InteractiveBlueprintCanvas() {
       if (loc.inside && !reducedMotion) {
         trail.push({ x: loc.x, y: loc.y, life: 1 })
         if (trail.length > 22) trail.shift()
+        wakeLoop()
       }
     }
 
@@ -118,27 +132,36 @@ export function InteractiveBlueprintCanvas() {
         strength: 1,
         color: waves.length % 2 === 0 ? colors.purple : colors.gold,
       })
+      wakeLoop()
     }
 
     const themeObs = new MutationObserver(() => {
       colors = readColors()
+      wakeLoop()
     })
     themeObs.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme'],
     })
 
-    const resizeObs = new ResizeObserver(rebuildMesh)
+    const resizeObs = new ResizeObserver(() => {
+      rebuildMesh()
+      wakeLoop()
+    })
     if (canvas.parentElement) resizeObs.observe(canvas.parentElement)
     rebuildMesh()
 
     window.addEventListener('mousemove', onMouseMove, { passive: true })
     window.addEventListener('click', onClick, { passive: true })
+    window.addEventListener('scroll', refreshRect, { passive: true })
     document.addEventListener('mouseleave', onMouseLeave)
 
     const tick = () => {
+      isRunning = false
+      if (document.hidden) return
       if (document.documentElement.dataset.introActive === 'true') {
         if (!reducedMotion) {
+          isRunning = true
           rafId = window.requestAnimationFrame(tick)
         }
         return
@@ -166,6 +189,7 @@ export function InteractiveBlueprintCanvas() {
 
       // 2. Update elastic mesh points
       const influence = 180
+      let anyMoving = false
       for (let i = 0; i < mesh.length; i++) {
         const p = mesh[i]
         let tx = p.bx
@@ -199,6 +223,9 @@ export function InteractiveBlueprintCanvas() {
         p.vy = (p.vy + (ty - p.y) * 0.16) * 0.74
         p.x += p.vx
         p.y += p.vy
+        if (Math.abs(p.vx) > 0.04 || Math.abs(p.vy) > 0.04 || Math.abs(tx - p.x) > 0.08 || Math.abs(ty - p.y) > 0.08) {
+          anyMoving = true
+        }
       }
 
       // 3. Draw warped blueprint lines (every 3rd sub-step = 72px)
@@ -261,17 +288,19 @@ export function InteractiveBlueprintCanvas() {
         }
       }
 
-      if (!reducedMotion) {
+      if (!reducedMotion && (pointer.active || waves.length > 0 || anyMoving)) {
+        isRunning = true
         rafId = window.requestAnimationFrame(tick)
       }
     }
 
-    rafId = window.requestAnimationFrame(tick)
+    wakeLoop()
 
     return () => {
       window.cancelAnimationFrame(rafId)
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('click', onClick)
+      window.removeEventListener('scroll', refreshRect)
       document.removeEventListener('mouseleave', onMouseLeave)
       resizeObs.disconnect()
       themeObs.disconnect()
