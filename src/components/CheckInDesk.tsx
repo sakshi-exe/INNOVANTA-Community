@@ -120,6 +120,20 @@ export function CheckInDesk({
                 setCameraOpen(false)
                 setCameraError('')
                 stopCamera()
+                setBusyAction('scan')
+                setScanFeedback(null)
+                try {
+                  const attendee = await onCheckInByCode(rawValue)
+                  setScanFeedback({ ok: true, text: `${attendee.name} checked in for ${attendee.eventName}.` })
+                  setTicketInput('')
+                } catch (caught) {
+                  setScanFeedback({
+                    ok: false,
+                    text: caught instanceof Error ? caught.message : 'The scanned ticket could not be checked in.',
+                  })
+                } finally {
+                  setBusyAction('')
+                }
                 return
               }
             } catch {
