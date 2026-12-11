@@ -88,21 +88,28 @@ export async function saveSiteSetting<T>(
   }
 }
 
+let siteSettingsChannelSeq = 0
+
 export function subscribeToSiteSettings(onChange: () => void): () => void {
   if (!isSupabaseConfigured()) return () => {}
-  const channel = getSupabaseClient()
-    .channel('site-settings-sync')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'site_settings' },
-      () => {
-        onChange()
-      },
-    )
-    .subscribe()
+  try {
+    const channelName = `site-settings-sync-${++siteSettingsChannelSeq}`
+    const channel = getSupabaseClient()
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'site_settings' },
+        () => {
+          onChange()
+        },
+      )
+      .subscribe()
 
-  return () => {
-    void getSupabaseClient().removeChannel(channel)
+    return () => {
+      void getSupabaseClient().removeChannel(channel)
+    }
+  } catch {
+    return () => {}
   }
 }
 
