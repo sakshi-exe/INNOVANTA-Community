@@ -3,12 +3,14 @@ export interface ExecutiveMember {
   name: string
   designation: string
   photoUrl: string
-  bio: string
+  email?: string
+  github?: string
   linkedin?: string
 }
 
+/** Neutral placeholder portrait (4:5) used until a real profile photo is set. */
 function makePortraitDataUri(initials: string, accent: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#29211e"/><stop offset="100%" stop-color="#1d1816"/></linearGradient></defs><rect width="320" height="320" fill="url(#g)"/><circle cx="160" cy="118" r="46" fill="none" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.8"/><path d="M78 272c10-48 44-76 82-76s72 28 82 76" fill="none" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.65"/><text x="160" y="132" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="34" font-weight="600" fill="#f3eadc">${initials}</text></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="600" viewBox="0 0 480 600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#29211e"/><stop offset="100%" stop-color="#1d1816"/></linearGradient></defs><rect width="480" height="600" fill="url(#g)"/><circle cx="240" cy="300" r="160" fill="none" stroke="${accent}" stroke-width="1.5" stroke-opacity="0.35"/><circle cx="240" cy="286" r="74" fill="none" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.8"/><path d="M96 600c14-96 70-148 144-148s130 52 144 148" fill="none" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.65"/><text x="240" y="300" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="46" font-weight="600" fill="#f3eadc">${initials}</text></svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
 
@@ -36,53 +38,28 @@ export const corePhilosophy = [
   },
 ] as const
 
+export const founder: ExecutiveMember = {
+  id: 'founder-sakshi-rakhade',
+  name: 'Sakshi Rakhade',
+  designation: 'Founder',
+  photoUrl: makePortraitDataUri('SR', '#d9a34e'),
+}
+
 export const executiveTeam: ExecutiveMember[] = [
   {
-    id: 'exec-sakshi',
-    name: 'Sakshi',
-    designation: 'Founder & Ecosystem Lead',
-    photoUrl: makePortraitDataUri('S', '#d9a34e'),
-    bio: 'Leads INNOVANTA’s strategic direction, cross-campus partnerships, and student-first ecosystem programs.',
-    linkedin: 'https://www.linkedin.com/',
+    id: 'exec-yash-site',
+    name: 'Yash Site',
+    designation: 'General Secretary',
+    photoUrl: makePortraitDataUri('YS', '#d9a34e'),
+    email: 'yashsite9@gmail.com',
+    github: 'https://github.com/Siteyash',
+    linkedin: 'https://www.linkedin.com/in/yash-site-5a52ab375',
   },
   {
-    id: 'exec-monish',
-    name: 'Monish Oswal',
-    designation: 'Co-Founder & Technology Lead',
-    photoUrl: makePortraitDataUri('MO', '#b99be8'),
-    bio: 'Architects INNOVANTA’s engineering platforms, event tooling, and open-source student build infrastructure.',
-    linkedin: 'https://www.linkedin.com/',
-  },
-  {
-    id: 'exec-aarav',
-    name: 'Aarav Mehta',
-    designation: 'Head of Technology & AI',
-    photoUrl: makePortraitDataUri('AM', '#d9a34e'),
-    bio: 'Guides applied AI research, retrieval systems, and technical mentorship across student engineering pods.',
-    linkedin: 'https://www.linkedin.com/',
-  },
-  {
-    id: 'exec-rohan',
-    name: 'Rohan Nair',
-    designation: 'Head of Innovation & Projects',
-    photoUrl: makePortraitDataUri('RN', '#b99be8'),
-    bio: 'Oversees prototype sprints, hardware-software showcases, and peer project scoping check-ins.',
-    linkedin: 'https://www.linkedin.com/',
-  },
-  {
-    id: 'exec-ananya',
-    name: 'Ananya Rao',
-    designation: 'Head of Events & Community',
-    photoUrl: makePortraitDataUri('AR', '#d9a34e'),
-    bio: 'Curates Brew & Build gatherings, speaker salons, and inclusive onboarding experiences for members.',
-    linkedin: 'https://www.linkedin.com/',
-  },
-  {
-    id: 'exec-kabir',
-    name: 'Kabir Verma',
-    designation: 'Head of Research & Knowledge',
-    photoUrl: makePortraitDataUri('KV', '#b99be8'),
-    bio: 'Drives reading circles, technical synthesis notes, and interdisciplinary academic collaborations.',
+    id: 'exec-piyush-sarve',
+    name: 'Piyush Sarve',
+    designation: 'Executive Lead',
+    photoUrl: makePortraitDataUri('PS', '#b99be8'),
   },
 ]
 

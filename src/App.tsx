@@ -13,6 +13,7 @@ import { HeroSection } from './components/HeroSection'
 import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
 import { FeaturedEventsSection } from './components/FeaturedEventsSection'
+import { ExecutiveIdentityCard, FounderIdentityCard } from './components/LeadershipCards'
 const CHUNK_RELOAD_KEY = 'innovanta-chunk-reload-ts'
 
 function isChunkLoadError(error: unknown): boolean {
@@ -115,6 +116,7 @@ import {
   aboutVision,
   corePhilosophy,
   executiveTeam,
+  founder,
   longTermPillars,
   longTermVisionStatement,
 } from './data/about'
@@ -593,34 +595,10 @@ function About() {
           <span className="eyebrow">SECTION 3.4 · EXECUTIVE TEAM</span>
           <h2>Founding &amp; executive leadership</h2>
         </div>
-        <div className="exec-grid">
-          {executiveTeam.map((leader) => (
-            <article key={leader.id} className="exec-card">
-              <div className="exec-card-top">
-                <img
-                  src={leader.photoUrl}
-                  alt={leader.name}
-                  className="exec-avatar"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <div className="exec-identity">
-                  <h3>{leader.name}</h3>
-                  <span className="exec-role">{leader.designation}</span>
-                </div>
-              </div>
-              <p>{leader.bio}</p>
-              {sanitizeHttpUrl(leader.linkedin) && (
-                <a
-                  href={sanitizeHttpUrl(leader.linkedin)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="exec-linkedin"
-                >
-                  LinkedIn Profile <ArrowRight size={13} strokeWidth={1.6} />
-                </a>
-              )}
-            </article>
+        <div className="exec-leadership">
+          <FounderIdentityCard member={founder} />
+          {executiveTeam.map((leader, index) => (
+            <ExecutiveIdentityCard key={leader.id} member={leader} index={index + 2} />
           ))}
         </div>
       </section>
