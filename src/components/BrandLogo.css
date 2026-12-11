@@ -1,3 +1,4 @@
+
 .brand-logo {
   position: relative;
   display: inline-flex;
@@ -12,54 +13,8 @@
 }
 
 .brand-logo--symbol {
-  width: 52px;
+  width: 46px;
   height: 34px;
-  color: var(--text);
-}
-
-.brand-logo__symbol-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-  overflow: visible;
-}
-
-.brand-logo__infinity-group {
-  transform-origin: 50px 32px;
-  animation: innovanta-infinity-breathe 4.4s ease-in-out infinite;
-}
-
-.brand-logo__infinity-flow {
-  stroke-dasharray: 52 178;
-  stroke-dashoffset: 0;
-  opacity: 0.72;
-  animation: innovanta-infinity-flow 2.8s linear infinite;
-}
-
-@keyframes innovanta-infinity-flow {
-  from {
-    stroke-dashoffset: 230;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes innovanta-infinity-breathe {
-  0%,
-  100% {
-    transform: scale(1) rotate(0deg);
-  }
-  50% {
-    transform: scale(1.045) rotate(1.5deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .brand-logo__infinity-group,
-  .brand-logo__infinity-flow {
-    animation: none;
-  }
 }
 
 .brand-logo__img {

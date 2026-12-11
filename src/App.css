@@ -93,7 +93,8 @@ a { color: inherit; text-decoration: none; }
 
 .navbar { height: 64px; padding: 0 28px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.14); }
 .logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; }
-.logo img { width: 48px; height: 48px; object-fit: contain; display: block; background: transparent; border: none; clip-path: inset(18% 0 28% 0); }
+.logo img { width: 48px; height: 48px; object-fit: contain; display: block; background: transparent; border: none; }
+.logo-brand { width: 48px; height: 36px; }
 .nav-links { display: flex; align-items: center; justify-content: center; justify-self: center; gap: 2px; min-width: 0; max-width: 100%; overflow: hidden; }
 .nav-link {
   position: relative;
@@ -497,7 +498,7 @@ main { background:var(--bg); padding-bottom:64px; }
 .founder-seal {
   position:absolute; z-index:3; right:10px; bottom:10px; display:grid; place-items:center;
   width:36px; height:36px; border-radius:50%;
-  border:1px solid rgba(217, 163, 78, .55); background:var(--id-seal-bg); backdrop-filter:blur(6px);
+  border:1px solid rgba(217, 163, 78, .55); background:var(--id-seal-bg);
   font:600 11px var(--mono); letter-spacing:.06em; color:var(--id-seal-ink);
 }
 

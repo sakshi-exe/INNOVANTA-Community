@@ -98,6 +98,7 @@ function IdentityCard({
 }) {
   const reduced = useReducedMotion()
   const cardRef = useRef<HTMLElement>(null)
+  const rectRef = useRef<DOMRect | null>(null)
 
   const pointerX = useMotionValue(0.5)
   const pointerY = useMotionValue(0.5)
@@ -113,14 +114,21 @@ function IdentityCard({
   const glowTop = useTransform(smoothY, (v) => `${v * 100}%`)
   const spotlight = useMotionTemplate`radial-gradient(340px circle at ${glowLeft} ${glowTop}, rgba(217, 163, 78, 0.2), transparent 68%)`
 
+  const handleEnter = () => {
+    if (reduced || !cardRef.current) return
+    rectRef.current = cardRef.current.getBoundingClientRect()
+  }
+
   const handleMove = (event: React.MouseEvent<HTMLElement>) => {
     if (reduced || !cardRef.current) return
-    const rect = cardRef.current.getBoundingClientRect()
+    const rect = rectRef.current ?? cardRef.current.getBoundingClientRect()
+    rectRef.current = rect
     pointerX.set((event.clientX - rect.left) / rect.width)
     pointerY.set((event.clientY - rect.top) / rect.height)
   }
 
   const handleLeave = () => {
+    rectRef.current = null
     pointerX.set(0.5)
     pointerY.set(0.5)
   }
@@ -136,6 +144,7 @@ function IdentityCard({
       <motion.article
         ref={cardRef}
         className="founder-card"
+        onMouseEnter={handleEnter}
         onMouseMove={handleMove}
         onMouseLeave={handleLeave}
         style={{ rotateX, rotateY }}
