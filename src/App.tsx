@@ -100,6 +100,9 @@ import {
   loadClubBroadcast,
   loadOpportunities,
 } from './lib/clubStore'
+import { mapSupabaseOpportunityRow } from './lib/adminSync'
+import { fetchPublicOpportunities } from './lib/publicData'
+import { isSupabaseConfigured } from './lib/supabase'
 import {
   endAuthenticatedSession,
   formatRoleLabel,
@@ -632,6 +635,25 @@ function Projects() {
 
 function Opportunities() {
   const [filter, setFilter] = useState('All')
+  const [opportunitiesList, setOpportunitiesList] = useState(loadOpportunities)
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return
+    let active = true
+    void fetchPublicOpportunities()
+      .then((rows) => {
+        if (active && rows) {
+          setOpportunitiesList(rows.map(mapSupabaseOpportunityRow))
+        }
+      })
+      .catch(() => {
+        // fallback to local list if offline
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const categories = ['All', ...opportunityCategories.map((c) => c.title)]
   const visibleCategories =
     filter === 'All' ? opportunityCategories : opportunityCategories.filter((c) => c.title === filter)
@@ -760,7 +782,7 @@ function Opportunities() {
         </div>
 
         <div className="opp-featured-wrap">
-          {loadOpportunities().map((item, idx) => (
+          {opportunitiesList.map((item, idx) => (
             <article key={item.id} className="past-event-card">
               {idx === 0 && (
                 <div className="opp-banner-frame">

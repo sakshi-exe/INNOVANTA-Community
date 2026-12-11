@@ -32,6 +32,9 @@ import {
 import './ProjectsHero.css'
 import { useAuth } from '../auth/AuthProvider'
 import { resolveAdminAccess } from '../auth/identity'
+import { mapSupabaseProjectRow } from '../lib/adminSync'
+import { fetchPublicProjects } from '../lib/publicData'
+import { isSupabaseConfigured } from '../lib/supabase'
 
 interface ProjectsPageProps {
   Blueprint: React.ComponentType<{ children?: React.ReactNode; className?: string }>
@@ -52,6 +55,23 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
     }
     return defaultProjects
   })
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return
+    let active = true
+    void fetchPublicProjects()
+      .then((rows) => {
+        if (active && rows) {
+          setProjects(rows.map(mapSupabaseProjectRow))
+        }
+      })
+      .catch(() => {
+        // fallback to local projects if offline
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const [submissions, setSubmissions] = useState<ProjectSubmission[]>(() => {
     try {

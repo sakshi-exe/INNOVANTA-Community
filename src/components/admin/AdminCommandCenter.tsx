@@ -118,6 +118,20 @@ import {
 } from '../../lib/communityMembers'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import {
+  createEventInSupabase,
+  createOpportunityInSupabase,
+  createProjectInSupabase,
+  deleteAttendeeInSupabase,
+  deleteEventInSupabase,
+  deleteOpportunityInSupabase,
+  deleteProjectInSupabase,
+  loadAllPublicFromSupabase,
+  updateEventStatusInSupabase,
+  updateOpportunityStatusInSupabase,
+  updateProjectStatusInSupabase,
+} from '../../lib/adminSync'
+import { saveEventMedia } from '../../lib/publicData'
+import {
   resetAllSiteFeatureFlags,
   setSiteFeatureFlag,
   SITE_FEATURE_CATALOG,
@@ -237,6 +251,7 @@ function CollapsiblePanel({
 }
 
 export function AdminCommandCenter() {
+  const { user: authUser } = useAuth()
   const siteFlags = useSiteControl()
   const [siteControlBusyKey, setSiteControlBusyKey] = useState<string | null>(null)
   const siteErrors = useSiteErrors()
@@ -545,6 +560,28 @@ export function AdminCommandCenter() {
   }
 
   useEffect(() => {
+    if (!supabaseReady) return
+    let active = true
+    void loadAllPublicFromSupabase()
+      .then((catalog) => {
+        if (!active || !catalog) return
+        setUpcoming(catalog.upcoming)
+        setPast(catalog.past)
+        setProjects(catalog.projects)
+        setOpportunities(catalog.opportunities)
+        setAttendees(catalog.attendees)
+      })
+      .catch((caught) => {
+        if (active) {
+          setToast(caught instanceof Error ? caught.message : 'Failed to load live Supabase catalog')
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [supabaseReady])
+
+  useEffect(() => {
     let active = true
     void syncSharedAuditLogs().then((entries) => {
       if (active) setAuditLog(entries)
@@ -593,10 +630,10 @@ export function AdminCommandCenter() {
   const pendingProposals = submissions.filter((s) => s.reviewStatus === 'Pending').length
   const checkedInCount = attendees.filter((a) => a.status === 'CHECKED_IN').length
 
-  const handleCreateEvent = (e: FormEvent) => {
+  const handleCreateEvent = async (e: FormEvent) => {
     e.preventDefault()
     if (!evName.trim() || !evDate.trim()) return
-    const created: UpcomingEvent = {
+    const draft: UpcomingEvent = {
       id: `evt-${Date.now()}`,
       name: evName.trim(),
       category: 'Community',
@@ -612,18 +649,25 @@ export function AdminCommandCenter() {
       posterImage: evPosterImage.trim() || undefined,
       registrationPlatform: 'Official Registration Portal',
     }
-    const next = [created, ...upcoming]
-    setUpcoming(next)
-    saveUpcomingEvents(next)
-    setEvName('')
-    setEvDate('')
-    setEvCalDate('')
-    setEvTime('')
-    setEvVenue('')
-    setEvDeadline('')
-    setEvPosterImage('')
-    setEvDesc('')
-    notify(`Published "${created.name}" to Events`, 'Events', `Created event: ${created.name}`)
+    try {
+      const created = supabaseReady
+        ? await createEventInSupabase(draft, authUser?.id)
+        : draft
+      const next = [created, ...upcoming]
+      setUpcoming(next)
+      saveUpcomingEvents(next)
+      setEvName('')
+      setEvDate('')
+      setEvCalDate('')
+      setEvTime('')
+      setEvVenue('')
+      setEvDeadline('')
+      setEvPosterImage('')
+      setEvDesc('')
+      notify(`Published "${created.name}" to Events`, 'Events', `Created event: ${created.name}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to publish event to Supabase')
+    }
   }
 
   const handleBannerUpload = async (file: File) => {
@@ -639,69 +683,106 @@ export function AdminCommandCenter() {
     }
   }
 
-  const cycleEventStatus = (id: string) => {
-    const next = upcoming.map((ev) =>
-      ev.id === id ? { ...ev, status: NEXT_EVENT_STATUS[ev.status] } : ev,
-    )
-    setUpcoming(next)
-    saveUpcomingEvents(next)
-    const target = next.find((e) => e.id === id)
-    if (target) {
-      notify(
-        `${target.name} → ${target.status}`,
-        'Events',
-        `Changed ${target.name} status to ${target.status}`,
+  const cycleEventStatus = async (id: string) => {
+    const current = upcoming.find((ev) => ev.id === id)
+    if (!current) return
+    const nextStatus = NEXT_EVENT_STATUS[current.status]
+    try {
+      if (supabaseReady) {
+        await updateEventStatusInSupabase(id, nextStatus)
+      }
+      const next = upcoming.map((ev) =>
+        ev.id === id ? { ...ev, status: nextStatus } : ev,
       )
+      setUpcoming(next)
+      saveUpcomingEvents(next)
+      notify(
+        `${current.name} → ${nextStatus}`,
+        'Events',
+        `Changed ${current.name} status to ${nextStatus}`,
+      )
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to update event status')
     }
   }
 
-  const removeEvent = (id: string, name: string) => {
+  const removeEvent = async (id: string, name: string) => {
     if (!window.confirm(`Delete "${name}" from upcoming events?`)) return
-    const next = upcoming.filter((e) => e.id !== id)
-    setUpcoming(next)
-    saveUpcomingEvents(next)
-    notify(`Removed "${name}"`, 'Events', `Deleted event: ${name}`)
+    try {
+      if (supabaseReady) {
+        await deleteEventInSupabase(id)
+      }
+      const next = upcoming.filter((e) => e.id !== id)
+      setUpcoming(next)
+      saveUpcomingEvents(next)
+      notify(`Removed "${name}"`, 'Events', `Deleted event: ${name}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to delete event')
+    }
   }
 
-  const removePastEvent = (id: string, name: string) => {
+  const removePastEvent = async (id: string, name: string) => {
     if (!window.confirm(`Delete past event "${name}" and all its gallery photos?`)) return
-    const next = past.filter((p) => p.id !== id)
-    setPast(next)
-    savePastEvents(next)
-    notify(`Removed past event "${name}"`, 'Events', `Deleted past event: ${name}`)
+    try {
+      if (supabaseReady) {
+        await deleteEventInSupabase(id)
+      }
+      const next = past.filter((p) => p.id !== id)
+      setPast(next)
+      savePastEvents(next)
+      notify(`Removed past event "${name}"`, 'Events', `Deleted past event: ${name}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to delete past event')
+    }
   }
 
-  const removePastEventPhoto = (eventId: string, photoId: string, label: string) => {
+  const removePastEventPhoto = async (eventId: string, photoId: string, label: string) => {
     if (!window.confirm(`Delete photo "${label}" from gallery?`)) return
-    const next = past.map((item) =>
-      item.id === eventId
-        ? { ...item, media: (item.media ?? []).filter((m) => m.id !== photoId) }
-        : item,
-    )
-    setPast(next)
-    savePastEvents(next)
-    notify(`Removed gallery photo "${label}"`, 'Events', `Deleted gallery photo: ${label}`)
+    const target = past.find((item) => item.id === eventId)
+    const nextMedia = (target?.media ?? []).filter((m) => m.id !== photoId)
+    try {
+      if (supabaseReady) {
+        await saveEventMedia(eventId, nextMedia)
+      }
+      const next = past.map((item) =>
+        item.id === eventId ? { ...item, media: nextMedia } : item,
+      )
+      setPast(next)
+      savePastEvents(next)
+      notify(`Removed gallery photo "${label}"`, 'Events', `Deleted gallery photo: ${label}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to delete gallery photo')
+    }
   }
 
-  const handleAddGalleryPhoto = (e: FormEvent) => {
+  const handleAddGalleryPhoto = async (e: FormEvent) => {
     e.preventDefault()
     if (!galleryEventId || !galleryUrl.trim()) return
-    const next = past.map((item) => {
-      if (item.id !== galleryEventId) return item
-      const newPhoto = {
-        id: `photo-${Date.now()}`,
-        type: 'photo' as const,
-        url: galleryUrl.trim(),
-        title: galleryCaption.trim() || item.name,
-        caption: galleryCaption.trim() || `${item.name} moment`,
+    const target = past.find((item) => item.id === galleryEventId)
+    if (!target) return
+    const newPhoto = {
+      id: `photo-${Date.now()}`,
+      type: 'photo' as const,
+      url: galleryUrl.trim(),
+      title: galleryCaption.trim() || target.name,
+      caption: galleryCaption.trim() || `${target.name} moment`,
+    }
+    const nextMedia = [newPhoto, ...(target.media ?? [])]
+    try {
+      if (supabaseReady) {
+        await saveEventMedia(galleryEventId, nextMedia)
       }
-      return { ...item, media: [newPhoto, ...(item.media ?? [])] }
-    })
-    setPast(next)
-    savePastEvents(next)
-    setGalleryUrl('')
-    setGalleryCaption('')
-    notify('Added photo to Past Events gallery', 'Events', 'Added gallery photo')
+      const next = past.map((item) =>
+        item.id === galleryEventId ? { ...item, media: nextMedia } : item,
+      )
+      setPast(next)
+      savePastEvents(next)
+      setGalleryUrl('')
+      setGalleryCaption('')
+      notify('Added photo to Past Events gallery', 'Events', 'Added gallery photo')
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to add gallery photo')
+    }
   }
 
   const handleSaveBroadcast = (e: FormEvent) => {
@@ -729,10 +810,10 @@ export function AdminCommandCenter() {
     )
   }
 
-  const handleCreateProject = (e: FormEvent) => {
+  const handleCreateProject = async (e: FormEvent) => {
     e.preventDefault()
     if (!projTitle.trim()) return
-    const created: ProjectItem = {
+    const draft: ProjectItem = {
       id: `proj-${Date.now()}`,
       title: projTitle.trim(),
       track: projTrack.trim() || 'Innovation & Projects',
@@ -741,17 +822,24 @@ export function AdminCommandCenter() {
       repoUrl: sanitizeHttpUrl(projRepo),
       contributors: [{ id: `c-${Date.now()}`, name: actor, role: 'Project Lead' }],
     }
-    const next = [created, ...projects]
-    setProjects(next)
-    saveProjects(next)
-    setProjTitle('')
-    setProjSummary('')
-    setProjRepo('')
-    notify(`Added "${created.title}" to Projects`, 'Projects', `Created project: ${created.title}`)
+    try {
+      const created = supabaseReady
+        ? await createProjectInSupabase(draft, authUser?.id)
+        : draft
+      const next = [created, ...projects]
+      setProjects(next)
+      saveProjects(next)
+      setProjTitle('')
+      setProjSummary('')
+      setProjRepo('')
+      notify(`Added "${created.title}" to Projects`, 'Projects', `Created project: ${created.title}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to create project in Supabase')
+    }
   }
 
-  const approveSubmission = (sub: ProjectSubmission) => {
-    const promoted: ProjectItem = {
+  const approveSubmission = async (sub: ProjectSubmission) => {
+    const draft: ProjectItem = {
       id: `proj-${Date.now()}`,
       title: sub.title,
       track: sub.kind || 'Collaboration',
@@ -768,15 +856,22 @@ export function AdminCommandCenter() {
         },
       ],
     }
-    const nextProjects = [promoted, ...projects]
-    const nextSubs = submissions.map((s) =>
-      s.id === sub.id ? { ...s, reviewStatus: 'Approved' as const } : s,
-    )
-    setProjects(nextProjects)
-    saveProjects(nextProjects)
-    setSubmissions(nextSubs)
-    saveSubmissions(nextSubs)
-    notify(`Approved & published "${sub.title}"`, 'Projects', `Approved proposal: ${sub.title}`)
+    try {
+      const promoted = supabaseReady
+        ? await createProjectInSupabase(draft, authUser?.id)
+        : draft
+      const nextProjects = [promoted, ...projects]
+      const nextSubs = submissions.map((s) =>
+        s.id === sub.id ? { ...s, reviewStatus: 'Approved' as const } : s,
+      )
+      setProjects(nextProjects)
+      saveProjects(nextProjects)
+      setSubmissions(nextSubs)
+      saveSubmissions(nextSubs)
+      notify(`Approved & published "${sub.title}"`, 'Projects', `Approved proposal: ${sub.title}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to approve project in Supabase')
+    }
   }
 
   const archiveSubmission = (id: string, title: string) => {
@@ -796,30 +891,44 @@ export function AdminCommandCenter() {
     notify(`Deleted proposal "${title}"`, 'Projects', `Deleted proposal: ${title}`)
   }
 
-  const removeProject = (id: string, title: string) => {
+  const removeProject = async (id: string, title: string) => {
     if (!window.confirm(`Delete project "${title}" from the catalog?`)) return
-    const next = projects.filter((p) => p.id !== id)
-    setProjects(next)
-    saveProjects(next)
-    notify(`Deleted project "${title}"`, 'Projects', `Deleted project: ${title}`)
-  }
-
-  const cycleProjectStatus = (id: string) => {
-    const next = projects.map((p) =>
-      p.id === id ? { ...p, status: NEXT_PROJECT_STATUS[p.status] } : p,
-    )
-    setProjects(next)
-    saveProjects(next)
-    const target = next.find((p) => p.id === id)
-    if (target) {
-      notify(`${target.title} → ${target.status}`, 'Projects', `Project ${target.title} -> ${target.status}`)
+    try {
+      if (supabaseReady) {
+        await deleteProjectInSupabase(id)
+      }
+      const next = projects.filter((p) => p.id !== id)
+      setProjects(next)
+      saveProjects(next)
+      notify(`Deleted project "${title}"`, 'Projects', `Deleted project: ${title}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to delete project')
     }
   }
 
-  const handleCreateOpportunity = (e: FormEvent) => {
+  const cycleProjectStatus = async (id: string) => {
+    const current = projects.find((p) => p.id === id)
+    if (!current) return
+    const nextStatus = NEXT_PROJECT_STATUS[current.status]
+    try {
+      if (supabaseReady) {
+        await updateProjectStatusInSupabase(id, nextStatus)
+      }
+      const next = projects.map((p) =>
+        p.id === id ? { ...p, status: nextStatus } : p,
+      )
+      setProjects(next)
+      saveProjects(next)
+      notify(`${current.title} → ${nextStatus}`, 'Projects', `Project ${current.title} -> ${nextStatus}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to update project status')
+    }
+  }
+
+  const handleCreateOpportunity = async (e: FormEvent) => {
     e.preventDefault()
     if (!oppTitle.trim()) return
-    const created: OpportunityListing = {
+    const draft: OpportunityListing = {
       id: `opp-${Date.now()}`,
       title: oppTitle.trim(),
       organization: oppOrg.trim() || 'INNOVANTA Partner',
@@ -830,40 +939,71 @@ export function AdminCommandCenter() {
       applicationUrl: sanitizeHttpUrl(oppUrl) ?? null,
       status: 'open',
     }
-    const next = [created, ...opportunities]
-    setOpportunities(next)
-    saveOpportunities(next)
-    setOppTitle('')
-    setOppOrg('')
-    setOppDeadline('')
-    setOppUrl('')
-    setOppDesc('')
-    notify(`Published opportunity "${created.title}"`, 'Opportunities', `Added opportunity: ${created.title}`)
+    try {
+      const created = supabaseReady
+        ? await createOpportunityInSupabase(draft, authUser?.id)
+        : draft
+      const next = [created, ...opportunities]
+      setOpportunities(next)
+      saveOpportunities(next)
+      setOppTitle('')
+      setOppOrg('')
+      setOppDeadline('')
+      setOppUrl('')
+      setOppDesc('')
+      notify(`Published opportunity "${created.title}"`, 'Opportunities', `Added opportunity: ${created.title}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to publish opportunity')
+    }
   }
 
-  const cycleOppStatus = (id: string) => {
-    const next = opportunities.map((o) =>
-      o.id === id ? { ...o, status: NEXT_OPP_STATUS[o.status] } : o,
-    )
-    setOpportunities(next)
-    saveOpportunities(next)
-    notify('Updated opportunity status', 'Opportunities', `Cycled status for ${id}`)
+  const cycleOppStatus = async (id: string) => {
+    const current = opportunities.find((o) => o.id === id)
+    if (!current) return
+    const nextStatus = NEXT_OPP_STATUS[current.status]
+    try {
+      if (supabaseReady) {
+        await updateOpportunityStatusInSupabase(id, nextStatus)
+      }
+      const next = opportunities.map((o) =>
+        o.id === id ? { ...o, status: nextStatus } : o,
+      )
+      setOpportunities(next)
+      saveOpportunities(next)
+      notify('Updated opportunity status', 'Opportunities', `Cycled status for ${id}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to update opportunity status')
+    }
   }
 
-  const removeOpportunity = (id: string, title: string) => {
+  const removeOpportunity = async (id: string, title: string) => {
     if (!window.confirm(`Delete opportunity "${title}"?`)) return
-    const next = opportunities.filter((o) => o.id !== id)
-    setOpportunities(next)
-    saveOpportunities(next)
-    notify(`Removed "${title}"`, 'Opportunities', `Deleted opportunity: ${title}`)
+    try {
+      if (supabaseReady) {
+        await deleteOpportunityInSupabase(id)
+      }
+      const next = opportunities.filter((o) => o.id !== id)
+      setOpportunities(next)
+      saveOpportunities(next)
+      notify(`Removed "${title}"`, 'Opportunities', `Deleted opportunity: ${title}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to delete opportunity')
+    }
   }
 
-  const removeAttendee = (id: string, name: string) => {
+  const removeAttendee = async (id: string, name: string) => {
     if (!window.confirm(`Delete attendee pass for "${name}"?`)) return
-    const next = attendees.filter((a) => a.id !== id)
-    setAttendees(next)
-    saveAttendees(next)
-    notify(`Removed attendee "${name}"`, 'Check-In', `Deleted attendee: ${name}`)
+    try {
+      if (supabaseReady) {
+        await deleteAttendeeInSupabase(id)
+      }
+      const next = attendees.filter((a) => a.id !== id)
+      setAttendees(next)
+      saveAttendees(next)
+      notify(`Removed attendee "${name}"`, 'Check-In', `Deleted attendee: ${name}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to delete attendee')
+    }
   }
 
   const removeOpenRole = (id: string, roleTitle: string) => {
