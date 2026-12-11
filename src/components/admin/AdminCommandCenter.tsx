@@ -1483,7 +1483,10 @@ export function AdminCommandCenter() {
               key={id}
               type="button"
               className={tab === id ? 'is-active' : ''}
-              onClick={() => setTab(id)}
+              onClick={() => {
+                setTab(id)
+                window.scrollTo({ top: 0, behavior: 'auto' })
+              }}
             >
               <Icon size={16} strokeWidth={1.6} />
               <span>{label}</span>
