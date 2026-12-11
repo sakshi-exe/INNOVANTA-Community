@@ -146,6 +146,7 @@ import {
 import { sanitizeHttpUrl } from '../../lib/formSecurity'
 import { useAuth } from '../../auth/AuthProvider'
 import { resolveAdminAccess } from '../../auth/identity'
+import { BrandLogo } from '../BrandLogo'
 import { CheckInDesk } from '../CheckInDesk'
 import { AdminDashboard } from './AdminDashboard'
 import './admin.css'
@@ -1472,8 +1473,8 @@ export function AdminCommandCenter() {
     <main className="admin-shell">
       <aside className="admin-sidebar">
         <Link className="admin-brand" to="/" aria-label="INNOVANTA home">
-          <img src="/assets/innovanta-logo.png" alt="INNOVANTA" />
-          <span>ADMIN COMMAND CENTER</span>
+          <BrandLogo variant="full" />
+          <span className="admin-brand-sub">ADMIN COMMAND CENTER</span>
         </Link>
 
         <span className="admin-sidebar-label">OPERATIONS</span>
