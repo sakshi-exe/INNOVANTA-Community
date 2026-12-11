@@ -28,26 +28,20 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
-  defaultAttendees,
   generateTicketCode,
   type Attendee,
 } from '../../data/attendees'
 import { communityDepartments, type OpenRole } from '../../data/communityDepartments'
 import {
-  defaultPastEvents,
-  defaultUpcomingEvents,
   type PastEventHighlight,
   type RegistrationStatus,
   type UpcomingEvent,
 } from '../../data/events'
 import {
-  featuredOpportunities,
   type OpportunityListing,
   type OpportunityStatus,
 } from '../../data/opportunities'
 import {
-  defaultProjects,
-  defaultSubmissions,
   type ProjectItem,
   type ProjectStatus,
   type ProjectSubmission,
@@ -59,11 +53,8 @@ import {
   AUDIT_RETENTION_DAYS,
   AUDIT_RETENTION_MS,
   CLUB_KEYS,
-  defaultBroadcast,
   defaultEventOps,
-  defaultRecruitmentConfig,
   defaultTeamMembers,
-  defaultTeams,
   dispatchClubWebhook,
   loadAttendees,
   loadAuditLog,
@@ -91,8 +82,6 @@ import {
   saveProjects,
   saveRecruitmentConfig,
   saveSubmissions,
-  saveTeamMembers,
-  saveTeams,
   saveUpcomingEvents,
   saveWebhookConfig,
   type AdminAuditEntry,
@@ -1430,33 +1419,6 @@ export function AdminCommandCenter() {
     notify('Downloaded full club JSON backup', 'Club', 'Exported club JSON backup')
   }
 
-  const resetAllLocalClubData = () => {
-    if (!window.confirm('Reset ALL local club data (events, projects, passes, recruitment, opportunities) to defaults?')) {
-      return
-    }
-    setUpcoming(defaultUpcomingEvents)
-    saveUpcomingEvents(defaultUpcomingEvents)
-    setPast(defaultPastEvents)
-    savePastEvents(defaultPastEvents)
-    setProjects(defaultProjects)
-    saveProjects(defaultProjects)
-    setSubmissions(defaultSubmissions)
-    saveSubmissions(defaultSubmissions)
-    setAttendees(defaultAttendees)
-    saveAttendees(defaultAttendees)
-    setBroadcast(defaultBroadcast)
-    saveClubBroadcast(defaultBroadcast)
-    setRecruitment(defaultRecruitmentConfig)
-    saveRecruitmentConfig(defaultRecruitmentConfig)
-    setOpportunities(featuredOpportunities)
-    saveOpportunities(featuredOpportunities)
-    setTeams(defaultTeams)
-    saveTeams(defaultTeams)
-    setTeamMembers(defaultTeamMembers)
-    saveTeamMembers(defaultTeamMembers)
-    notify('Reset all club stores to defaults', 'Club', 'Reset all local club stores')
-  }
-
   const allowedTabs = STUDIO_TABS.filter((t) => {
     if (isSuperAdmin) return true
     if (t.id === 'events' || t.id === 'checkin') return canManageEvents
@@ -1513,24 +1475,6 @@ export function AdminCommandCenter() {
       </aside>
 
       <div className="admin-main">
-        <header className="admin-topbar">
-          <div>
-            <span className="eyebrow">INNOVANTA · ADMIN-ONLY CONTROL ROOM</span>
-            <p>All club updates, event hosting, recruitment, and catalog edits are managed exclusively here.</p>
-          </div>
-          <div className="admin-topbar-actions">
-            <span className="status open">
-              <ShieldCheck size={13} /> Super Admin
-            </span>
-            <button type="button" className="outline-button" onClick={exportFullBackup}>
-              <Copy size={14} /> Export backup
-            </button>
-            <button type="button" className="outline-button" onClick={resetAllLocalClubData}>
-              <RotateCcw size={14} /> Reset defaults
-            </button>
-          </div>
-        </header>
-
         {toast && (
           <div className="admin-toast" role="status">
             <CheckCircle2 size={15} />
