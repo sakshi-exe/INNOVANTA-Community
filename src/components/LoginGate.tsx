@@ -1,18 +1,18 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
-import { PhoneOtpLogin } from './PhoneOtpLogin'
+import { BrandLogo } from './BrandLogo'
 
 interface LoginGateProps {
   open: boolean
   onSuccess: () => void
-  onSkip: () => void
+  onSkip?: () => void
 }
 
 function GoogleMark() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
       <path
         fill="#4285F4"
         d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -33,245 +33,91 @@ function GoogleMark() {
   )
 }
 
-export function LoginGate({ open, onSuccess, onSkip }: LoginGateProps) {
-  const { signIn, signUp, signInWithGoogle, configured } = useAuth()
-  const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+export function LoginGate({ open, onSuccess: _onSuccess, onSkip }: LoginGateProps) {
+  const { signInWithGoogle, configured } = useAuth()
   const [submitting, setSubmitting] = useState(false)
-
-  if (!open) return null
-
-  const switchMode = (next: 'login' | 'signup') => {
-    setMode(next)
-    setError('')
-    setNotice('')
-    if (next === 'signup') setLoginMethod('password')
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setNotice('')
-    const trimmedEmail = email.trim().toLowerCase()
-
-    if (!trimmedEmail) {
-      setError('Please enter your email address.')
-      return
-    }
-    if (!password.trim()) {
-      setError('Please enter your password.')
-      return
-    }
-    if (mode === 'signup' && !name.trim()) {
-      setError('Please enter your full name.')
-      return
-    }
-    if (mode === 'signup' && password.length < 8) {
-      setError('Password must be at least 8 characters.')
-      return
-    }
-
-    setSubmitting(true)
-    try {
-      if (mode === 'signup') {
-        const hasSession = await signUp(name.trim(), trimmedEmail, password)
-        if (!hasSession) {
-          setNotice('Check your inbox for a verification link, then sign in to continue.')
-          setMode('login')
-          return
-        }
-      } else {
-        await signIn(trimmedEmail, password)
-      }
-      onSuccess()
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Authentication failed. Please try again.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
+  const [error, setError] = useState('')
 
   const handleGoogle = async () => {
+    if (submitting) return
     setError('')
-    setNotice('')
+    setSubmitting(true)
     try {
       await signInWithGoogle()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Google sign-in failed. Please try again.')
+      setSubmitting(false)
     }
   }
 
   return (
     <AnimatePresence>
-      <motion.div
-        className="login-gate-backdrop"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.25 }}
-      >
+      {open && (
         <motion.div
-          className="login-gate-card"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Sign in or sign up for INNOVANTA"
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 10 }}
-          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          className="login-gate-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         >
-          <button
-            type="button"
-            className="modal-close"
-            onClick={onSkip}
-            aria-label="Browse without signing in"
+          <motion.div
+            className="login-gate-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Sign in with Google"
+            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
           >
-            <X size={16} strokeWidth={1.5} />
-          </button>
-
-          <div className="login-gate-brand">
-            <img src="/assets/innovanta-symbol.png" alt="INNOVANTA" />
-            <div>
-              <span className="eyebrow">INNOVANTA ecosystem</span>
-              <h2>Manifest · Build · Impact</h2>
-            </div>
-          </div>
-
-          <p className="login-gate-copy">
-            Sign in or create an account to access protected member routes, register for events,
-            and collaborate on projects.
-          </p>
-
-          <div className="auth-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'login'}
-              className={mode === 'login' ? 'active' : ''}
-              onClick={() => switchMode('login')}
-            >
-              Log in
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'signup'}
-              className={mode === 'signup' ? 'active' : ''}
-              onClick={() => switchMode('signup')}
-            >
-              Sign up
-            </button>
-          </div>
-
-          {mode === 'login' && (
-            <div className="auth-method-tabs" role="tablist" aria-label="Login method">
+            {onSkip && (
               <button
                 type="button"
-                role="tab"
-                aria-selected={loginMethod === 'password'}
-                className={loginMethod === 'password' ? 'active' : ''}
-                onClick={() => {
-                  setLoginMethod('password')
-                  setError('')
-                }}
+                className="modal-close"
+                aria-label="Close sign in"
+                onClick={onSkip}
               >
-                Password Login
+                <X size={16} />
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={loginMethod === 'otp'}
-                className={loginMethod === 'otp' ? 'active' : ''}
-                onClick={() => {
-                  setLoginMethod('otp')
-                  setError('')
-                }}
-              >
-                Phone OTP Login
-              </button>
-            </div>
-          )}
+            )}
 
-          {mode === 'login' && loginMethod === 'otp' ? (
-            <PhoneOtpLogin headingVariant="modal" mode="login" onVerified={onSuccess} />
-          ) : (
-            <>
-              <button
-                type="button"
-                className="google-login-btn"
-                onClick={() => void handleGoogle()}
-                disabled={!configured}
-              >
-                <GoogleMark />
-                <span>Continue with Google</span>
-              </button>
-
-              <div className="login-divider">
-                <span>or use email</span>
+            <div className="login-gate-brand">
+              <span className="login-gate-mark">
+                <BrandLogo variant="mark" />
+              </span>
+              <div>
+                <span className="eyebrow">INNOVANTA ecosystem</span>
+                <h2>Manifest · Build · Impact</h2>
               </div>
+            </div>
 
-              <form className="modal-form" onSubmit={(e) => void handleSubmit(e)}>
-                {mode === 'signup' && (
-                  <label>
-                    Full name
-                    <input
-                      required
-                      placeholder="Your full name"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      maxLength={160}
-                    />
-                  </label>
-                )}
+            <p className="login-gate-copy">
+              Sign in with your Google account to register for events, access member routes, and collaborate on projects.
+            </p>
 
-                <label>
-                  Email address
-                  <input
-                    required
-                    type="email"
-                    placeholder="you@domain.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </label>
+            <button
+              type="button"
+              className="google-login-btn"
+              onClick={() => void handleGoogle()}
+              disabled={!configured || submitting}
+            >
+              <GoogleMark />
+              <span>{submitting ? 'Connecting to Google…' : 'Continue with Google'}</span>
+            </button>
 
-                <label>
-                  Password
-                  <input
-                    required
-                    type="password"
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    minLength={mode === 'signup' ? 8 : undefined}
-                  />
-                </label>
+            {!configured && (
+              <p className="auth-error">Google sign-in is unavailable until Supabase is configured.</p>
+            )}
+            {error && <p className="auth-error" role="alert">{error}</p>}
 
-                {!configured && (
-                  <p className="auth-error">Authentication is unavailable until Supabase is configured.</p>
-                )}
-                {notice && <p className="auth-notice auth-success" role="status">{notice}</p>}
-                {error && <p className="auth-error" role="alert">{error}</p>}
-
-                <button type="submit" className="solid-button" disabled={!configured || submitting}>
-                  {submitting ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}{' '}
-                  <ArrowRight size={15} strokeWidth={1.5} />
-                </button>
-              </form>
-            </>
-          )}
-
-          <button type="button" className="login-skip-link" onClick={onSkip}>
-            Browse public pages without signing in
-          </button>
+            {onSkip && (
+              <button type="button" className="login-skip-btn" onClick={onSkip}>
+                Continue browsing without signing in
+              </button>
+            )}
+          </motion.div>
         </motion.div>
-      </motion.div>
+      )}
     </AnimatePresence>
   )
 }

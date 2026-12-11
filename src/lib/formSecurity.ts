@@ -47,6 +47,16 @@ export function sanitizeText(value: string, maxLength: number): string {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const PHONE_RE = /^[+\d()\s.-]{7,20}$/
 
+export function loadEnquiries(): StoredEnquiry[] {
+  try {
+    const raw = localStorage.getItem(ENQUIRIES_KEY)
+    const parsed = raw ? (JSON.parse(raw) as StoredEnquiry[]) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
 export function validateAndSaveEnquiry(
   payload: EnquiryPayload,
 ): { ok: true; record: StoredEnquiry } | { ok: false; error: string } {
