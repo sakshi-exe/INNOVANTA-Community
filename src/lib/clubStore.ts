@@ -72,6 +72,7 @@ export interface ClubTeamMember {
   photoUrl?: string
   linkedin?: string
   github?: string
+  instagram?: string
   phone?: string
   extraFields?: { label: string; value: string }[]
 }
@@ -146,7 +147,7 @@ export const defaultRecruitmentConfig: RecruitmentConfig = {
 
 export function loadOpenRoles(): OpenRole[] {
   const parsed = readJson<OpenRole[]>(CLUB_KEYS.openRoles, defaultOpenRoles)
-  return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultOpenRoles
+  return Array.isArray(parsed) ? parsed : defaultOpenRoles
 }
 
 export function saveOpenRoles(roles: OpenRole[]): void {
@@ -156,6 +157,10 @@ export function saveOpenRoles(roles: OpenRole[]): void {
 export function loadNewsletterSubscribers(): NewsletterSubscriber[] {
   const parsed = readJson<NewsletterSubscriber[]>(CLUB_KEYS.newsletter, [])
   return Array.isArray(parsed) ? parsed : []
+}
+
+export function saveNewsletterSubscribers(subscribers: NewsletterSubscriber[]): void {
+  writeJson(CLUB_KEYS.newsletter, subscribers)
 }
 
 export function addNewsletterSubscriber(email: string, interest: string): NewsletterSubscriber[] {
@@ -259,6 +264,13 @@ export function saveOpportunities(items: OpportunityListing[]): void {
   writeJson(CLUB_KEYS.opportunities, items)
 }
 
+function auditEntrySignature(entry: Pick<AdminAuditEntry, 'actor' | 'actorEmail' | 'area' | 'action'>): string {
+  const actorKey = (entry.actorEmail || entry.actor || '').trim().toLowerCase()
+  const areaKey = (entry.area || '').trim().toLowerCase()
+  const actionKey = (entry.action || '').trim().replace(/\s+/g, ' ').toLowerCase()
+  return `${actorKey}::${areaKey}::${actionKey}`
+}
+
 export function pruneExpiredAuditLogs(
   entries: AdminAuditEntry[],
   nowMs = Date.now(),
@@ -281,7 +293,23 @@ export function pruneExpiredAuditLogs(
   }
 
   active.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
-  return { active, removedCount }
+
+  // Deduplicate and lock: each unique (actor, area, action) is stored once (newest retained)
+  const seenIds = new Set<string>()
+  const seenSignatures = new Set<string>()
+  const deduped: AdminAuditEntry[] = []
+  for (const entry of active) {
+    const sig = auditEntrySignature(entry)
+    if (seenIds.has(entry.id) || seenSignatures.has(sig)) {
+      removedCount += 1
+      continue
+    }
+    seenIds.add(entry.id)
+    seenSignatures.add(sig)
+    deduped.push(Object.freeze({ ...entry }))
+  }
+
+  return { active: deduped, removedCount }
 }
 
 export function loadAuditLog(nowMs = Date.now()): AdminAuditEntry[] {
@@ -294,9 +322,15 @@ export function loadAuditLog(nowMs = Date.now()): AdminAuditEntry[] {
   return active
 }
 
+const lockedAuditSignatures = new Set<string>()
+
 export function saveAuditLog(entries: AdminAuditEntry[], nowMs = Date.now()): AdminAuditEntry[] {
   const { active } = pruneExpiredAuditLogs(entries, nowMs)
   const capped = active.slice(0, 500)
+  lockedAuditSignatures.clear()
+  for (const item of capped) {
+    lockedAuditSignatures.add(auditEntrySignature(item))
+  }
   writeJson(CLUB_KEYS.auditLog, capped)
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_UPDATED_EVENT))
@@ -309,12 +343,17 @@ export function appendAuditLog(
   nowMs = Date.now(),
 ): AdminAuditEntry[] {
   const current = loadAuditLog(nowMs)
+  const sig = auditEntrySignature(entry)
+  if (lockedAuditSignatures.has(sig) || current.some((existing) => auditEntrySignature(existing) === sig)) {
+    return current
+  }
+  lockedAuditSignatures.add(sig)
   const next: AdminAuditEntry[] = [
-    {
+    Object.freeze({
       ...entry,
       id: `audit-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: new Date(nowMs).toISOString(),
-    },
+    }),
     ...current,
   ]
   return saveAuditLog(next, nowMs)

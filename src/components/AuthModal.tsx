@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, CheckCircle2, X } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { CheckCircle2, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
-import { PhoneOtpLogin } from './PhoneOtpLogin'
 
 interface AuthModalProps {
   mode: 'login' | 'signup' | null
@@ -23,84 +21,29 @@ function GoogleMark() {
   )
 }
 
-export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalProps) {
-  const { signIn, signUp, signInWithGoogle, configured } = useAuth()
-  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSuccess: _onSuccess }: AuthModalProps) {
+  const { signInWithGoogle, configured } = useAuth()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [done, setDone] = useState(false)
 
   useEffect(() => {
     setError('')
-    setNotice('')
     setDone(false)
-    setPassword('')
     setSubmitting(false)
-    if (mode === 'signup') {
-      setLoginMethod('password')
-    }
   }, [mode])
 
   if (!mode) return null
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleGoogle = async () => {
     if (submitting) return
     setError('')
-    setNotice('')
-    const trimmedEmail = email.trim().toLowerCase()
-
-    if (!trimmedEmail || !password.trim()) {
-      setError('Please enter your email and password.')
-      return
-    }
-
-    if (mode === 'signup') {
-      if (!name.trim()) {
-        setError('Please enter your full name.')
-        return
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-        setError('Please enter a valid email address.')
-        return
-      }
-      if (password.length < 8) {
-        setError('Password must be at least 8 characters.')
-        return
-      }
-    }
-
     setSubmitting(true)
-    try {
-      if (mode === 'signup') {
-        const hasSession = await signUp(name.trim(), trimmedEmail, password)
-        if (!hasSession) {
-          setNotice('Check your inbox for a verification link, then sign in to continue.')
-          return
-        }
-      } else {
-        await signIn(trimmedEmail, password)
-      }
-      setDone(true)
-      onSuccess()
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Authentication failed. Please try again.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const handleGoogle = async () => {
-    setError('')
-    setNotice('')
     try {
       await signInWithGoogle()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Google sign-in failed. Please try again.')
+      setSubmitting(false)
     }
   }
 
@@ -118,7 +61,7 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
           className="event-modal auth-modal"
           role="dialog"
           aria-modal="true"
-          aria-label={mode === 'login' ? 'Log in to INNOVANTA' : 'Create an INNOVANTA account'}
+          aria-label="Sign in with Google"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 8 }}
@@ -137,7 +80,7 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
           {done ? (
             <div className="modal-success">
               <CheckCircle2 size={32} strokeWidth={1.5} />
-              <h3>{mode === 'login' ? 'Signed in' : 'Account created'}</h3>
+              <h3>Signed in</h3>
               <p>Welcome to INNOVANTA. Your session is active in this browser.</p>
               <button type="button" className="solid-button" onClick={onClose}>
                 Continue
@@ -145,153 +88,31 @@ export function AuthModal({ mode, onClose, onSwitchMode, onSuccess }: AuthModalP
             </div>
           ) : (
             <div className="modal-form">
-              <div className="auth-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'login'}
-                  className={mode === 'login' ? 'active' : ''}
-                  onClick={() => onSwitchMode('login')}
-                >
-                  Log in
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'signup'}
-                  className={mode === 'signup' ? 'active' : ''}
-                  onClick={() => onSwitchMode('signup')}
-                >
-                  Sign up
-                </button>
-              </div>
+              <span className="eyebrow">GOOGLE ACCOUNT</span>
+              <h3>{mode === 'signup' ? 'Join INNOVANTA with Google' : 'Sign in to INNOVANTA'}</h3>
+              <p className="studio-muted" style={{ margin: '0 0 8px' }}>
+                Sign in securely with your Google account to continue.
+              </p>
 
-              {mode === 'login' && (
-                <div className="auth-method-tabs" role="tablist" aria-label="Login method">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={loginMethod === 'password'}
-                    className={loginMethod === 'password' ? 'active' : ''}
-                    onClick={() => {
-                      setLoginMethod('password')
-                      setError('')
-                    }}
-                  >
-                    Password Login
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={loginMethod === 'otp'}
-                    className={loginMethod === 'otp' ? 'active' : ''}
-                    onClick={() => {
-                      setLoginMethod('otp')
-                      setError('')
-                    }}
-                  >
-                    Phone OTP Login
-                  </button>
-                </div>
+              <button
+                type="button"
+                className="google-login-btn"
+                onClick={() => void handleGoogle()}
+                disabled={!configured || submitting}
+              >
+                <GoogleMark />
+                <span>{submitting ? 'Connecting to Google…' : 'Continue with Google'}</span>
+              </button>
+
+              {!configured && (
+                <p className="auth-error" role="alert">
+                  Google sign-in is unavailable until Supabase is configured.
+                </p>
               )}
-
-              <h3>{mode === 'login' ? 'Log in to INNOVANTA' : 'Create your account'}</h3>
-
-              {mode === 'login' && loginMethod === 'otp' ? (
-                <PhoneOtpLogin
-                  headingVariant="modal"
-                  mode="login"
-                  onVerified={() => {
-                    setDone(true)
-                    onSuccess()
-                  }}
-                />
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="google-login-btn"
-                    onClick={() => void handleGoogle()}
-                    disabled={!configured}
-                  >
-                    <GoogleMark />
-                    <span>Continue with Google</span>
-                  </button>
-                  <div className="login-divider">
-                    <span>or use email</span>
-                  </div>
-                  <form className="modal-form" onSubmit={(e) => void handleSubmit(e)}>
-                    {mode === 'signup' && (
-                      <label>
-                        Full name
-                        <input
-                          required
-                          placeholder="Your name"
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          maxLength={160}
-                        />
-                      </label>
-                    )}
-
-                    <label>
-                      Email address
-                      <input
-                        required
-                        type="email"
-                        placeholder="you@domain.com"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                      />
-                    </label>
-
-                    <label>
-                      Password
-                      <input
-                        required
-                        type="password"
-                        autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                        placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        minLength={mode === 'signup' ? 8 : undefined}
-                      />
-                    </label>
-
-                    {mode === 'login' && (
-                      <div className="auth-forgot-row">
-                        <Link className="auth-forgot-link" to="/forgot-password" onClick={onClose}>
-                          Forgot password?
-                        </Link>
-                      </div>
-                    )}
-
-                    {!configured && (
-                      <p className="auth-error" role="alert">
-                        Authentication is unavailable until Supabase is configured.
-                      </p>
-                    )}
-                    {notice && (
-                      <p className="auth-notice auth-success" role="status">
-                        {notice}
-                      </p>
-                    )}
-                    {error && (
-                      <p className="auth-error" role="alert">
-                        {error}
-                      </p>
-                    )}
-
-                    <button className="solid-button" type="submit" disabled={!configured || submitting}>
-                      {submitting
-                        ? 'Please wait…'
-                        : mode === 'login'
-                          ? 'Log in'
-                          : 'Create account'}{' '}
-                      {!submitting && <ArrowRight size={15} strokeWidth={1.5} />}
-                    </button>
-                  </form>
-                </>
+              {error && (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
               )}
             </div>
           )}

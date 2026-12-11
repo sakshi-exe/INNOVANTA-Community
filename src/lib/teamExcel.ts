@@ -34,6 +34,8 @@ type CanonicalField =
   | 'skills'
   | 'cohort'
   | 'linkedin'
+  | 'github'
+  | 'instagram'
   | 'phone'
 
 const HEADER_ALIASES: Record<string, CanonicalField> = {
@@ -83,6 +85,14 @@ const HEADER_ALIASES: Record<string, CanonicalField> = {
   linkedinurl: 'linkedin',
   linkedinprofile: 'linkedin',
   profileurl: 'linkedin',
+  github: 'github',
+  githuburl: 'github',
+  githubprofile: 'github',
+  instagram: 'instagram',
+  instagramurl: 'instagram',
+  instagramprofile: 'instagram',
+  insta: 'instagram',
+  ig: 'instagram',
   phone: 'phone',
   phonenumber: 'phone',
   contact: 'phone',
@@ -486,6 +496,8 @@ export async function parseTeamExcelFile(
         skills: 500,
         cohort: 100,
         linkedin: 500,
+        github: 500,
+        instagram: 500,
         phone: 60,
       }
       if (
@@ -503,12 +515,16 @@ export async function parseTeamExcelFile(
       const team = normalizeDepartment(normalizeText(fields.team ?? ''), knownTeams)
       const status = parseMemberStatus(fields.status ?? '')
       const linkedin = sanitizeSafeUrl(fields.linkedin ?? '')
+      const github = sanitizeSafeUrl(fields.github ?? '')
+      const instagram = sanitizeSafeUrl(fields.instagram ?? '')
       const phone = normalizePhone(fields.phone ?? '')
       if (
         !name ||
         !team ||
         status === null ||
         (fields.linkedin && !linkedin) ||
+        (fields.github && !github) ||
+        (fields.instagram && !instagram) ||
         (fields.phone && !/\d/.test(phone))
       ) {
         skippedRows += 1
@@ -548,6 +564,8 @@ export async function parseTeamExcelFile(
         ...(fields.skills ? { skills: normalizeText(fields.skills) } : {}),
         ...(fields.cohort ? { cohort: normalizeText(fields.cohort) } : {}),
         ...(linkedin ? { linkedin } : {}),
+        ...(github ? { github } : {}),
+        ...(instagram ? { instagram } : {}),
         ...(phone ? { phone } : {}),
         ...(extraFields.length > 0 ? { extraFields } : {}),
       }
@@ -641,78 +659,54 @@ export function createTeamExcelWorkbook(rows: string[][]): Uint8Array<ArrayBuffe
   })
 }
 
+export const CORE_TEAM_TEMPLATE_HEADERS = [
+  'Name',
+  'Designation',
+  'Department',
+  'Leader',
+  'Email',
+  'Status',
+  'LinkedIn',
+  'Github',
+  'Instagram',
+] as const
+
+export function buildCoreTeamExcelTemplateRows(members: ClubTeamMember[]): string[][] {
+  const memberRows =
+    members.length > 0
+      ? members.map((m) => [
+          m.name,
+          m.roleTitle,
+          m.team,
+          m.leadershipRole || (m.isLeader ? 'Yes' : 'No'),
+          m.email,
+          m.status,
+          m.linkedin ?? '',
+          m.github ?? '',
+          m.instagram ?? '',
+        ])
+      : [
+          [
+            'Monish Oswal',
+            'Lead',
+            'Innovation & Projects',
+            'Yes',
+            'monishoswal52@gmail.com',
+            'Active',
+            '',
+            '',
+            '',
+          ],
+        ]
+
+  return [[...CORE_TEAM_TEMPLATE_HEADERS], ...memberRows]
+}
+
 /**
  * Exports an `.xlsx` template pre-filled with current members so admins can edit and re-upload.
  */
 export async function downloadCoreTeamExcelTemplate(members: ClubTeamMember[]): Promise<void> {
-  const memberRows =
-    members.length > 0
-      ? members.map((m) => ({
-          Name: m.name,
-          Designation: m.roleTitle,
-          Department: m.team,
-          Leader: m.leadershipRole || (m.isLeader ? 'Yes' : 'No'),
-          Email: m.email,
-          Status: m.status,
-          Skills: m.skills ?? '',
-          Cohort: m.cohort ?? '',
-          LinkedIn: m.linkedin ?? '',
-          Bio: m.bio ?? '',
-        }))
-      : [
-          {
-            Name: 'Sample Leader',
-            Designation: 'Team Lead',
-            Department: 'Technology & AI',
-            Leader: 'Yes',
-            Email: 'lead@innovanta.org',
-            Status: 'Active',
-            Skills: 'TypeScript, React',
-            Cohort: 'Cohort 2026',
-            LinkedIn: '',
-            Bio: '',
-          },
-          {
-            Name: 'Sample Member',
-            Designation: 'Full-Stack Developer',
-            Department: 'Technology & AI',
-            Leader: 'No',
-            Email: 'member@innovanta.org',
-            Status: 'Active',
-            Skills: 'Node.js, Python',
-            Cohort: 'Cohort 2026',
-            LinkedIn: '',
-            Bio: '',
-          },
-        ]
-
-  const headers = [
-    'Name',
-    'Designation',
-    'Department',
-    'Leader',
-    'Email',
-    'Status',
-    'Skills',
-    'Cohort',
-    'LinkedIn',
-    'Bio',
-  ]
-  const rows = [
-    headers,
-    ...memberRows.map((member) => [
-      member.Name,
-      member.Designation,
-      member.Department,
-      member.Leader,
-      member.Email,
-      member.Status,
-      member.Skills,
-      member.Cohort,
-      member.LinkedIn,
-      member.Bio,
-    ]),
-  ]
+  const rows = buildCoreTeamExcelTemplateRows(members)
   const blob = new Blob([createTeamExcelWorkbook(rows)], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })

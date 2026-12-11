@@ -1,17 +1,82 @@
-import { useState, type FormEvent } from 'react'
-import { CheckCircle2, Mail, ShieldCheck, Smartphone } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { CheckCircle2, FileText, Mail, ShieldCheck, Smartphone, User } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
-import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
+import { useAuth } from '../auth/AuthProvider'
+import {
+  loadAttendees,
+  loadNewsletterSubscribers,
+  loadSubmissions,
+} from '../lib/clubStore'
+import { loadEnquiries } from '../lib/formSecurity'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
+import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
 import './AccountSection.css'
 
 interface AccountSectionProps {
   user: AuthUser
 }
 
+const INTEREST_OPTIONS = [
+  'AI & ML',
+  'Web & Systems',
+  'Hardware & IoT',
+  'Design & Media',
+  'Startups',
+  'Community & Events',
+  'Research',
+] as const
+
+interface SubmittedFormEntry {
+  id: string
+  formType: string
+  title: string
+  meta: string
+  status: string
+}
+
+function prefsStorageKey(email: string): string {
+  return `innovanta-user-prefs-v1:${email.trim().toLowerCase()}`
+}
+
+function loadSavedPrefs(email: string, fallbackName: string): { name: string; interests: string[] } {
+  try {
+    const raw = localStorage.getItem(prefsStorageKey(email))
+    if (!raw) return { name: fallbackName, interests: [] }
+    const parsed = JSON.parse(raw) as { name?: unknown; interests?: unknown }
+    return {
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : fallbackName,
+      interests: Array.isArray(parsed.interests)
+        ? parsed.interests.filter((item): item is string => typeof item === 'string')
+        : [],
+    }
+  } catch {
+    return { name: fallbackName, interests: [] }
+  }
+}
+
 export function AccountSection({ user }: AccountSectionProps) {
+  const { user: supaUser } = useAuth()
   const currentPhone = user.phone ?? ''
   const isPhoneVerified = Boolean(user.phone && user.phoneVerified)
+
+  const initialPrefs = useMemo(() => {
+    const metaInterests = Array.isArray(supaUser?.user_metadata?.interests)
+      ? (supaUser.user_metadata.interests as unknown[]).filter(
+          (item): item is string => typeof item === 'string',
+        )
+      : null
+    const saved = loadSavedPrefs(user.email, user.name)
+    return {
+      name: saved.name,
+      interests: metaInterests && metaInterests.length > 0 ? metaInterests : saved.interests,
+    }
+  }, [supaUser?.user_metadata?.interests, user.email, user.name])
+
+  const [displayName, setDisplayName] = useState(initialPrefs.name)
+  const [interests, setInterests] = useState<string[]>(initialPrefs.interests)
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [profileSuccess, setProfileSuccess] = useState('')
 
   const [newEmail, setNewEmail] = useState(user.email)
   const [emailSaving, setEmailSaving] = useState(false)
@@ -21,6 +86,117 @@ export function AccountSection({ user }: AccountSectionProps) {
   const [phoneError, setPhoneError] = useState('')
   const [phoneSuccess, setPhoneSuccess] = useState('')
   const [phoneKey, setPhoneKey] = useState(0)
+
+  const submittedForms = useMemo<SubmittedFormEntry[]>(() => {
+    const cleanEmail = user.email.trim().toLowerCase()
+    if (!cleanEmail) return []
+
+    const entries: SubmittedFormEntry[] = []
+
+    for (const sub of loadSubmissions()) {
+      if (sub.proposerEmail.trim().toLowerCase() === cleanEmail) {
+        entries.push({
+          id: `sub-${sub.id}`,
+          formType: 'Project Proposal',
+          title: sub.title,
+          meta: `${sub.kind} · ${new Date(sub.submittedAt).toLocaleDateString()}`,
+          status: sub.reviewStatus,
+        })
+      }
+    }
+
+    for (const att of loadAttendees()) {
+      if (att.email.trim().toLowerCase() === cleanEmail) {
+        entries.push({
+          id: `att-${att.id}`,
+          formType: 'Event Registration',
+          title: att.eventName,
+          meta: `Pass ${att.ticketCode} · ${new Date(att.registeredAt).toLocaleDateString()}`,
+          status: att.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed',
+        })
+      }
+    }
+
+    for (const enq of loadEnquiries()) {
+      if (enq.email.trim().toLowerCase() === cleanEmail) {
+        entries.push({
+          id: `enq-${enq.id}`,
+          formType: enq.kind === 'collaboration' ? 'Collaboration Form' : 'Contact Form',
+          title: enq.category || enq.organization || 'General enquiry',
+          meta: new Date(enq.submittedAt).toLocaleDateString(),
+          status: 'Submitted',
+        })
+      }
+    }
+
+    for (const news of loadNewsletterSubscribers()) {
+      if (news.email.trim().toLowerCase() === cleanEmail) {
+        entries.push({
+          id: `news-${news.email}`,
+          formType: 'Community Updates',
+          title: news.interest || 'All Teams',
+          meta: new Date(news.subscribedAt).toLocaleDateString(),
+          status: 'Subscribed',
+        })
+      }
+    }
+
+    return entries
+  }, [user.email])
+
+  const toggleInterest = (topic: string) => {
+    setProfileError('')
+    setProfileSuccess('')
+    setInterests((prev) =>
+      prev.includes(topic) ? prev.filter((item) => item !== topic) : [...prev, topic],
+    )
+  }
+
+  const handleProfileSave = async (e: FormEvent) => {
+    e.preventDefault()
+    if (profileSaving) return
+    setProfileError('')
+    setProfileSuccess('')
+
+    const cleanName = displayName.trim()
+    if (cleanName.length < 2) {
+      setProfileError('Please enter your name (at least 2 characters).')
+      return
+    }
+
+    setProfileSaving(true)
+    try {
+      try {
+        localStorage.setItem(
+          prefsStorageKey(user.email),
+          JSON.stringify({ name: cleanName, interests }),
+        )
+      } catch {
+        // ignore storage errors
+      }
+
+      if (isSupabaseConfigured() && supaUser) {
+        const supabase = getSupabaseClient()
+        const { error: authErr } = await supabase.auth.updateUser({
+          data: { full_name: cleanName, interests },
+        })
+        if (authErr) {
+          setProfileError(authErr.message)
+          return
+        }
+        await supabase
+          .from('profiles')
+          .update({ full_name: cleanName })
+          .eq('id', supaUser.id)
+      }
+
+      setProfileSuccess('Profile and interests saved.')
+    } catch (caught) {
+      setProfileError(caught instanceof Error ? caught.message : 'Could not save profile.')
+    } finally {
+      setProfileSaving(false)
+    }
+  }
 
   const handleEmailUpdate = async (e: FormEvent) => {
     e.preventDefault()
@@ -75,26 +251,29 @@ export function AccountSection({ user }: AccountSectionProps) {
   return (
     <main className="page-shell account-page" id="main-content">
       <section className="account-hero">
-        <span className="eyebrow">USER ACCOUNT &amp; SECURITY</span>
-        <h1>Manage your identity</h1>
+        <span className="eyebrow">YOUR SPACE</span>
+        <h1>Manage your profile</h1>
         <p>
-          Update your email ID freely anytime. Changing your mobile number requires SMS OTP verification
-          to prevent fake accounts and bots.
+          Update your name and interests anytime, and view the forms you have submitted across INNOVANTA.
         </p>
       </section>
 
       <section className="account-summary-card" aria-label="Account overview">
         <div className="account-summary-item">
           <span className="account-summary-label">Name</span>
-          <strong>{user.name}</strong>
+          <strong>{displayName || user.name}</strong>
         </div>
         <div className="account-summary-item">
           <span className="account-summary-label">Role</span>
           <strong>{formatRoleLabel(normalizeRole(user.role))}</strong>
         </div>
         <div className="account-summary-item">
-          <span className="account-summary-label">Current Email ID</span>
+          <span className="account-summary-label">Email</span>
           <strong>{user.email}</strong>
+        </div>
+        <div className="account-summary-item">
+          <span className="account-summary-label">Interests</span>
+          <strong>{interests.length > 0 ? interests.join(', ') : 'None selected'}</strong>
         </div>
         <div className="account-summary-item">
           <span className="account-summary-label">Mobile Number</span>
@@ -109,6 +288,103 @@ export function AccountSection({ user }: AccountSectionProps) {
       </section>
 
       <div className="account-grid">
+        <section className="account-card">
+          <div className="account-card-head">
+            <User size={18} />
+            <div>
+              <span className="eyebrow">PROFILE &amp; INTERESTS</span>
+              <h2>Name &amp; Interests</h2>
+            </div>
+          </div>
+          <p className="account-card-copy">
+            Choose how your name appears and pick the topics you want to follow.
+          </p>
+
+          <form className="account-form" onSubmit={(e) => void handleProfileSave(e)}>
+            <label>
+              Full name
+              <input
+                required
+                value={displayName}
+                onChange={(e) => {
+                  setDisplayName(e.target.value)
+                  if (profileError) setProfileError('')
+                  if (profileSuccess) setProfileSuccess('')
+                }}
+                placeholder="Your full name"
+                maxLength={120}
+                disabled={profileSaving}
+              />
+            </label>
+
+            <div>
+              <span className="account-field-title">Interests</span>
+              <div className="account-interests-row" role="group" aria-label="Select interests">
+                {INTEREST_OPTIONS.map((topic) => {
+                  const selected = interests.includes(topic)
+                  return (
+                    <button
+                      key={topic}
+                      type="button"
+                      className={`account-interest-chip ${selected ? 'is-selected' : ''}`}
+                      aria-pressed={selected}
+                      onClick={() => toggleInterest(topic)}
+                    >
+                      {topic}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {profileError && (
+              <p className="auth-error" role="alert">
+                {profileError}
+              </p>
+            )}
+            {profileSuccess && (
+              <p className="account-success" role="status">
+                <CheckCircle2 size={15} />
+                <span>{profileSuccess}</span>
+              </p>
+            )}
+
+            <button className="solid-button" type="submit" disabled={profileSaving}>
+              {profileSaving ? 'Saving…' : 'Save changes'}
+            </button>
+          </form>
+        </section>
+
+        <section className="account-card">
+          <div className="account-card-head">
+            <FileText size={18} />
+            <div>
+              <span className="eyebrow">ACTIVITY ({submittedForms.length})</span>
+              <h2>Submitted Forms</h2>
+            </div>
+          </div>
+          <p className="account-card-copy">
+            Forms, proposals, and event registrations submitted with {user.email}.
+          </p>
+
+          {submittedForms.length === 0 ? (
+            <p className="account-empty-note">No forms submitted with this account yet.</p>
+          ) : (
+            <div className="account-submissions-list">
+              {submittedForms.map((item) => (
+                <div key={item.id} className="account-submission-row">
+                  <div className="account-submission-info">
+                    <span className="account-submission-type">{item.formType}</span>
+                    <strong>{item.title}</strong>
+                    <small>{item.meta}</small>
+                  </div>
+                  <span className="account-submission-status">{item.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         <section className="account-card">
           <div className="account-card-head">
             <Mail size={18} />
