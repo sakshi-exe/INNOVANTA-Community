@@ -1,16 +1,10 @@
 import { motion } from 'framer-motion'
-import { ArrowDown, ArrowRight } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { BrandLogo } from './BrandLogo'
 import './HeroSection.css'
 
 export function HeroSection() {
-  const scrollToContent = () => {
-    const target = document.getElementById('main-content')
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }
 
   return (
     <section className="hero-studio" aria-label="INNOVANTA Hero">
@@ -152,15 +146,6 @@ export function HeroSection() {
             </div>
             <span className="hero-studio__tagline-line" aria-hidden="true" />
           </div>
-
-          <button
-            type="button"
-            className="hero-studio__scroll"
-            onClick={scrollToContent}
-            aria-label="Scroll to website content"
-          >
-            <ArrowDown size={15} strokeWidth={1.6} aria-hidden="true" />
-          </button>
         </div>
       </motion.div>
     </section>
