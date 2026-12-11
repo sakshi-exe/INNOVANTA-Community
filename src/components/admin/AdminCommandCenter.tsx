@@ -1435,8 +1435,11 @@ export function AdminCommandCenter() {
     <main className="admin-shell">
       <aside className="admin-sidebar">
         <Link className="admin-brand" to="/" aria-label="INNOVANTA home">
-          <BrandLogo variant="full" />
-          <span className="admin-brand-sub">ADMIN COMMAND CENTER</span>
+          <BrandLogo variant="symbol" decorative />
+          <div className="admin-brand-text">
+            <strong>INNOVANTA</strong>
+            <span className="admin-brand-sub">COMMAND CENTER</span>
+          </div>
         </Link>
 
         <span className="admin-sidebar-label">OPERATIONS</span>
