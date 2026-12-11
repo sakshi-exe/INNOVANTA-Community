@@ -10,6 +10,7 @@ export type AppRole = 'member' | 'admin'
 export type ContentStatus = 'draft' | 'published' | 'archived'
 export type EventRegistrationStatus = 'open' | 'closed' | 'coming_soon' | 'completed'
 export type EventAttendeeStatus = 'confirmed' | 'checked_in' | 'cancelled'
+export type EventPaymentStatus = 'not_required' | 'payment_pending' | 'paid' | 'failed' | 'refunded'
 export type ApplicationStatus =
   | 'submitted'
   | 'under_review'
@@ -66,8 +67,22 @@ export type EventRegistrationRecord = {
   attendee_name: string
   attendee_email: string
   interest: string | null
+  attendee_phone: string | null
+  college: string | null
+  city: string | null
+  course: string | null
+  academic_year: string | null
+  linkedin_url: string | null
+  referral_source: string | null
   ticket_code: string
   status: EventAttendeeStatus
+  payment_status: EventPaymentStatus
+  payment_provider: string | null
+  payment_order_id: string | null
+  payment_id: string | null
+  amount_paise: number | null
+  currency: string
+  paid_at: string | null
   registered_at: string
   checked_in_at: string | null
   checked_in_by: string | null
@@ -129,6 +144,7 @@ export interface Database {
           registration_deadline: string | null
           registration_url: string | null
           registration_platform: string | null
+          registration_fields: Json
           poster_tag: string | null
           poster_image: string | null
           media: Json
@@ -156,6 +172,7 @@ export interface Database {
           registration_deadline?: string | null
           registration_url?: string | null
           registration_platform?: string | null
+          registration_fields?: Json
           poster_tag?: string | null
           poster_image?: string | null
           media?: Json
@@ -200,20 +217,46 @@ export interface Database {
           event_id: string
           attendee_name: string
           attendee_email: string
+          attendee_phone?: string | null
+          college?: string | null
+          city?: string | null
+          course?: string | null
+          academic_year?: string | null
+          linkedin_url?: string | null
           interest?: string | null
+          referral_source?: string | null
           ticket_code?: string
           status?: EventAttendeeStatus
+          payment_status?: EventPaymentStatus
+          payment_provider?: string | null
+          payment_order_id?: string | null
+          payment_id?: string | null
+          amount_paise?: number | null
+          currency?: string
+          paid_at?: string | null
           registered_at?: string
           checked_in_at?: string | null
           checked_in_by?: string | null
         },
         {
-          event_id?: string
           attendee_name?: string
           attendee_email?: string
+          attendee_phone?: string | null
+          college?: string | null
+          city?: string | null
+          course?: string | null
+          academic_year?: string | null
+          linkedin_url?: string | null
           interest?: string | null
-          ticket_code?: string
+          referral_source?: string | null
           status?: EventAttendeeStatus
+          payment_status?: EventPaymentStatus
+          payment_provider?: string | null
+          payment_order_id?: string | null
+          payment_id?: string | null
+          amount_paise?: number | null
+          currency?: string
+          paid_at?: string | null
           checked_in_at?: string | null
           checked_in_by?: string | null
         }
