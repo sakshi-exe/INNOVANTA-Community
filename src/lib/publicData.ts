@@ -1,5 +1,16 @@
-import type { EventMediaItem, PastEventHighlight, RegistrationStatus, UpcomingEvent } from '../data/events'
-import type { EventRegistrationRecord, Json, Tables, TablesInsert } from './database.types'
+
+import type {
+  EventMediaItem,
+  PastEventHighlight,
+  RegistrationStatus,
+  UpcomingEvent,
+} from '../data/events'
+import type {
+  EventRegistrationRecord,
+  Json,
+  Tables,
+  TablesInsert,
+} from './database.types'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
 export interface EventCatalog {
@@ -13,21 +24,37 @@ function isObject(value: Json): value is { [key: string]: Json | undefined } {
 
 function readMedia(value: Json): EventMediaItem[] {
   if (!Array.isArray(value)) return []
+
   return value.flatMap((item) => {
     if (!isObject(item)) return []
+
     const { id, type, title, caption, url } = item
+
     if (
       typeof id !== 'string' ||
       (type !== 'photo' && type !== 'video') ||
       typeof title !== 'string' ||
       typeof caption !== 'string' ||
       (url !== undefined && typeof url !== 'string')
-    ) return []
-    return [{ id, type, title, caption, ...(typeof url === 'string' ? { url } : {}) }]
+    ) {
+      return []
+    }
+
+    return [
+      {
+        id,
+        type,
+        title,
+        caption,
+        ...(typeof url === 'string' ? { url } : {}),
+      },
+    ]
   })
 }
 
-function registrationStatus(status: Tables<'events'>['registration_status']): RegistrationStatus {
+function registrationStatus(
+  status: Tables<'events'>['registration_status'],
+): RegistrationStatus {
   if (status === 'open') return 'OPEN'
   if (status === 'closed') return 'CLOSED'
   return 'COMING SOON'
@@ -53,19 +80,35 @@ function publicEvent(row: Tables<'events'>) {
   }
 }
 
+// PUBLIC EVENTS
 export async function fetchPublicEvents(): Promise<EventCatalog | null> {
   if (!isSupabaseConfigured()) return null
+
   const { data, error } = await getSupabaseClient()
     .from('events')
     .select('*')
     .eq('content_status', 'published')
-    .order('calendar_date', { ascending: false })
+    .order('calendar_date', { ascending: true })
+
   if (error) throw new Error(error.message)
 
   const upcoming: UpcomingEvent[] = []
   const past: PastEventHighlight[] = []
+
+  // Local date in YYYY-MM-DD format
+  const today = new Date()
+  const todayKey = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-')
+
   for (const row of data) {
-    if (row.registration_status === 'completed') {
+    const isPast =
+      row.registration_status === 'completed' ||
+      (Boolean(row.calendar_date) && row.calendar_date < todayKey)
+
+    if (isPast) {
       past.push({
         ...publicEvent(row),
         highlights: row.highlights,
@@ -82,35 +125,59 @@ export async function fetchPublicEvents(): Promise<EventCatalog | null> {
       })
     }
   }
+
+  // Upcoming: nearest event first
+  upcoming.sort((a, b) =>
+    (a.calendarDate || '').localeCompare(b.calendarDate || ''),
+  )
+
+  // Past: most recent event first
+  past.sort((a, b) =>
+    (b.calendarDate || '').localeCompare(a.calendarDate || ''),
+  )
+
   return { upcoming, past }
 }
 
+// PUBLIC PROJECTS
 export async function fetchPublicProjects() {
   if (!isSupabaseConfigured()) return null
+
   const { data, error } = await getSupabaseClient()
     .from('projects')
     .select('*')
     .eq('status', 'published')
     .order('featured', { ascending: false })
     .order('created_at', { ascending: false })
+
   if (error) throw new Error(error.message)
+
   return data
 }
 
+// PUBLIC OPPORTUNITIES
 export async function fetchPublicOpportunities() {
   if (!isSupabaseConfigured()) return null
+
   const { data, error } = await getSupabaseClient()
     .from('opportunities')
     .select('*')
     .order('created_at', { ascending: false })
+
   if (error) throw new Error(error.message)
+
   return data
 }
 
 export { fetchPublicCommunityMembers } from './communityMembers'
 
-export async function saveEventMedia(eventId: string, media: EventMediaItem[]) {
+// SAVE EVENT MEDIA
+export async function saveEventMedia(
+  eventId: string,
+  media: EventMediaItem[],
+) {
   if (!isSupabaseConfigured()) return
+
   const jsonMedia: Json[] = media.map((item) => ({
     id: item.id,
     type: item.type,
@@ -118,19 +185,27 @@ export async function saveEventMedia(eventId: string, media: EventMediaItem[]) {
     caption: item.caption,
     ...(item.url ? { url: item.url } : {}),
   }))
+
   const { error } = await getSupabaseClient()
     .from('events')
     .update({ media: jsonMedia })
     .eq('id', eventId)
+
   if (error) throw new Error(error.message)
 }
 
-export async function saveEventPoster(eventId: string, posterImage?: string | null) {
+// SAVE EVENT POSTER
+export async function saveEventPoster(
+  eventId: string,
+  posterImage?: string | null,
+) {
   if (!isSupabaseConfigured()) return
+
   const { error } = await getSupabaseClient()
     .from('events')
     .update({ poster_image: posterImage ?? null })
     .eq('id', eventId)
+
   if (error) throw new Error(error.message)
 }
 
@@ -139,12 +214,17 @@ function throwAttendeeOperationError(
   unavailableMessage: string,
 ) {
   if (!error) return
+
   if (['PGRST202', 'PGRST205', '42P01'].includes(error.code)) {
-    throw new Error(`${unavailableMessage} No attendee data was changed.`)
+    throw new Error(
+      `${unavailableMessage} No attendee data was changed.`,
+    )
   }
+
   throw new Error(error.message)
 }
 
+// REGISTER EVENT ATTENDEE
 export async function registerEventAttendee(input: {
   eventId: string
   name: string
@@ -165,28 +245,45 @@ export async function registerEventAttendee(input: {
 
   if (error) {
     if (error.context instanceof Response) {
-      const responseBody = await error.context.json() as { error?: unknown }
-      if (typeof responseBody.error === 'string') throw new Error(responseBody.error)
+      const responseBody = (await error.context.json()) as {
+        error?: unknown
+      }
+
+      if (typeof responseBody.error === 'string') {
+        throw new Error(responseBody.error)
+      }
     }
+
     throw new Error(error.message)
   }
-  if (!data) throw new Error('Registration was not confirmed by the server.')
+
+  if (!data) {
+    throw new Error('Registration was not confirmed by the server.')
+  }
+
   return data
 }
 
+// FETCH EVENT REGISTRATIONS
 export async function fetchEventRegistrations() {
   const { data, error } = await getSupabaseClient()
     .from('event_registrations')
     .select('*')
     .order('registered_at', { ascending: false })
+
   throwAttendeeOperationError(
     error,
     'Attendee management is unavailable because its Supabase proposal has not been applied.',
   )
-  if (!data) throw new Error('Supabase returned no attendee records.')
+
+  if (!data) {
+    throw new Error('Supabase returned no attendee records.')
+  }
+
   return data
 }
 
+// CREATE ADMIN EVENT REGISTRATION
 export async function createAdminEventRegistration(input: {
   eventId: string
   name: string
@@ -203,49 +300,89 @@ export async function createAdminEventRegistration(input: {
     })
     .select('*')
     .single()
+
   throwAttendeeOperationError(
     error,
     'Attendee passes cannot be issued because attendee storage has not been enabled in Supabase.',
   )
-  if (!data) throw new Error('Supabase did not return the saved attendee record.')
+
+  if (!data) {
+    throw new Error('Supabase did not return the saved attendee record.')
+  }
+
   return data
 }
 
+// CHECK IN EVENT ATTENDEE
 export async function checkInEventAttendee(ticketCode: string) {
-  const { data, error } = await getSupabaseClient().rpc('check_in_event_attendee', {
-    p_ticket_code: ticketCode,
-  })
+  const { data, error } = await getSupabaseClient().rpc(
+    'check_in_event_attendee',
+    {
+      p_ticket_code: ticketCode,
+    },
+  )
+
   throwAttendeeOperationError(
     error,
     'Event check-in is unavailable because attendee storage has not been enabled in Supabase.',
   )
-  if (!data) throw new Error('The server did not confirm attendee check-in.')
+
+  if (!data) {
+    throw new Error('The server did not confirm attendee check-in.')
+  }
+
   return data
 }
 
-export async function setEventAttendeeCheckIn(registrationId: string, checkedIn: boolean) {
-  const { data, error } = await getSupabaseClient().rpc('set_event_attendee_check_in', {
-    p_registration_id: registrationId,
-    p_checked_in: checkedIn,
-  })
-  throwAttendeeOperationError(
-    error,
-    'Event check-in is unavailable because attendee storage has not been enabled in Supabase.',
-  )
-  if (!data) throw new Error('The server did not confirm the check-in update.')
-  return data
-}
-
-export async function createContactEnquiry(
-  enquiry: Pick<TablesInsert<'contact_enquiries'>, 'name' | 'email' | 'phone' | 'subject' | 'message'>,
+// UPDATE ATTENDEE CHECK-IN STATUS
+export async function setEventAttendeeCheckIn(
+  registrationId: string,
+  checkedIn: boolean,
 ) {
-  const { error } = await getSupabaseClient().from('contact_enquiries').insert(enquiry)
+  const { data, error } = await getSupabaseClient().rpc(
+    'set_event_attendee_check_in',
+    {
+      p_registration_id: registrationId,
+      p_checked_in: checkedIn,
+    },
+  )
+
+  throwAttendeeOperationError(
+    error,
+    'Event check-in is unavailable because attendee storage has not been enabled in Supabase.',
+  )
+
+  if (!data) {
+    throw new Error('The server did not confirm the check-in update.')
+  }
+
+  return data
+}
+
+// CONTACT ENQUIRY
+export async function createContactEnquiry(
+  enquiry: Pick<
+    TablesInsert<'contact_enquiries'>,
+    'name' | 'email' | 'phone' | 'subject' | 'message'
+  >,
+) {
+  const { error } = await getSupabaseClient()
+    .from('contact_enquiries')
+    .insert(enquiry)
+
   if (error) throw new Error(error.message)
 }
 
+// COLLABORATION ENQUIRY
 export async function createCollaborationEnquiry(
-  enquiry: Pick<TablesInsert<'collaboration_enquiries'>, 'organization' | 'name' | 'email' | 'collaboration_type' | 'message'>,
+  enquiry: Pick<
+    TablesInsert<'collaboration_enquiries'>,
+    'organization' | 'name' | 'email' | 'collaboration_type' | 'message'
+  >,
 ) {
-  const { error } = await getSupabaseClient().from('collaboration_enquiries').insert(enquiry)
+  const { error } = await getSupabaseClient()
+    .from('collaboration_enquiries')
+    .insert(enquiry)
+
   if (error) throw new Error(error.message)
 }

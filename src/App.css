@@ -92,7 +92,27 @@ a { color: inherit; text-decoration: none; }
 }
 
 .navbar { height: 64px; padding: 0 28px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.14); }
-.logo { display: inline-flex; align-items: center; flex-shrink: 0; justify-self: start; }
+.logo {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  justify-self: start;
+}
+
+.logo-brand {
+  display: inline-flex;
+  width: 88px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+}
+
+.logo-brand .brand-logo__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  clip-path: none;
+}
 .logo img { width: 48px; height: 48px; object-fit: contain; display: block; background: transparent; border: none; clip-path: inset(18% 0 28% 0); }
 .nav-links { display: flex; align-items: center; justify-content: center; justify-self: center; gap: 2px; min-width: 0; max-width: 100%; overflow: hidden; }
 .nav-link {
@@ -605,7 +625,10 @@ footer { position:relative; z-index:2; border-top: 1px solid #352b25; padding: 3
   .footer-links { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width:600px) {
-  .navbar { height:60px; padding:0 14px; gap:8px; }.nav-drawer-backdrop { inset:60px 0 0 0; }.nav-drawer { top:60px; padding:10px 14px 16px; }.logo img { width:42px; height:42px; }.nav-actions { gap:6px; min-width:0; }.nav-actions .outline-button, .nav-actions .solid-button { padding:0 10px; min-height:34px; font-size:12px; }.user-pill { display:none; }.theme-toggle { width:32px; flex-shrink:0; }
+  .navbar { height:60px; padding:0 14px; gap:8px; }.nav-drawer-backdrop { inset:60px 0 0 0; }.nav-drawer { top:60px; padding:10px 14px 16px; }.logo-brand {
+  width: 72px;
+  height: 42px;
+}.nav-actions { gap:6px; min-width:0; }.nav-actions .outline-button, .nav-actions .solid-button { padding:0 10px; min-height:34px; font-size:12px; }.user-pill { display:none; }.theme-toggle { width:32px; flex-shrink:0; }
   .hero { min-height:560px; }.hero h1 { font-size:39px; line-height:.95; }.hero h1 em { display:block; }.hero-copy > p { font-size:14px; }.hero-actions { flex-direction:column; gap:16px; }.manifest { letter-spacing:3px; }
   .section { padding:75px 18px; }.section-heading h2 { font-size:38px; }.intro { gap:30px; }.pillar-grid { grid-template-columns:1fr; }.pillar-card { min-height:170px; }.pillar-card h3 { margin-top:45px; }.feature-section { gap:30px; }.orbital-card { height:330px; }.event-preview { margin-top:32px; }.poster-card { min-height:300px; }.event-detail { padding:28px 22px; }.join-banner { margin:0 18px 70px; }.join-banner .blueprint, .home-join-frame { height:380px; }.join-banner .infinity-art { width:420px; }.join-banner h2 { font-size:40px; }
   .page-title-inner { padding:64px 18px 40px; }.page-title-inner h1 { font-size:43px; }.page-content { padding:0 18px; margin:16px auto 72px; }.pj-hero-wrap + .page-content, .community-page .page-content, .projects-content { margin-top: 4px; }.event-row { grid-template-columns:1fr; padding:18px; gap:20px; }.event-row .poster-card { min-height:0; aspect-ratio:16 / 10; }.event-row button { grid-column:1; }.contact-form { grid-template-columns:1fr; padding:24px 18px; }.contact-form .full { grid-column:1; }.benefit-grid { margin-bottom:60px; }.recruit-title { font-size:34px; }.about-card { min-height:230px; }footer { padding:32px 18px 80px; }
@@ -2688,4 +2711,39 @@ html.theme-transitioning .pillar-card {
 .maintenance-banner a {
   color: var(--gold);
   font-weight: 600;
+}
+/* INNOVANTA navbar symbol — fixed sizing */
+.navbar .logo {
+  width: 112px;
+  height: 56px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.navbar .logo .brand-logo {
+  width: 100%;
+  height: 100%;
+  flex: 0 0 100%;
+  overflow: hidden;
+}
+
+.navbar .logo .brand-logo__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  clip-path: none;
+}
+.navbar .logo {
+  width: 56px;
+  height: 56px;
+  overflow: visible;
+}
+
+.navbar .logo .brand-logo {
+  width: 48px;
+  height: 48px;
+  position: relative;
+  overflow: visible;
 }
