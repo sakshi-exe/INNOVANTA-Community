@@ -230,6 +230,7 @@ export async function registerEventAttendee(input: {
   name: string
   email: string
   interest?: string
+  details?: Record<string, string>
   turnstileToken: string
 }) {
   const { data, error } = await getSupabaseClient()
@@ -239,6 +240,7 @@ export async function registerEventAttendee(input: {
         name: input.name,
         email: input.email,
         interest: input.interest ?? '',
+        details: input.details ?? {},
         turnstileToken: input.turnstileToken,
       },
     })
