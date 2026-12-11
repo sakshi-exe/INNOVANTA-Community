@@ -13,9 +13,15 @@ import { HeroSection } from './components/HeroSection'
 import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
 import { FeaturedEventsSection } from './components/FeaturedEventsSection'
-import { GlobalSearchModal } from './components/GlobalSearchModal'
-import { RadialNav } from './components/RadialNav'
-import { SiteAssistant } from './components/SiteAssistant'
+const GlobalSearchModal = lazy(() =>
+  import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
+)
+const SiteAssistant = lazy(() =>
+  import('./components/SiteAssistant').then((m) => ({ default: m.SiteAssistant })),
+)
+const LoginGate = lazy(() =>
+  import('./components/LoginGate').then((m) => ({ default: m.LoginGate })),
+)
 import { FeatureBoundary } from './components/FeatureBoundary'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { useSiteControl, useSiteFeature } from './lib/siteControl'
@@ -83,8 +89,8 @@ import {
   longTermPillars,
   longTermVisionStatement,
 } from './data/about'
+import { RadialNav } from './components/RadialNav'
 import { AuthModal } from './components/AuthModal'
-import { LoginGate } from './components/LoginGate'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
 import { nav } from './data/nav'
@@ -1422,19 +1428,17 @@ function AppShellContent() {
       <FeatureBoundary feature="introSplash" silent>
         <IntroSplash onComplete={handleIntroComplete} />
       </FeatureBoundary>
-      <LoginGate
-        open={
-          !showMaintenanceScreen &&
-          (introDone || !siteFlags.introSplash.enabled) &&
-          !supaAuth.loading &&
-          !user &&
-          loginRequested
-        }
-        onSuccess={handleAuthSuccess}
-        onSkip={() => {
-          setLoginRequested(false)
-        }}
-      />
+      {loginRequested && !showMaintenanceScreen && (introDone || !siteFlags.introSplash.enabled) && !supaAuth.loading && !user && (
+        <Suspense fallback={null}>
+          <LoginGate
+            open
+            onSuccess={handleAuthSuccess}
+            onSkip={() => {
+              setLoginRequested(false)
+            }}
+          />
+        </Suspense>
+      )}
       <ScrollProgressBar />
       <ScrollToTop />
       <Navbar
@@ -1445,13 +1449,17 @@ function AppShellContent() {
         onOpenSearch={() => setSearchOpen(true)}
       />
       {logoutNotice && <p className="auth-error" role="alert">{logoutNotice}</p>}
-      <FeatureBoundary feature="globalSearch" silent>
-        <GlobalSearchModal
-          open={searchOpen && globalSearchEnabled}
-          onClose={() => setSearchOpen(false)}
-          isAdmin={isAdmin}
-        />
-      </FeatureBoundary>
+      {searchOpen && globalSearchEnabled && (
+        <FeatureBoundary feature="globalSearch" silent>
+          <Suspense fallback={null}>
+            <GlobalSearchModal
+              open
+              onClose={() => setSearchOpen(false)}
+              isAdmin={isAdmin}
+            />
+          </Suspense>
+        </FeatureBoundary>
+      )}
       {(() => {
         const broadcast = loadClubBroadcast()
         if (!broadcast.active) return null
@@ -1473,7 +1481,9 @@ function AppShellContent() {
       )}
       {!showMaintenanceScreen && (
         <FeatureBoundary feature="siteAssistant" silent>
-          <SiteAssistant isAdmin={isAdmin} />
+          <Suspense fallback={null}>
+            <SiteAssistant isAdmin={isAdmin} />
+          </Suspense>
         </FeatureBoundary>
       )}
       {showMaintenanceScreen ? (
