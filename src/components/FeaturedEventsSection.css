@@ -1,376 +1,944 @@
-/* Scoped Featured Events Ticket Section */
-.featured-events__frame {
-  border-radius: 24px;
-  border: 1px solid var(--border);
-  padding: clamp(28px, 4.5vw, 52px);
-  background-color: color-mix(in srgb, var(--bg) 88%, transparent);
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--grid) 38%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--grid) 38%, transparent) 1px, transparent 1px);
-  background-size: 72px 72px;
+
+/* =========================================================
+   INNOVANTA — FEATURED EVENTS
+   Premium Editorial Invitation / Pinterest Inspired
+   Theme adaptive: Light + Dark
+========================================================= */
+
+/* ---------- SECTION ---------- */
+
+.featured-events {
+  padding-block: clamp(40px, 5vw, 72px);
+  color: var(--text);
 }
 
+.featured-events__frame {
+  position: relative;
+  max-width: 1160px;
+  margin-inline: auto;
+  padding: clamp(24px, 4vw, 46px);
+  overflow: hidden;
+
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background-color: var(--bg);
+
+  background-image:
+    linear-gradient(
+      color-mix(in srgb, var(--grid) 32%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--grid) 32%, transparent) 1px,
+      transparent 1px
+    );
+
+  background-size: 64px 64px;
+  transition: background-color .3s ease;
+}
+
+/* ---------- HEADER ---------- */
+
 .featured-events__header {
-  margin-bottom: clamp(24px, 3vw, 34px);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  margin-bottom: clamp(28px, 4vw, 44px);
 }
 
 .featured-events__eyebrow {
   display: block;
-  font: 500 12px/1 var(--mono);
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  margin-bottom: 12px;
+  margin-bottom: 15px;
+
+  color: var(--gold);
+  font: 500 10px/1.5 var(--mono);
+  letter-spacing: .18em;
 }
 
 .featured-events__title {
   margin: 0;
-  font: 600 clamp(32px, 4.2vw, 54px)/1.05 var(--heading);
-  letter-spacing: -0.025em;
+  color: var(--text);
+
+  font: 600 clamp(36px, 5vw, 62px)/1.02 var(--heading);
+  letter-spacing: -.055em;
+}
+
+.featured-events__title span {
+  color: var(--gold);
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+}
+
+.featured-events__header-note {
+  padding-bottom: 5px;
+  color: var(--muted);
+  text-align: right;
+
+  font: 500 9px/1.8 var(--mono);
+  letter-spacing: .12em;
+}
+
+/* ---------- TICKET WRAPPER ---------- */
+
+.event-ticket {
+  position: relative;
+  width: 100%;
+  max-width: 1020px;
+  margin: 0 auto;
+
+  background: transparent;
   color: var(--text);
 }
 
-/* Horizontal Event Ticket */
-.event-ticket {
+/* Decorative paper layers */
+
+.event-ticket__layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--card, var(--bg));
+}
+
+.event-ticket__layer--one {
+  transform: translate(7px, 7px);
+  opacity: .65;
+  z-index: 0;
+}
+
+.event-ticket__layer--two {
+  transform: translate(13px, 13px);
+  opacity: .35;
+  z-index: 0;
+}
+
+/* ---------- MAIN PAPER GRID ---------- */
+
+.event-ticket__paper {
   position: relative;
+  z-index: 1;
+
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px 280px;
-  border-radius: 20px;
-  background: #271913;
-  color: #f5ede0;
-  border: 1px solid rgba(226, 172, 84, 0.2);
-  box-shadow: 0 18px 40px -18px rgba(38, 24, 18, 0.34);
+  grid-template-columns: 46px minmax(0, 1fr) 1px 205px;
+  align-items: stretch;
+
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+
+  border: 1px solid var(--border);
+  border-radius: 3px;
+
+  background: var(--card, var(--bg));
+  color: var(--text);
+
+  box-shadow:
+    0 18px 40px color-mix(in srgb, var(--text) 10%, transparent);
+
   transition:
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.28s ease;
+    background-color .3s ease,
+    border-color .3s ease,
+    box-shadow .3s ease;
 }
 
-.event-ticket:hover {
-  transform: translateY(-4px);
-  border-color: rgba(226, 172, 84, 0.45);
-  box-shadow: 0 28px 56px -18px rgba(38, 24, 18, 0.44);
-}
+/* ---------- LEFT BRAND SPINE ---------- */
 
-/* Left Side */
-.event-ticket__main {
-  padding: clamp(24px, 3.6vw, 40px) clamp(24px, 4vw, 44px);
+.event-ticket__spine {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+
+  min-width: 0;
+  padding: 24px 0;
+
+  background: var(--gold);
+  color: var(--bg);
+}
+
+.event-ticket__spine span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+
+  font: 600 9px/1 var(--mono);
+  letter-spacing: .17em;
+  white-space: nowrap;
+}
+
+/* ---------- MAIN EVENT CONTENT ---------- */
+
+.event-ticket__main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+
+  min-width: 0;
+  padding: clamp(25px, 4vw, 45px);
 }
 
 .event-ticket__top-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: clamp(20px, 3vw, 30px);
+  gap: 12px;
+
+  margin-bottom: clamp(30px, 4vw, 48px);
 }
 
 .event-ticket__serial {
-  font: 500 11px/1 var(--mono);
-  letter-spacing: 0.14em;
-  color: rgba(245, 237, 224, 0.56);
+  color: var(--muted);
+  font: 500 9px/1.4 var(--mono);
+  letter-spacing: .16em;
 }
 
 .event-ticket__status {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font: 500 11px/1 var(--mono);
-  letter-spacing: 0.14em;
-  color: #e2ac54;
-  transition: color 0.24s ease;
-}
 
-.event-ticket:hover .event-ticket__status {
-  color: #f0bc65;
+  color: var(--gold);
+  font: 600 9px/1.4 var(--mono);
+  letter-spacing: .13em;
 }
 
 .event-ticket__status-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+
   border-radius: 50%;
-  background: #e2ac54;
-  box-shadow: 0 0 0 3px rgba(226, 172, 84, 0.2);
+  background: var(--gold);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 18%, transparent);
 }
 
 .event-ticket__kicker {
-  font: italic 500 18px/1.2 var(--serif);
-  color: rgba(245, 237, 224, 0.88);
-  margin-bottom: 6px;
+  margin-bottom: 9px;
+
+  color: var(--muted);
+  font: italic 500 19px/1.3 var(--serif);
 }
 
 .event-ticket__name {
+  max-width: 100%;
   margin: 0;
-  font: 700 clamp(32px, 4.2vw, 52px)/1.02 var(--heading);
-  letter-spacing: 0.02em;
-  color: #faf5ec;
+
+  color: var(--text);
+  font: 700 clamp(35px, 5vw, 64px)/.98 var(--heading);
+  letter-spacing: -.045em;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .event-ticket__amp {
-  color: #e2ac54;
-  transition: color 0.24s ease;
+  color: var(--gold);
+  font-family: var(--serif);
+  font-style: italic;
 }
 
-.event-ticket:hover .event-ticket__amp {
-  color: #f2be66;
+/* Invitation rule */
+
+.event-ticket__title-rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  max-width: 340px;
+  margin-top: 19px;
+
+  color: var(--gold);
+  font: 500 9px/1 var(--mono);
+  letter-spacing: .15em;
+}
+
+.event-ticket__title-rule span:first-child,
+.event-ticket__title-rule span:last-child {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 
 .event-ticket__desc {
-  margin: 16px 0 0;
   max-width: 520px;
-  font: 400 15px/1.6 var(--heading);
-  color: rgba(245, 237, 224, 0.72);
+  margin: 22px 0 0;
+
+  color: var(--muted);
+  font: 400 14px/1.8 var(--heading);
 }
 
+/* ---------- EVENT DETAILS ---------- */
+
 .event-ticket__meta-grid {
-  margin-top: auto;
-  padding-top: 22px;
-  margin-top: 28px;
-  border-top: 1px solid rgba(245, 237, 224, 0.14);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 20px;
+
+  margin-top: 34px;
+  padding-top: 23px;
+
+  border-top: 1px solid var(--border);
 }
 
 .event-ticket__meta-col {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
 .event-ticket__meta-label {
-  font: 500 10.5px/1 var(--mono);
-  letter-spacing: 0.14em;
-  color: rgba(245, 237, 224, 0.5);
+  color: var(--gold);
+  font: 600 9px/1 var(--mono);
+  letter-spacing: .16em;
 }
 
 .event-ticket__meta-value {
-  font: 500 14px/1.35 var(--heading);
-  color: #f5ede0;
+  color: var(--text);
+  font: 500 13px/1.5 var(--heading);
+  overflow-wrap: anywhere;
 }
 
-/* Perforated Vertical Divider & Cutouts */
+/* Bottom signature */
+
+.event-ticket__bottom-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  margin-top: 28px;
+  padding-top: 15px;
+
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+
+  font: 500 8px/1.5 var(--mono);
+  letter-spacing: .14em;
+}
+
+/* ---------- PERFORATED DIVIDER ---------- */
+
 .event-ticket__divider {
   position: relative;
-  border-left: 1.5px dashed rgba(245, 237, 224, 0.22);
+  border-left: 1px dashed var(--border);
 }
 
 .event-ticket__notch {
   position: absolute;
   left: 50%;
-  width: 24px;
-  height: 24px;
+
+  width: 23px;
+  height: 23px;
   border-radius: 50%;
+
   background: var(--bg);
   transform: translateX(-50%);
   z-index: 2;
 }
 
 .event-ticket__notch--top {
-  top: -13px;
-  border-bottom: 1px solid rgba(226, 172, 84, 0.22);
+  top: -12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .event-ticket__notch--bottom {
-  bottom: -13px;
-  border-top: 1px solid rgba(226, 172, 84, 0.22);
+  bottom: -12px;
+  border-top: 1px solid var(--border);
 }
 
-/* Right Side — Ticket Stub */
+/* ---------- RIGHT TICKET STUB ---------- */
+
 .event-ticket__stub {
-  padding: clamp(24px, 3vw, 32px) clamp(20px, 2.5vw, 28px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
+  gap: 20px;
+
+  min-width: 0;
+  padding: 28px 19px;
+
   text-align: center;
-  gap: 18px;
+
+  background: color-mix(
+    in srgb,
+    var(--card, var(--bg)) 84%,
+    var(--gold) 16%
+  );
 }
 
 .event-ticket__admit {
-  font: 500 11px/1 var(--mono);
-  letter-spacing: 0.18em;
-  color: rgba(245, 237, 224, 0.65);
+  color: var(--muted);
+  font: 600 9px/1.4 var(--mono);
+  letter-spacing: .2em;
 }
+
+/* Date */
 
 .event-ticket__date-block {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 5px;
+
+  min-height: 120px;
+  width: 100%;
 }
 
 .event-ticket__day {
-  font: 700 clamp(46px, 4.5vw, 62px)/0.95 var(--heading);
-  letter-spacing: -0.02em;
-  color: #e2ac54;
-  transition: color 0.24s ease;
-}
-
-.event-ticket:hover .event-ticket__day {
-  color: #f2be66;
+  color: var(--gold);
+  font: 700 62px/.9 var(--heading);
+  letter-spacing: -.06em;
 }
 
 .event-ticket__month {
-  margin-top: 4px;
-  font: 600 13px/1 var(--heading);
-  letter-spacing: 0.24em;
-  color: #faf5ec;
+  margin-top: 5px;
+  color: var(--text);
+  font: 600 12px/1 var(--heading);
+  letter-spacing: .22em;
 }
 
 .event-ticket__year {
-  font: 400 12px/1 var(--mono);
-  letter-spacing: 0.18em;
-  color: rgba(245, 237, 224, 0.56);
+  margin-top: 4px;
+  color: var(--muted);
+  font: 400 10px/1 var(--mono);
+  letter-spacing: .15em;
+}
+
+/* TBA */
+
+.event-ticket__date-block.is-tba {
+  gap: 9px;
+}
+
+.event-ticket__tba-label {
+  margin-bottom: 6px;
+  color: var(--muted);
+
+  font: 500 9px/1 var(--mono);
+  letter-spacing: .2em;
+}
+
+.event-ticket__tba-text {
+  color: var(--gold);
+  font: 700 clamp(21px, 2vw, 26px)/1 var(--heading);
+  letter-spacing: -.045em;
+}
+
+/* Stub divider */
+
+.event-ticket__stub-divider {
+  width: 80%;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Barcode */
+
+.event-ticket__barcode-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+
+  width: 100%;
 }
 
 .event-ticket__barcode {
-  width: min(176px, 100%);
+  display: block;
+  width: 100%;
+  max-width: 155px;
   height: 38px;
-  color: rgba(245, 237, 224, 0.78);
+  color: var(--text);
+  opacity: .8;
 }
 
+.event-ticket__barcode-wrap > span {
+  color: var(--muted);
+  font: 500 7px/1.4 var(--mono);
+  letter-spacing: .2em;
+}
+
+/* CTA */
+
 .event-ticket__cta {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 10px;
-  background: #e2ac54;
-  color: #23150f;
-  font: 600 13.5px/1 var(--heading);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 9px;
+
+  width: 100%;
+  min-height: 43px;
+  padding: 0 12px;
+
+  border: 1px solid var(--gold);
+  border-radius: 3px;
+
+  background: var(--gold);
+  color: var(--bg);
+
+  font: 600 9px/1 var(--mono);
+  letter-spacing: .1em;
   text-decoration: none;
   white-space: nowrap;
-  transition:
-    background-color 0.2s ease,
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.2s ease;
+
+  transition: all .25s ease;
 }
 
 .event-ticket__cta svg {
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform .25s ease;
 }
 
 .event-ticket__cta:hover {
-  background: #f0bc65;
-  transform: translateY(-1px);
-  box-shadow: 0 10px 22px -10px rgba(226, 172, 84, 0.65);
+  background: transparent;
+  color: var(--text);
+  transform: translateY(-2px);
 }
 
 .event-ticket__cta:hover svg {
   transform: translateX(4px);
 }
 
-/* Bottom Footer Row */
+.event-ticket__stub-number {
+  color: var(--muted);
+  font: 500 8px/1 var(--mono);
+  letter-spacing: .18em;
+}
+
+/* ---------- FOOTER ---------- */
+
 .featured-events__footer {
-  margin-top: 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
   flex-wrap: wrap;
+  gap: 15px;
+
+  margin-top: 30px;
 }
 
 .featured-events__note {
-  font: 400 14px/1.4 var(--heading);
   color: var(--muted);
+  font: italic 400 16px/1.5 var(--serif);
 }
 
 .featured-events__explore {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--text);
-  font: 500 14px/1.2 var(--heading);
+  gap: 8px;
+
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--gold);
+
   color: var(--text);
   text-decoration: none;
-  transition: color 0.2s ease, border-color 0.2s ease;
-}
 
-.featured-events__explore svg {
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  font: 600 9px/1.5 var(--mono);
+  letter-spacing: .14em;
+
+  transition: color .2s ease;
 }
 
 .featured-events__explore:hover {
   color: var(--gold);
-  border-color: var(--gold);
 }
 
-.featured-events__explore:hover svg {
-  transform: translate(2px, -2px);
+/* ---------- TABLET ---------- */
+
+@media (max-width: 900px) {
+  .event-ticket__paper {
+    grid-template-columns: 38px minmax(0, 1fr) 1px 175px;
+  }
+
+  .event-ticket__main {
+    padding: 27px;
+  }
+
+  .event-ticket__name {
+    font-size: clamp(34px, 5vw, 48px);
+  }
+
+  .event-ticket__stub {
+    padding: 25px 14px;
+  }
 }
 
-/* Responsive Mobile & Tablet Layout */
-@media (max-width: 860px) {
-  .event-ticket {
-    grid-template-columns: 1fr;
+/* ---------- MOBILE ---------- */
+
+@media (max-width: 650px) {
+  .featured-events__frame {
+    padding: 23px 15px;
+    border-radius: 15px;
+  }
+
+  .featured-events__header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .featured-events__header-note {
+    text-align: left;
+  }
+
+  .featured-events__title {
+    font-size: clamp(35px, 9vw, 48px);
+  }
+
+  .event-ticket__paper {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .event-ticket__spine {
+    grid-column: 1;
+    grid-row: 1;
+    padding: 22px 0;
+  }
+
+  .event-ticket__main {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 25px 19px;
   }
 
   .event-ticket__divider {
+    grid-column: 1 / -1;
+    grid-row: 2;
+
     height: 1px;
     border-left: 0;
-    border-top: 1.5px dashed rgba(245, 237, 224, 0.22);
+    border-top: 1px dashed var(--border);
   }
 
   .event-ticket__notch {
     top: 50%;
-    left: auto;
     transform: translateY(-50%);
   }
 
   .event-ticket__notch--top {
-    left: -13px;
-    top: 50%;
+    left: 0;
     border-bottom: 0;
-    border-right: 1px solid rgba(226, 172, 84, 0.22);
+    border-right: 1px solid var(--border);
   }
 
   .event-ticket__notch--bottom {
-    right: -13px;
+    left: auto;
+    right: 0;
     bottom: auto;
-    top: 50%;
     border-top: 0;
-    border-left: 1px solid rgba(226, 172, 84, 0.22);
+    border-left: 1px solid var(--border);
   }
 
   .event-ticket__stub {
-    padding: 24px 24px 28px;
+    grid-column: 1 / -1;
+    grid-row: 3;
+
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 18px;
+
+    padding: 23px 20px;
+  }
+
+  .event-ticket__admit {
+    grid-column: 1 / -1;
+  }
+
+  .event-ticket__date-block {
+    min-height: 95px;
+  }
+
+  .event-ticket__stub-divider {
+    display: none;
+  }
+
+  .event-ticket__barcode-wrap {
+    grid-column: 1 / -1;
   }
 
   .event-ticket__cta {
+    grid-column: 1 / -1;
     max-width: 280px;
+    justify-self: center;
+  }
+
+  .event-ticket__stub-number {
+    grid-column: 1 / -1;
+  }
+
+  .event-ticket__meta-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+
+  .event-ticket__bottom-line {
+    font-size: 7px;
   }
 }
 
-@media (max-width: 560px) {
-  .featured-events__frame {
-    padding: 22px 16px;
-    border-radius: 18px;
+/* ---------- SMALL MOBILE ---------- */
+
+@media (max-width: 390px) {
+  .event-ticket__main {
+    padding: 21px 15px;
   }
 
-  .event-ticket__main {
-    padding: 22px 20px;
+  .event-ticket__name {
+    font-size: 34px;
   }
 
   .event-ticket__meta-grid {
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 15px;
   }
+
+  .event-ticket__top-meta {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .event-ticket__tba-text {
+    font-size: 21px;
+  }
+
+  .featured-events__footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* ---------- ACCESSIBILITY ---------- */
+
+.event-ticket__cta:focus-visible,
+.featured-events__explore:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .event-ticket,
   .event-ticket__cta,
   .event-ticket__cta svg,
-  .featured-events__explore,
-  .featured-events__explore svg {
+  .featured-events__explore {
     transition: none !important;
+  }
+}
+
+/* ===== FEATURED EVENT: COMPACT EDITORIAL CARD ===== */
+
+.event-ticket {
+  width: min(100%, 860px) !important;
+  max-width: 860px !important;
+  margin-inline: auto;
+}
+
+.event-ticket__paper {
+  grid-template-columns: 36px minmax(0, 1fr) 1px 168px !important;
+  min-height: 0;
+}
+
+.event-ticket__main {
+  padding: 27px 30px !important;
+}
+
+.event-ticket__top-meta {
+  margin-bottom: 27px !important;
+}
+
+.event-ticket__name {
+  font-size: clamp(34px, 3.5vw, 46px) !important;
+  line-height: 1.02 !important;
+  letter-spacing: -0.045em !important;
+}
+
+.event-ticket__desc {
+  margin-top: 15px !important;
+  font-size: 13px !important;
+  line-height: 1.65 !important;
+}
+
+.event-ticket__meta-grid {
+  margin-top: 23px !important;
+  padding-top: 17px !important;
+  gap: 14px !important;
+}
+
+.event-ticket__stub {
+  padding: 22px 15px !important;
+  gap: 14px !important;
+}
+
+.event-ticket__date-block {
+  min-height: 95px !important;
+}
+
+.event-ticket__day {
+  font-size: 50px !important;
+}
+
+.event-ticket__tba-text {
+  font-size: 21px !important;
+}
+
+.event-ticket__barcode {
+  height: 30px !important;
+}
+
+.event-ticket__cta {
+  min-height: 39px !important;
+  font-size: 8px !important;
+}
+
+.event-ticket__bottom-line {
+  margin-top: 20px !important;
+  padding-top: 12px !important;
+}
+
+.event-ticket__layer--one {
+  transform: translate(5px, 5px);
+}
+
+.event-ticket__layer--two {
+  transform: translate(9px, 9px);
+}
+
+@media (max-width: 650px) {
+  .event-ticket {
+    width: 100% !important;
+  }
+
+  .event-ticket__main {
+    padding: 22px 17px !important;
+  }
+
+  .event-ticket__name {
+    font-size: clamp(31px, 8vw, 40px) !important;
+  }
+}
+
+/* ==========================================
+   FINAL THEME REFINEMENT — INNOVANTA EVENTS
+   No yellow / no black footer block
+========================================== */
+
+/* Adaptive earthy accent */
+.featured-events {
+  --event-accent: color-mix(
+    in srgb,
+    var(--text) 72%,
+    var(--muted)
+  );
+}
+
+/* Remove yellow from the section heading */
+.featured-events__title span {
+  color: var(--event-accent) !important;
+}
+
+/* Brand spine */
+.event-ticket__spine {
+  background: var(--event-accent) !important;
+  color: var(--bg) !important;
+}
+
+/* Status */
+.event-ticket__status,
+.event-ticket__status-dot {
+  color: var(--event-accent) !important;
+}
+
+.event-ticket__status-dot {
+  background: var(--event-accent) !important;
+  box-shadow: 0 0 0 3px color-mix(
+    in srgb,
+    var(--event-accent) 18%,
+    transparent
+  ) !important;
+}
+
+/* Event title ampersand */
+.event-ticket__amp {
+  color: var(--event-accent) !important;
+}
+
+/* Invitation label */
+.event-ticket__title-rule {
+  color: var(--event-accent) !important;
+}
+
+/* Date and TBA */
+.event-ticket__day,
+.event-ticket__tba-text {
+  color: var(--event-accent) !important;
+}
+
+/* Labels */
+.event-ticket__meta-label,
+.event-ticket__tba-label {
+  color: var(--event-accent) !important;
+}
+
+/* Ticket button */
+.event-ticket__cta {
+  background: var(--event-accent) !important;
+  border-color: var(--event-accent) !important;
+  color: var(--bg) !important;
+}
+
+.event-ticket__cta:hover {
+  background: transparent !important;
+  color: var(--text) !important;
+}
+
+/* Footer — REMOVE THE BLACK BOX */
+.featured-events__footer {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+
+  min-height: auto !important;
+  padding: 18px 4px 0 !important;
+  margin-top: 24px !important;
+}
+
+.featured-events__note {
+  color: var(--muted) !important;
+}
+
+.featured-events__explore {
+  color: var(--text) !important;
+  border-color: var(--event-accent) !important;
+}
+
+.featured-events__explore:hover {
+  color: var(--event-accent) !important;
+}
+
+/* No accidental dark backgrounds on footer children */
+.featured-events__footer *,
+.featured-events__footer::before,
+.featured-events__footer::after {
+  box-shadow: none;
+}
+
+/* Ticket layers remain subtle */
+.event-ticket__layer {
+  background: var(--card, var(--bg)) !important;
+  border-color: var(--border) !important;
+}
+
+/* Responsive footer */
+@media (max-width: 650px) {
+  .featured-events__footer {
+    padding: 16px 0 0 !important;
   }
 }
