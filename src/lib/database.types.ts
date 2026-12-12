@@ -624,6 +624,10 @@ export interface Database {
     }
     Functions: {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      verify_certificate: {
+        Args: { p_uid: string }
+        Returns: { certificate_uid: string; attendee_name: string; event_name: string; event_date: string; verified_at: string | null }[]
+      }
       replace_community_members: {
         Args: { p_members: Json }
         Returns: CommunityMemberRecord[]
