@@ -154,11 +154,7 @@ function Logo() {
 
 function Blueprint({ children, className = '' }: { children?: React.ReactNode; className?: string }) {
   return (
-    <div className={`blueprint ${className}`}>
-      <div className="grain" />
-      <FeatureBoundary feature="blueprintCanvas" silent>
-        <InteractiveBlueprintCanvas />
-      </FeatureBoundary>
+    <div className={`blueprint-section ${className}`}>
       {children}
     </div>
   )
@@ -463,12 +459,6 @@ function SectionHeading({ eyebrow, title, script }: { eyebrow: string; title: st
 
 function Home() {
   return <>
-    <div className="home-motion-bg blueprint" aria-hidden="true">
-      <div className="grain" />
-      <FeatureBoundary feature="blueprintCanvas" silent>
-        <InteractiveBlueprintCanvas />
-      </FeatureBoundary>
-    </div>
     <HeroSection />
 
     <main id="main-content" tabIndex={-1} className="home-main">
@@ -1528,6 +1518,14 @@ function AppShellContent() {
           <Link to={broadcast.ctaPath}>
             {broadcast.ctaLabel} <ArrowRight size={13} />
           </Link>
+        </div>
+      )}
+      {!showMaintenanceScreen && (
+        <div className="home-motion-bg blueprint" aria-hidden="true">
+          <div className="grain" />
+          <FeatureBoundary feature="blueprintCanvas" silent>
+            <InteractiveBlueprintCanvas />
+          </FeatureBoundary>
         </div>
       )}
       {!showMaintenanceScreen && (

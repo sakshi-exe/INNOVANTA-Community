@@ -5,9 +5,8 @@
   padding: 64px 20px;
   background-color: var(--bg);
   background-image:
-    linear-gradient(color-mix(in srgb, var(--grid) 45%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--grid) 45%, transparent) 1px, transparent 1px);
-  background-size: 56px 56px;
+    radial-gradient(900px 280px at 50% 100%, color-mix(in srgb, var(--gold) 18%, transparent), transparent 72%),
+    radial-gradient(700px 240px at 50% 0%, color-mix(in srgb, var(--purple) 13%, transparent), transparent 70%);
 }
 
 .auth-card {

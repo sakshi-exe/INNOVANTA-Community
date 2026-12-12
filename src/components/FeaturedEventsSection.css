@@ -1,4 +1,3 @@
-
 /* =========================================================
    INNOVANTA — FEATURED EVENTS
    Premium Editorial Invitation / Pinterest Inspired
@@ -21,20 +20,13 @@
 
   border: 1px solid var(--border);
   border-radius: 20px;
-  background-color: var(--bg);
+  background-color: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(8px);
 
   background-image:
-    linear-gradient(
-      color-mix(in srgb, var(--grid) 32%, transparent) 1px,
-      transparent 1px
-    ),
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--grid) 32%, transparent) 1px,
-      transparent 1px
-    );
+    radial-gradient(760px 220px at 50% 100%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 72%),
+    radial-gradient(620px 200px at 50% 0%, color-mix(in srgb, var(--purple) 10%, transparent), transparent 70%);
 
-  background-size: 64px 64px;
   transition: background-color .3s ease;
 }
 
