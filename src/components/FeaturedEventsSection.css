@@ -95,6 +95,10 @@
   border: 1px solid var(--border);
   border-radius: 3px;
   background: var(--card, var(--bg));
+  transition:
+    transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.36s ease,
+    border-color 0.3s ease;
 }
 
 .event-ticket__layer--one {
@@ -133,9 +137,30 @@
     0 18px 40px color-mix(in srgb, var(--text) 10%, transparent);
 
   transition:
+    transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
     background-color .3s ease,
     border-color .3s ease,
-    box-shadow .3s ease;
+    box-shadow .34s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.event-ticket:hover .event-ticket__paper,
+.event-ticket:focus-within .event-ticket__paper {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--gold) 48%, var(--border));
+  box-shadow:
+    0 26px 52px -12px color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.event-ticket:hover .event-ticket__layer--one,
+.event-ticket:focus-within .event-ticket__layer--one {
+  transform: translate(8px, 10px);
+  opacity: .78;
+}
+
+.event-ticket:hover .event-ticket__layer--two,
+.event-ticket:focus-within .event-ticket__layer--two {
+  transform: translate(15px, 18px);
+  opacity: .45;
 }
 
 /* ---------- LEFT BRAND SPINE ---------- */
@@ -493,6 +518,10 @@
   transform: translateY(-2px);
 }
 
+.event-ticket__cta:active {
+  transform: translateY(0) scale(0.97);
+}
+
 .event-ticket__cta:hover svg {
   transform: translateX(4px);
 }
@@ -716,6 +745,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .event-ticket,
+  .event-ticket__paper,
+  .event-ticket__layer,
   .event-ticket__cta,
   .event-ticket__cta svg,
   .featured-events__explore {

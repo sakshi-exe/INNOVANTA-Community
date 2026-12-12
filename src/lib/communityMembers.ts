@@ -125,6 +125,10 @@ export async function fetchPublicCommunityMembers(): Promise<ClubTeamMember[]> {
         isLeader: member.isLeader,
         status: member.status,
         ...(member.leadershipRole ? { leadershipRole: member.leadershipRole } : {}),
+        ...(member.bio ? { bio: member.bio } : {}),
+        ...(member.skills ? { skills: member.skills } : {}),
+        ...(member.github ? { github: member.github } : {}),
+        ...(member.linkedin ? { linkedin: member.linkedin } : {}),
         ...(member.photoUrl ? { photoUrl: member.photoUrl } : {}),
       }))
   }

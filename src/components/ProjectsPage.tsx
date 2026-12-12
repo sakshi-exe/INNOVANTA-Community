@@ -92,8 +92,18 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
   })
 
   const [filter, setFilter] = useState<'All' | ProjectStatus>('All')
+  const [activeProject, setActiveProject] = useState<ProjectItem | null>(null)
   const [submitOpen, setSubmitOpen] = useState(false)
   const [submitDone, setSubmitDone] = useState(false)
+
+  useEffect(() => {
+    if (!activeProject) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveProject(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeProject])
 
   // Public submission form state
   const [subTitle, setSubTitle] = useState('')
@@ -435,7 +445,7 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
           </div>
         ) : (
         <div className="projects-grid">
-          {filtered.map((project) => {
+          {filtered.map((project, index) => {
             const fallback = defaultProjects.find((d) => d.id === project.id)
             const problemStatement =
               project.problemStatement ??
@@ -474,7 +484,22 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
                   : '/assets/projects/campus-pulse-ai.jpg')
 
             return (
-              <article key={project.id} className="project-card">
+              <motion.article
+                key={project.id}
+                className="project-card is-clickable"
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.1 }}
+                transition={{
+                  duration: 0.46,
+                  delay: Math.min(index * 0.05, 0.25),
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('a, button')) return
+                  setActiveProject(project)
+                }}
+              >
                 <div className="project-cover">
                   <img src={fallbackCover} alt={`${project.title} preview`} loading="lazy" />
                 </div>
@@ -522,7 +547,16 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
                   </div>
                 </div>
 
-                <h3>{project.title}</h3>
+                <h3>
+                  <button
+                    type="button"
+                    className="project-title-trigger"
+                    onClick={() => setActiveProject(project)}
+                  >
+                    <span>{project.title}</span>
+                    <ArrowRight size={17} strokeWidth={1.6} className="project-title-arrow" aria-hidden="true" />
+                  </button>
+                </h3>
                 <p className="project-summary">{project.summary}</p>
 
                 {(problemStatement || proposedSolution) && (
@@ -593,12 +627,155 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
                     </div>
                   )}
                 </div>
-              </article>
+              </motion.article>
             )
           })}
         </div>
         )}
       </div>
+
+      {/* Project Detail Modal */}
+      <AnimatePresence>
+        {activeProject && (() => {
+          const fallback = defaultProjects.find((d) => d.id === activeProject.id)
+          const trackLower = (activeProject.track ?? '').toLowerCase()
+          const titleLower = (activeProject.title ?? '').toLowerCase()
+          const coverSrc =
+            activeProject.coverImage ||
+            (trackLower.includes('event') || titleLower.includes('portal')
+              ? '/assets/projects/innovanta-events-portal.jpg'
+              : trackLower.includes('innovation') || titleLower.includes('synthesizer')
+                ? '/assets/projects/open-hardware-bench.jpg'
+                : '/assets/projects/campus-pulse-ai.jpg')
+          const problem =
+            activeProject.problemStatement ??
+            fallback?.problemStatement ??
+            `Addressing student workflow and collaboration gaps in ${activeProject.track || 'this domain'}.`
+          const solution =
+            activeProject.proposedSolution ??
+            fallback?.proposedSolution ??
+            activeProject.summary
+          const techs = activeProject.technologies?.length
+            ? activeProject.technologies
+            : fallback?.technologies?.length
+              ? fallback.technologies
+              : [activeProject.track || 'Student Build']
+          const repoHref = sanitizeHttpUrl(activeProject.repoUrl ?? fallback?.repoUrl)
+          const demoHref = sanitizeHttpUrl(activeProject.demoUrl ?? fallback?.demoUrl)
+
+          return (
+            <motion.div
+              className="modal-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setActiveProject(null)}
+            >
+              <motion.div
+                className="event-modal submit-idea-modal project-detail-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`${activeProject.title} details`}
+                initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  className="modal-close"
+                  type="button"
+                  onClick={() => setActiveProject(null)}
+                  aria-label="Close project details"
+                >
+                  <X size={16} strokeWidth={1.5} />
+                </button>
+
+                <div className="project-detail-cover">
+                  <img src={coverSrc} alt={`${activeProject.title} preview`} />
+                </div>
+
+                <div className="event-badges" style={{ marginBottom: 12 }}>
+                  <span
+                    className={`status ${
+                      activeProject.status === 'Shipped'
+                        ? 'open'
+                        : activeProject.status === 'Prototype'
+                          ? 'soon'
+                          : 'progress'
+                    }`}
+                  >
+                    {activeProject.status}
+                  </span>
+                  {activeProject.track && <span className="format-chip">{activeProject.track}</span>}
+                </div>
+
+                <h3 style={{ margin: '0 0 10px', fontSize: 'clamp(22px, 3vw, 28px)' }}>
+                  {activeProject.title}
+                </h3>
+                <p className="project-summary">{activeProject.summary}</p>
+
+                <div className="project-brief">
+                  <div>
+                    <span className="eyebrow">Problem Statement</span>
+                    <p>{problem}</p>
+                  </div>
+                  <div>
+                    <span className="eyebrow">Proposed Solution</span>
+                    <p>{solution}</p>
+                  </div>
+                </div>
+
+                {techs.length > 0 && (
+                  <div className="project-tech-row">
+                    {techs.map((tech) => (
+                      <span key={tech} className="format-chip">{tech}</span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="project-detail-actions">
+                  {repoHref && (
+                    <a
+                      href={repoHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="outline-button"
+                    >
+                      <FolderGit2 size={15} strokeWidth={1.5} /> View GitHub
+                      <ExternalLink size={13} strokeWidth={1.5} />
+                    </a>
+                  )}
+                  {demoHref && (
+                    <a
+                      href={demoHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="solid-button"
+                    >
+                      <Globe size={15} strokeWidth={1.5} /> Open Live Demo
+                      <ExternalLink size={13} strokeWidth={1.5} />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() => {
+                      setActiveProject(null)
+                      setSubmitDone(false)
+                      setSubTitle(`Collaboration: ${activeProject.title}`)
+                      setSubmitOpen(true)
+                    }}
+                  >
+                    <UserPlus size={15} strokeWidth={1.5} /> Collaborate on this track
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )
+        })()}
+      </AnimatePresence>
 
       {/* Idea / Collaboration Submission Modal */}
       <AnimatePresence>

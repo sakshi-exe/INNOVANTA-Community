@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { motion } from 'framer-motion'
 import { CheckCircle2, FileText, Mail, ShieldCheck, Smartphone, User } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { useAuth } from '../auth/AuthProvider'
@@ -313,7 +314,13 @@ export function AccountSection({ user }: AccountSectionProps) {
         </p>
       </section>
 
-      <section className="account-summary-card" aria-label="Account overview">
+      <motion.section
+        className="account-summary-card"
+        aria-label="Account overview"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+      >
         <div className="account-summary-item">
           <span className="account-summary-label">Name</span>
           <strong>{displayName || user.name}</strong>
@@ -340,10 +347,15 @@ export function AccountSection({ user }: AccountSectionProps) {
             </span>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       <div className="account-grid">
-        <section className="account-card">
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+        >
           <div className="account-card-head">
             <User size={18} />
             <div>
@@ -408,9 +420,14 @@ export function AccountSection({ user }: AccountSectionProps) {
               {profileSaving ? 'Saving…' : 'Save changes'}
             </button>
           </form>
-        </section>
+        </motion.section>
 
-        <section className="account-card">
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+        >
           <div className="account-card-head">
             <FileText size={18} />
             <div>
@@ -438,9 +455,14 @@ export function AccountSection({ user }: AccountSectionProps) {
               ))}
             </div>
           )}
-        </section>
+        </motion.section>
 
-        <section className="account-card">
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+        >
           <div className="account-card-head">
             <Mail size={18} />
             <div>
@@ -486,9 +508,14 @@ export function AccountSection({ user }: AccountSectionProps) {
               {emailSaving ? 'Updating Email…' : 'Update Email ID'}
             </button>
           </form>
-        </section>
+        </motion.section>
 
-        <section className="account-card">
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+        >
           <div className="account-card-head">
             <Smartphone size={18} />
             <div>
@@ -521,7 +548,7 @@ export function AccountSection({ user }: AccountSectionProps) {
             verifyButtonLabel="Verify & Update Phone"
             onVerified={handleVerifiedPhoneUpdate}
           />
-        </section>
+        </motion.section>
       </div>
     </main>
   )

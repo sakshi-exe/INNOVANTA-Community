@@ -813,9 +813,13 @@ export function EventsPage({
                   !defaultAttendees.some((d) => d.id === a.id),
               )
               return (
-              <article
+              <motion.article
                 className="event-row"
                 key={event.id}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.1 }}
+                transition={{ duration: 0.45, delay: Math.min(i * 0.05, 0.2), ease: [0.16, 1, 0.3, 1] }}
               >
                 <EventPosterVisual
                   name={event.name}
@@ -824,6 +828,16 @@ export function EventsPage({
                   posterTag={event.posterTag}
                   posterImage={event.posterImage}
                   variantIndex={i}
+                  onClick={
+                    (event.media?.length ?? 0) > 0 || isAdmin
+                      ? () =>
+                          setGalleryTarget({
+                            eventId: event.id,
+                            eventName: event.name,
+                            eventDate: event.date,
+                          })
+                      : undefined
+                  }
                 />
 
                 <div className="event-row-info">
@@ -928,7 +942,7 @@ export function EventsPage({
                     <span className="platform-note">via {event.registrationPlatform}</span>
                   )}
                 </div>
-              </article>
+              </motion.article>
               )
             })}
           </div>
@@ -946,8 +960,15 @@ export function EventsPage({
           </div>
 
           <div className="past-events-list">
-            {past.map((item) => (
-              <article key={item.id} className="past-event-card">
+            {past.map((item, idx) => (
+              <motion.article
+                key={item.id}
+                className="past-event-card"
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.1 }}
+                transition={{ duration: 0.48, delay: Math.min(idx * 0.06, 0.24), ease: [0.16, 1, 0.3, 1] }}
+              >
                 <div className="past-header">
                   <div>
                     <span className="eyebrow">
@@ -1025,7 +1046,7 @@ export function EventsPage({
                     </ul>
                   </div>
                 </div>
-              </article>
+              </motion.article>
             ))}
           </div>
         </section>
@@ -1048,10 +1069,10 @@ export function EventsPage({
               role="dialog"
               aria-modal="true"
               aria-label={`Register for ${selectedEvent.name}`}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
             >
               <button

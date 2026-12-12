@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { motion } from 'framer-motion'
 import {
   ArrowLeft,
   ArrowRight,
@@ -207,13 +208,20 @@ function Overview() {
       {error && <ErrorBanner message={error} />}
       {loading ? <LoadingState label="Loading overview totals…" /> : (
         <div className="admin-stat-grid">
-          {cards.map(({ key, label, icon: Icon, route }) => (
-            <Link className="admin-stat-card" to={route} key={key}>
-              <span className="admin-stat-icon"><Icon size={17} /></span>
-              <span className="admin-stat-label">{label}</span>
-              <strong>{counts[key].toLocaleString()}</strong>
-              <span className="admin-stat-foot">View records <ArrowRight size={13} /></span>
-            </Link>
+          {cards.map(({ key, label, icon: Icon, route }, index) => (
+            <motion.div
+              key={key}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.36, delay: Math.min(index * 0.04, 0.24), ease: [0.16, 1, 0.3, 1] }}
+            >
+              <Link className="admin-stat-card" to={route}>
+                <span className="admin-stat-icon"><Icon size={17} /></span>
+                <span className="admin-stat-label">{label}</span>
+                <strong>{counts[key].toLocaleString()}</strong>
+                <span className="admin-stat-foot">View records <ArrowRight size={13} /></span>
+              </Link>
+            </motion.div>
           ))}
         </div>
       )}

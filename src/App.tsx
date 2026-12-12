@@ -470,13 +470,13 @@ function Home() {
           {pillars.map(([Icon, title, to], i) => {
             const IconComponent = Icon
             return (
-              <Link className="pillar-card" key={title} to={to}>
-                <TiltCard delay={i * 0.06}>
+              <Link className="pillar-card is-clickable" key={title} to={to}>
+                <TiltCard delay={i * 0.05}>
                   <span className="card-index">0{i + 1}</span>
                   <motion.div
                     className="pillar-icon-wrap"
-                    whileHover={{ rotate: 12, scale: 1.15 }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 16 }}
+                    whileHover={{ rotate: 10, scale: 1.12 }}
+                    transition={{ type: 'spring', stiffness: 300, damping: 18 }}
                   >
                     <IconComponent size={24} strokeWidth={1.5} />
                   </motion.div>
@@ -559,16 +559,28 @@ function About() {
     >
       {/* Section 3.1 & 3.2 — Mission & Vision */}
       <section className="about-mv-grid" aria-label="Mission and Vision">
-        <article className="about-mv-card">
+        <motion.article
+          className="about-mv-card"
+          initial={{ opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.16 }}
+          transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
+        >
           <span className="eyebrow">SECTION 3.1 · OUR MISSION</span>
           <h2>Empowering student builders</h2>
           <p>{aboutMission}</p>
-        </article>
-        <article className="about-mv-card">
+        </motion.article>
+        <motion.article
+          className="about-mv-card"
+          initial={{ opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.16 }}
+          transition={{ duration: 0.48, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+        >
           <span className="eyebrow">SECTION 3.2 · OUR VISION</span>
           <h2>Connecting talent, ideas &amp; technology</h2>
           <p>{aboutVision}</p>
-        </article>
+        </motion.article>
       </section>
 
       {/* Section 3.3 — Core Philosophy */}
@@ -603,7 +615,14 @@ function About() {
       </section>
 
       {/* Section 3.5 — Long-Term Vision */}
-      <section className="about-longterm" aria-label="Long-Term Vision">
+      <motion.section
+        className="about-longterm"
+        aria-label="Long-Term Vision"
+        initial={{ opacity: 0, y: 16 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.16 }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+      >
         <span className="eyebrow">SECTION 3.5 · LONG-TERM VISION</span>
         <h2>Expanding student opportunities</h2>
         <p>{longTermVisionStatement}</p>
@@ -620,7 +639,7 @@ function About() {
             Partner with Us <ArrowRight size={15} strokeWidth={1.5} />
           </Link>
         </div>
-      </section>
+      </motion.section>
     </PageTitle>
   )
 }
@@ -765,21 +784,40 @@ function Opportunities() {
         </div>
 
         <div className="pillar-grid">
-          {visibleCategories.map((cat, i) => (
-            <TiltCard className="pillar-card" key={cat.title} delay={i * 0.04}>
-              <span className="card-index">0{i + 1}</span>
-              <div className="pillar-icon-wrap">
-                <Briefcase size={22} strokeWidth={1.5} />
-              </div>
-              <h3>{cat.title}</h3>
-              <p className="opp-card-desc">{cat.description}</p>
-            </TiltCard>
-          ))}
+          {visibleCategories.map((cat, i) => {
+            const isSelected = filter === cat.title
+            return (
+              <button
+                type="button"
+                key={cat.title}
+                className={`pillar-card is-clickable ${isSelected ? 'is-active' : ''}`}
+                aria-pressed={isSelected}
+                onClick={() => setFilter((prev) => (prev === cat.title ? 'All' : cat.title))}
+              >
+                <TiltCard delay={i * 0.04}>
+                  <span className="card-index">0{i + 1}</span>
+                  <div className="pillar-icon-wrap">
+                    <Briefcase size={22} strokeWidth={1.5} />
+                  </div>
+                  <h3>{cat.title}</h3>
+                  <p className="opp-card-desc">{cat.description}</p>
+                  <ArrowRight className="card-arrow" size={18} aria-hidden="true" />
+                </TiltCard>
+              </button>
+            )
+          })}
         </div>
 
         <div className="opp-featured-wrap">
           {opportunitiesList.map((item, idx) => (
-            <article key={item.id} className="past-event-card">
+            <motion.article
+              key={item.id}
+              className="past-event-card"
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.12 }}
+              transition={{ duration: 0.46, delay: Math.min(idx * 0.06, 0.24), ease: [0.16, 1, 0.3, 1] }}
+            >
               {idx === 0 && (
                 <div className="opp-banner-frame">
                   <img
@@ -812,7 +850,7 @@ function Opportunities() {
                   </a>
                 </div>
               )}
-            </article>
+            </motion.article>
           ))}
         </div>
       </div>

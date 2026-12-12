@@ -26,6 +26,12 @@
   border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--card);
+  transition: border-color 0.24s ease, box-shadow 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.account-summary-card:hover {
+  border-color: color-mix(in srgb, var(--gold) 42%, var(--border));
+  box-shadow: 0 12px 28px -18px rgba(48, 32, 25, 0.18);
 }
 
 .account-summary-item {
@@ -83,10 +89,36 @@
 }
 
 .account-card {
+  position: relative;
+  overflow: hidden;
   padding: 22px;
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--card);
+  transition: border-color 0.24s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.account-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--gold), var(--purple));
+  opacity: 0;
+  transition: opacity 0.24s ease;
+  pointer-events: none;
+}
+
+.account-card:hover,
+.account-card:focus-within {
+  border-color: color-mix(in srgb, var(--gold) 48%, var(--border));
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px -18px rgba(48, 32, 25, 0.2);
+}
+
+.account-card:hover::before,
+.account-card:focus-within::before {
+  opacity: 1;
 }
 
 .account-card-head {
@@ -163,12 +195,22 @@
   color: var(--muted);
   font: 500 12.5px var(--heading);
   cursor: pointer;
-  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .account-interest-chip:hover {
   border-color: var(--gold);
   color: var(--text);
+  transform: translateY(-1px);
+}
+
+.account-interest-chip:active {
+  transform: scale(0.96);
+}
+
+.account-interest-chip:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 .account-interest-chip.is-selected {
@@ -194,6 +236,12 @@
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg);
+  transition: border-color 0.2s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.account-submission-row:hover {
+  border-color: color-mix(in srgb, var(--gold) 44%, var(--border));
+  transform: translateX(2px);
 }
 
 .account-submission-info {

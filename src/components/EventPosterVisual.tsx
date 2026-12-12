@@ -7,6 +7,7 @@ interface EventPosterVisualProps {
   posterTag: string
   posterImage?: string
   variantIndex?: number
+  onClick?: () => void
 }
 
 export function EventPosterVisual({
@@ -16,6 +17,7 @@ export function EventPosterVisual({
   posterTag,
   posterImage,
   variantIndex = 0,
+  onClick,
 }: EventPosterVisualProps) {
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [erroredSrc, setErroredSrc] = useState<string | null>(null)
@@ -26,7 +28,21 @@ export function EventPosterVisual({
 
   return (
     <div
-      className={`poster-card small poster-${variantIndex % 2} ${showImage ? 'has-banner' : 'is-poster-empty'}`}
+      className={`poster-card small poster-${variantIndex % 2} ${showImage ? 'has-banner' : 'is-poster-empty'} ${onClick ? 'is-clickable' : ''}`}
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={onClick ? `View photos for ${name}` : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onClick()
+              }
+            }
+          : undefined
+      }
     >
       <span className="poster-format-badge">{format}</span>
 

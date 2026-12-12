@@ -1,22 +1,27 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
   Camera,
   CheckCircle2,
-  ChevronDown,
+  ExternalLink,
   Mail,
-  Search,
+  Users,
+  X,
 } from 'lucide-react'
 import {
-  buildOfficialRoleFormUrl,
+  communityDepartments,
   type RoleRecruitmentStatus,
 } from '../data/communityDepartments'
 import {
+  buildOfficialTeamMembers,
+  normalizeMemberProfileUrl,
+  OFFICIAL_ORDER_MAP,
+} from '../data/officialTeam'
+import {
   addNewsletterSubscriber,
   loadClubBroadcast,
-  loadOpenRoles,
   loadRecruitmentConfig,
   loadTeamMembers,
   loadTeams,
@@ -38,7 +43,6 @@ import {
   subscribeToSiteSettings,
 } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
-import { sanitizeHttpUrl } from '../lib/formSecurity'
 import './ProjectsHero.css'
 import './CreativeHeroes.css'
 
@@ -48,7 +52,16 @@ const STATUS_LABELS: Record<RoleRecruitmentStatus, string> = {
   closed: 'Recruitment Closed',
 }
 
-const PAGE_SIZE = 48
+const DEPARTMENT_TAGLINES: Record<string, string> = {
+  'Technology & AI': 'We build. We break. We make it better.',
+  'Innovation & Projects': "Ideas don't stay ideas here.",
+  'Entrepreneurship & Startup': 'Big ideas, bigger moves.',
+  'Events & Community': 'Making things happen, IRL.',
+  'Media & Creative': 'Making the vision look as good as it feels.',
+  'Partnerships & Outreach': 'Good connections. Bigger possibilities.',
+  'HR / People & Culture': 'The people make the community.',
+  'Operations & Administration': 'Keeping the chaos organised.',
+}
 
 function statusClassName(status: RoleRecruitmentStatus): string {
   if (status === 'open') return 'open'
@@ -56,27 +69,96 @@ function statusClassName(status: RoleRecruitmentStatus): string {
   return 'closed'
 }
 
-function sortTeamMembersLeaderFirst(members: ClubTeamMember[]): ClubTeamMember[] {
+function normalizeMatchKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function formatDepartmentDisplayName(title: string): string {
+  return title.replace(/\s+Team$/, '')
+}
+
+function normalizeDepartmentKey(title: string): string {
+  return normalizeMatchKey(formatDepartmentDisplayName(title))
+}
+
+function initialsOf(name: string): string {
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
+}
+
+function sortMembersByHierarchy(members: ClubTeamMember[]): ClubTeamMember[] {
   return [...members].sort((a, b) => {
+    const orderA = OFFICIAL_ORDER_MAP.get(a.id)
+    const orderB = OFFICIAL_ORDER_MAP.get(b.id)
+    if (orderA !== undefined && orderB !== undefined) return orderA - orderB
+    if (orderA !== undefined) return -1
+    if (orderB !== undefined) return 1
     if (a.isLeader !== b.isLeader) return a.isLeader ? -1 : 1
     return a.name.localeCompare(b.name)
   })
 }
 
-function normalizeSocialUrl(raw: string | undefined, kind: 'linkedin' | 'github'): string {
-  const cleaned = (raw ?? '').trim().replace(/^@/, '')
-  if (!cleaned || cleaned === '.') {
-    return ''
-  }
-  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(cleaned)) {
-    return sanitizeHttpUrl(cleaned) ?? ''
-  }
-  if (cleaned.includes('.')) {
-    return sanitizeHttpUrl(`https://${cleaned}`) ?? ''
-  }
-  return kind === 'linkedin'
-    ? `https://www.linkedin.com/in/${encodeURIComponent(cleaned)}`
-    : `https://github.com/${encodeURIComponent(cleaned)}`
+function GitHubIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+      <path d="M9 18c-4.51 2-5-2-7-2" />
+    </svg>
+  )
+}
+
+function LinkedInIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+      <rect x="2" y="9" width="4" height="12" />
+      <circle cx="4" cy="4" r="2" />
+    </svg>
+  )
+}
+
+function EditorialArrow({ flip = false }: { flip?: boolean }) {
+  return (
+    <svg
+      className={`yb-hand-arrow${flip ? ' is-flipped' : ''}`}
+      width="44"
+      height="22"
+      viewBox="0 0 48 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M3 16C14 8 28 7 42 13M42 13L35 7M42 13L34 18"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
 }
 
 async function resizeMemberPhotoToDataUrl(file: File): Promise<string> {
@@ -136,11 +218,22 @@ export function CommunityPage({
   )
   const [membersLoading, setMembersLoading] = useState(supabaseEnabled)
   const [membersError, setMembersError] = useState('')
-  const [openRoles, setOpenRoles] = useState(() => loadOpenRoles())
   const [upcoming, setUpcoming] = useState(() => loadUpcomingEvents())
   const nextOpenEvent = upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
-  const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null)
-  const [expandedMemberLists, setExpandedMemberLists] = useState<Record<string, boolean>>({})
+  const [selectedMember, setSelectedMember] = useState<ClubTeamMember | null>(null)
+
+  const [newsEmail, setNewsEmail] = useState('')
+  const [newsInterest, setNewsInterest] = useState<string>('All Teams')
+  const [newsDone, setNewsDone] = useState(false)
+
+  useEffect(() => {
+    if (!selectedMember) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedMember(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedMember])
 
   const handleMemberPhotoUpload = async (memberId: string, e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -203,7 +296,6 @@ export function CommunityPage({
         if (active) {
           setRecruitment(loadRecruitmentConfig())
           setBroadcast(loadClubBroadcast())
-          setOpenRoles(loadOpenRoles())
           setUpcoming(loadUpcomingEvents())
         }
         return
@@ -216,10 +308,9 @@ export function CommunityPage({
         if (!active) return
         if (bundle?.recruitment_config) setRecruitment(bundle.recruitment_config)
         if (bundle?.club_broadcast) setBroadcast(bundle.club_broadcast)
-        if (bundle?.open_roles) setOpenRoles(bundle.open_roles)
         if (eventsCatalog?.upcoming) setUpcoming(eventsCatalog.upcoming)
       } catch {
-        // keep local fallback on transient network error
+        // Keep local fallback on transient network error
       }
     }
 
@@ -240,76 +331,138 @@ export function CommunityPage({
     }
   }, [supabaseEnabled])
 
-  const activeMembers = teamMembers.filter((m) => m.status !== 'Alumni')
+  const officialRoster = useMemo(() => buildOfficialTeamMembers(), [])
 
-  // Merge managed teams with any additional team names present on active members
-  const managedTeams: ClubTeam[] = (() => {
-    const knownTitles = new Set(teams.map((t) => t.title))
-    const extras: ClubTeam[] = Array.from(
-      new Set(activeMembers.map((m) => m.team).filter((t) => t && !knownTitles.has(t))),
-    ).map((title) => ({
-      id: `extra-${title}`,
-      title,
-      description: '',
-    }))
-    return [...teams, ...extras]
-  })()
-
-  const [memberQuery, setMemberQuery] = useState('')
-  const [memberDeptFilter, setMemberDeptFilter] = useState<string>('All Teams')
-  const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE)
-
-  const [newsEmail, setNewsEmail] = useState('')
-  const [newsInterest, setNewsInterest] = useState<string>('All Teams')
-  const [newsDone, setNewsDone] = useState(false)
-
-  const filteredMembers = activeMembers.filter((member) => {
-    if (memberDeptFilter !== 'All Teams' && member.team !== memberDeptFilter) {
-      return false
+  const officialDeptTitleByKey = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const dept of communityDepartments) {
+      map.set(normalizeDepartmentKey(dept.title), dept.title)
     }
-    const q = memberQuery.trim().toLowerCase()
-    if (!q) return true
-    const leaderText = member.isLeader ? `leader team leader ${member.leadershipRole ?? ''}` : ''
-    return `${member.name} ${member.roleTitle} ${member.team} ${leaderText} ${member.skills ?? ''} ${member.cohort ?? ''}`
-      .toLowerCase()
-      .includes(q)
-  })
+    return map
+  }, [])
 
-  // Build team-wise groups (Team Leader first, followed by team members)
-  const teamGroupsAll = managedTeams
-    .map((team) => {
-      const members = sortTeamMembersLeaderFirst(
-        filteredMembers.filter((m) => m.team === team.title),
+  const activeMembers = useMemo(() => {
+    const remoteActive = teamMembers.filter((m) => m.status !== 'Alumni')
+    const photoByExact = new Map<string, string>()
+    const photoByName = new Map<string, string>()
+    for (const m of remoteActive) {
+      if (!m.photoUrl) continue
+      photoByExact.set(
+        `${normalizeMatchKey(m.name)}::${normalizeDepartmentKey(m.team)}`,
+        m.photoUrl,
       )
-      return { team, members }
-    })
-    .filter(({ team, members }) => {
-      if (memberDeptFilter !== 'All Teams') {
-        return team.title === memberDeptFilter
+      if (!photoByName.has(normalizeMatchKey(m.name))) {
+        photoByName.set(normalizeMatchKey(m.name), m.photoUrl)
       }
-      return members.length > 0
-    })
-
-  // Respect PAGE_SIZE across team groups when lists are large
-  const { visibleTeamGroups, shownMemberCount } = (() => {
-    let remaining = visibleLimit
-    const groups: typeof teamGroupsAll = []
-    let shown = 0
-    for (const group of teamGroupsAll) {
-      if (group.members.length === 0) {
-        groups.push(group)
-        continue
-      }
-      if (remaining <= 0) break
-      const slice = group.members.slice(0, remaining)
-      groups.push({ team: group.team, members: slice })
-      shown += slice.length
-      remaining -= slice.length
     }
-    return { visibleTeamGroups: groups, shownMemberCount: shown }
-  })()
 
-  const hasMoreMembers = filteredMembers.length > shownMemberCount
+    const merged: ClubTeamMember[] = officialRoster.map((official) => {
+      const exactKey = `${normalizeMatchKey(official.name)}::${normalizeDepartmentKey(official.team)}`
+      const photoUrl =
+        photoByExact.get(exactKey) ?? photoByName.get(normalizeMatchKey(official.name))
+      return {
+        ...official,
+        email: '',
+        ...(photoUrl ? { photoUrl } : {}),
+      }
+    })
+
+    const seen = new Set(
+      merged.map((m) => `${normalizeMatchKey(m.name)}::${normalizeDepartmentKey(m.team)}`),
+    )
+    for (const extra of remoteActive) {
+      const canonicalTeam = officialDeptTitleByKey.get(normalizeDepartmentKey(extra.team))
+      if (!canonicalTeam) continue
+      const key = `${normalizeMatchKey(extra.name)}::${normalizeDepartmentKey(canonicalTeam)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push({
+        ...extra,
+        team: canonicalTeam,
+        email: '',
+        phone: undefined,
+      })
+    }
+
+    return merged
+  }, [officialDeptTitleByKey, officialRoster, teamMembers])
+
+  const uniqueMemberCount = useMemo(
+    () => new Set(activeMembers.map((m) => normalizeMatchKey(m.name))).size,
+    [activeMembers],
+  )
+
+  const orderedTeams: ClubTeam[] = useMemo(
+    () =>
+      communityDepartments.map((dept, index) => {
+        const remoteMatch = teams.find(
+          (t) => normalizeDepartmentKey(t.title) === normalizeDepartmentKey(dept.title),
+        )
+        return {
+          id: remoteMatch?.id || `team-${index + 1}`,
+          title: dept.title,
+          description: remoteMatch?.description || dept.description,
+        }
+      }),
+    [teams],
+  )
+
+  const executiveMembers = useMemo(
+    () =>
+      sortMembersByHierarchy(
+        activeMembers.filter(
+          (m) => normalizeMatchKey(m.team) === normalizeMatchKey('Executive Team'),
+        ),
+      ),
+    [activeMembers],
+  )
+
+  const primaryLeader = useMemo(
+    () =>
+      executiveMembers.find(
+        (m) =>
+          normalizeMatchKey(m.name) === 'sakshi rakhade' ||
+          m.id === 'tm-exec-1',
+      ) ?? executiveMembers[0],
+    [executiveMembers],
+  )
+
+  const remainingExecutiveMembers = useMemo(
+    () =>
+      primaryLeader
+        ? executiveMembers.filter((m) => m.id !== primaryLeader.id)
+        : executiveMembers,
+    [executiveMembers, primaryLeader],
+  )
+
+  const departmentSections = useMemo(
+    () =>
+      orderedTeams
+        .filter((team) => normalizeMatchKey(team.title) !== 'executive team')
+        .map((team, index) => {
+          const members = sortMembersByHierarchy(
+            activeMembers.filter(
+              (m) => normalizeMatchKey(m.team) === normalizeMatchKey(team.title),
+            ),
+          )
+          const head = members.find((m) => m.isLeader) ?? members[0] ?? null
+          const regularMembers = head ? members.filter((m) => m.id !== head.id) : []
+          const deptMeta = communityDepartments.find(
+            (d) => normalizeMatchKey(d.title) === normalizeMatchKey(team.title),
+          )
+          return {
+            index: index + 1,
+            team,
+            displayTitle: formatDepartmentDisplayName(team.title),
+            Icon: deptMeta?.icon ?? Users,
+            head,
+            members: regularMembers,
+            totalCount: members.length,
+          }
+        })
+        .filter((section) => section.totalCount > 0),
+    [activeMembers, orderedTeams],
+  )
 
   const globalRecruitStatus: RoleRecruitmentStatus =
     recruitment.state === 'open' ? 'open' : recruitment.state === 'closed' ? 'closed' : 'upcoming'
@@ -323,8 +476,165 @@ export function CommunityPage({
     setNewsDone(true)
   }
 
+  const renderSocialLinks = (member: ClubTeamMember, iconSize = 14) => {
+    const githubUrl = normalizeMemberProfileUrl(member.github, 'github')
+    const linkedinUrl = normalizeMemberProfileUrl(member.linkedin, 'linkedin')
+    if (!githubUrl && !linkedinUrl) return null
+
+    return (
+      <div className="community-social-btns">
+        {githubUrl && (
+          <a
+            href={githubUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="community-social-btn"
+            aria-label={`${member.name} — Find on GitHub`}
+            title="Find on GitHub"
+          >
+            <GitHubIcon size={iconSize} />
+          </a>
+        )}
+        {linkedinUrl && (
+          <a
+            href={linkedinUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="community-social-btn"
+            aria-label={`${member.name} — Connect on LinkedIn`}
+            title="Connect on LinkedIn"
+          >
+            <LinkedInIcon size={iconSize} />
+          </a>
+        )}
+      </div>
+    )
+  }
+
+  const renderEditorialProfile = (
+    member: ClubTeamMember,
+    profileNumber: number,
+    options: {
+      tier: 'founder' | 'executive' | 'lead' | 'member'
+      reversed?: boolean
+      aspect?: 'portrait' | 'landscape'
+      delayIndex?: number
+      designationLabel?: string
+    },
+  ) => {
+    const {
+      tier,
+      reversed = false,
+      aspect = 'portrait',
+      delayIndex = 0,
+      designationLabel,
+    } = options
+    const profileLabel = `PROFILE ${String(profileNumber).padStart(2, '0')}`
+    const badgeText = designationLabel || member.roleTitle
+    const hasSocials = Boolean(
+      normalizeMemberProfileUrl(member.github, 'github') ||
+        normalizeMemberProfileUrl(member.linkedin, 'linkedin'),
+    )
+
+    return (
+      <motion.article
+        key={member.id}
+        className={`yb-profile yb-profile--${tier} ${reversed ? 'is-reversed' : ''}`}
+        initial={{ opacity: 0, y: 18 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.14 }}
+        transition={{
+          duration: 0.48,
+          delay: Math.min(delayIndex * 0.05, 0.2),
+          ease: [0.16, 1, 0.3, 1],
+        }}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('a, button, label, input')) return
+          setSelectedMember(member)
+        }}
+      >
+        <div className="yb-photo-col">
+          <div className={`yb-photo-frame yb-photo-frame--${aspect}`}>
+            <span className="yb-tape" aria-hidden="true" />
+            {member.photoUrl ? (
+              <img
+                src={member.photoUrl}
+                alt={member.name}
+                loading="lazy"
+                decoding="async"
+              />
+            ) : (
+              <span className="yb-photo-placeholder" aria-hidden="true">
+                <span className="yb-photo-initials">{initialsOf(member.name)}</span>
+                <span className="yb-photo-tag">{profileLabel}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="yb-copy-col">
+          <div className="yb-meta-row">
+            <span className="yb-profile-num">{profileLabel}</span>
+            <span className="yb-meta-rule" aria-hidden="true" />
+            <span className={`yb-role-badge ${tier === 'founder' || tier === 'lead' ? 'is-accent' : ''}`}>
+              {badgeText}
+            </span>
+          </div>
+
+          <h4 className="yb-name">
+            <button
+              type="button"
+              className="community-member-trigger"
+              onClick={() => setSelectedMember(member)}
+            >
+              {member.name}
+            </button>
+          </h4>
+
+          {tier === 'founder' && (
+            <p className="yb-subrole">Founder · Executive Team</p>
+          )}
+          {tier === 'lead' && (
+            <p className="yb-subrole">Department Lead</p>
+          )}
+
+          {member.bio && (
+            <p className="yb-caption">
+              <EditorialArrow flip={reversed} />
+              <span>&ldquo;{member.bio}&rdquo;</span>
+            </p>
+          )}
+
+          <div className="yb-actions-row">
+            {hasSocials && renderSocialLinks(member, 14)}
+            <button
+              type="button"
+              className="yb-explore-btn"
+              onClick={() => setSelectedMember(member)}
+            >
+              <span>Explore profile</span>
+              <ArrowRight size={12} strokeWidth={1.7} aria-hidden="true" />
+            </button>
+            {isAdmin && (
+              <label className="community-photo-upload-btn">
+                <Camera size={11} strokeWidth={1.7} />
+                <span>{member.photoUrl ? 'Change' : 'Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleMemberPhotoUpload(member.id, e)}
+                />
+              </label>
+            )}
+          </div>
+        </div>
+      </motion.article>
+    )
+  }
+
   return (
     <main className="page-shell community-page">
+      {/* 1. Community Page Hero Section */}
       <section className="pj-hero-wrap" aria-label="Community hero">
         <div className="pj-hero-card">
           <div className="pj-hero-grid">
@@ -341,7 +651,7 @@ export function CommunityPage({
               </h1>
 
               <p className="pj-hero-desc">
-                Explore INNOVANTA&apos;s teams, meet each Team Leader and their members, and apply to join.
+                An editorial look at the student builders, leads, and eight creative squads shaping INNOVANTA.
               </p>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
@@ -350,11 +660,11 @@ export function CommunityPage({
                   className="pj-submit-btn"
                   onClick={() => {
                     document
-                      .getElementById('community-directory')
+                      .getElementById('executive-leadership')
                       ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                   }}
                 >
-                  <span>Explore teams</span>
+                  <span>Meet the team</span>
                   <ArrowRight size={16} strokeWidth={1.6} aria-hidden="true" />
                 </button>
                 <Link className="community-quiet-link" to="/opportunities">
@@ -366,8 +676,8 @@ export function CommunityPage({
             <div className="pj-hero-visual" aria-hidden="true">
               <div className="comm-stage">
                 <div className="comm-back-card">
-                  <span>CORE BRANCHES</span>
-                  <strong>{teamGroupsAll.length} Active Teams</strong>
+                  <span>ECOSYSTEM TEAMS</span>
+                  <strong>{departmentSections.length} Departments</strong>
                 </div>
 
                 <div className="comm-badge">
@@ -377,12 +687,12 @@ export function CommunityPage({
                     <img src="/assets/innovanta-logo.png" alt="" />
                   </div>
                   <div className="comm-badge-meta">
-                    <strong>INNOVANTA Member</strong>
-                    <span>Core Builder · 2026</span>
+                    <strong>INNOVANTA Yearbook</strong>
+                    <span>Student Builders · 2026</span>
                   </div>
                   <div className="comm-badge-seal">
-                    <span>{activeMembers.length} BUILDERS</span>
-                    <em>VERIFIED</em>
+                    <span>{uniqueMemberCount} MEMBERS</span>
+                    <em>ACTIVE</em>
                   </div>
                 </div>
               </div>
@@ -394,384 +704,156 @@ export function CommunityPage({
             <p className="pj-hero-footer-text">
               <span>Tech &amp; AI</span>
               <span aria-hidden="true">•</span>
-              <span>Design</span>
+              <span>Innovation</span>
               <span aria-hidden="true">•</span>
-              <span>Media</span>
+              <span>Creative</span>
               <span aria-hidden="true">•</span>
-              <span>Events</span>
+              <span>Operations</span>
             </p>
             <span className="pj-hero-footer-line" aria-hidden="true" />
           </div>
         </div>
       </section>
 
-      <div className="page-content">
-        {/* 1. Team-Wise Community Directory */}
-        <section className="community-section" id="community-directory" aria-label="INNOVANTA Community Teams">
-          <div className="community-section-head">
-            <div>
-              <span className="community-kicker">TEAMS &amp; MEMBERS</span>
-              <h2>Community Directory</h2>
-              <p className="community-subtitle">
-                {activeMembers.length} {activeMembers.length === 1 ? 'member' : 'members'} across{' '}
-                {teamGroupsAll.length} active {teamGroupsAll.length === 1 ? 'team' : 'teams'}
-              </p>
-            </div>
-            <div className="community-inline-links">
-              <span className={`status ${statusClassName(globalRecruitStatus)}`}>
-                {STATUS_LABELS[globalRecruitStatus]}
-              </span>
-              <Link className="community-quiet-link" to="/events">
-                Events <ArrowRight size={13} strokeWidth={1.6} />
-              </Link>
-              <Link className="community-quiet-link" to="/projects">
-                Projects <ArrowRight size={13} strokeWidth={1.6} />
-              </Link>
-            </div>
+      <div className="page-content yb-container">
+        {membersError && (
+          <div className="community-empty-box" role="alert" style={{ marginBottom: 24 }}>
+            <p>{membersError}</p>
           </div>
+        )}
 
-          <div className="community-toolbar">
-            <div className="community-search-input">
-              <Search size={15} strokeWidth={1.6} />
-              <input
-                type="search"
-                aria-label="Search teams or members"
-                placeholder="Search by member name, role, leader, or team..."
-                value={memberQuery}
-                onChange={(e) => {
-                  setMemberQuery(e.target.value)
-                  setVisibleLimit(PAGE_SIZE)
-                }}
-              />
-            </div>
-            <select
-              className="community-select"
-              aria-label="Filter by team"
-              value={memberDeptFilter}
-              onChange={(e) => {
-                setMemberDeptFilter(e.target.value)
-                setVisibleLimit(PAGE_SIZE)
-              }}
+        {membersLoading && activeMembers.length === 0 ? (
+          <div className="community-empty-box" role="status">
+            <p>Loading INNOVANTA leadership and departments…</p>
+          </div>
+        ) : (
+          <div className="yb-canvas">
+            {/* 2. Executive Team Editorial Spread */}
+            <section
+              className="yb-section yb-exec-section"
+              id="executive-leadership"
+              aria-labelledby="executive-team-heading"
             >
-              <option value="All Teams">All Teams</option>
-              {managedTeams.map((team) => (
-                <option key={team.id} value={team.title}>
-                  {team.title}
-                </option>
-              ))}
-            </select>
-          </div>
+              <header className="yb-section-head">
+                <div className="yb-section-title-col">
+                  <span className="yb-kicker">ISSUE 01 · EXECUTIVE TEAM</span>
+                  <h2 id="executive-team-heading">
+                    The people behind <em>the vision.</em>
+                  </h2>
+                </div>
+                <div className="yb-section-note">
+                  <span className={`status ${statusClassName(globalRecruitStatus)}`}>
+                    {STATUS_LABELS[globalRecruitStatus]}
+                  </span>
+                </div>
+              </header>
 
-          {membersError ? (
-            <div className="community-empty-box" role="alert">
-              <p>{membersError}</p>
-            </div>
-          ) : membersLoading ? (
-            <div className="community-empty-box" role="status">
-              <p>Loading community teams and members…</p>
-            </div>
-          ) : visibleTeamGroups.length === 0 || (filteredMembers.length === 0 && memberDeptFilter === 'All Teams') ? (
-            <div className="community-empty-box">
-              <p>
-                {activeMembers.length === 0
-                  ? 'No community members are currently listed. Members added or uploaded in the Admin Panel appear here automatically.'
-                  : 'No teams or members match your current search or filter.'}
-              </p>
-              {(memberQuery || memberDeptFilter !== 'All Teams') && (
-                <button
-                  type="button"
-                  className="outline-button"
-                  onClick={() => {
-                    setMemberQuery('')
-                    setMemberDeptFilter('All Teams')
-                    setVisibleLimit(PAGE_SIZE)
-                  }}
-                >
-                  Clear filters
-                </button>
+              {/* Founder — PROFILE 01 */}
+              {primaryLeader && (
+                <div className="yb-founder-spread">
+                  {renderEditorialProfile(primaryLeader, 1, {
+                    tier: 'founder',
+                    reversed: false,
+                    aspect: 'portrait',
+                    delayIndex: 0,
+                    designationLabel: 'Founder & Executive Lead',
+                  })}
+                </div>
               )}
-            </div>
-          ) : (
-            <>
-              <div className="community-team-groups">
-                {visibleTeamGroups.map(({ team, members }) => {
-                  const leaders = members.filter((m) => m.isLeader)
-                  const regularMembers = members.filter((m) => !m.isLeader)
-                  const isExpanded = expandedTeamId === team.id
 
-                  const renderPortraitCard = (member: ClubTeamMember) => (
-                    <article
-                      key={member.id}
-                      className={`community-portrait-card ${member.isLeader ? 'is-leader' : ''}`}
-                    >
-                      <div className="community-portrait-ring">
-                        {member.photoUrl ? (
-                          <img
-                            src={member.photoUrl}
-                            alt={member.name}
-                            loading="lazy"
-                            decoding="async"
-                          />
-                        ) : (
-                          <span className="community-portrait-fallback" aria-hidden="true">
-                            {member.name
-                              .split(/\s+/)
-                              .slice(0, 2)
-                              .map((part) => part[0]?.toUpperCase() ?? '')
-                              .join('')}
-                          </span>
-                        )}
-                      </div>
+              {/* Staggered Executive Team Composition (PROFILE 02+) */}
+              {remainingExecutiveMembers.length > 0 && (
+                <div className="yb-exec-stagger">
+                  {remainingExecutiveMembers.map((member, idx) =>
+                    renderEditorialProfile(member, idx + 2, {
+                      tier: 'executive',
+                      reversed: idx % 2 === 1,
+                      aspect: idx % 3 === 1 ? 'landscape' : 'portrait',
+                      delayIndex: idx + 1,
+                    }),
+                  )}
+                </div>
+              )}
+            </section>
 
-                      <div className="community-portrait-body">
-                        <div className="community-portrait-top">
-                          <h4>{member.name}</h4>
-                          {(() => {
-                            const linkedinUrl = normalizeSocialUrl(member.linkedin, 'linkedin')
-                            const githubUrl = normalizeSocialUrl(member.github, 'github')
-                            if (!linkedinUrl && !githubUrl) return null
-                            return (
-                              <div className="community-social-btns">
-                                {linkedinUrl && (
-                                  <a
-                                    href={linkedinUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="community-social-btn"
-                                    aria-label={`${member.name} LinkedIn`}
-                                    title="LinkedIn"
-                                  >
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                      <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
-                                      <rect x="2" y="9" width="4" height="12" />
-                                      <circle cx="4" cy="4" r="2" />
-                                    </svg>
-                                  </a>
-                                )}
-                                {githubUrl && (
-                                  <a
-                                    href={githubUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="community-social-btn"
-                                    aria-label={`${member.name} GitHub`}
-                                    title="GitHub"
-                                  >
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-                                      <path d="M9 18c-4.51 2-5-2-7-2" />
-                                    </svg>
-                                  </a>
-                                )}
-                              </div>
-                            )
-                          })()}
-                        </div>
+            {/* 3. Departments Overview & Eight Editorial Department Spreads */}
+            <section className="yb-departments-wrap" aria-labelledby="departments-overview-heading">
+              <header className="yb-section-head yb-depts-intro">
+                <div className="yb-section-title-col">
+                  <span className="yb-kicker">EIGHT SQUADS · COMMUNITY DIRECTORY</span>
+                  <h2 id="departments-overview-heading">
+                    Meet the <em>departments.</em>
+                  </h2>
+                </div>
+                <div className="community-inline-links">
+                  <Link className="community-quiet-link" to="/projects">
+                    Projects <ArrowRight size={13} strokeWidth={1.6} />
+                  </Link>
+                  <Link className="community-quiet-link" to="/events">
+                    Events <ArrowRight size={13} strokeWidth={1.6} />
+                  </Link>
+                </div>
+              </header>
 
-                        <span className={`community-role-pill ${member.isLeader ? 'is-leader' : ''}`}>
-                          {member.isLeader
-                            ? member.leadershipRole || member.roleTitle || 'Team Leader'
-                            : member.roleTitle || 'Member'}
-                        </span>
-
-                        <p className="community-portrait-sub">
-                          {member.skills || member.bio || team.title}
-                        </p>
-
-                        {isAdmin && (
-                          <label className="community-photo-upload-btn">
-                            <Camera size={12} strokeWidth={1.7} />
-                            <span>{member.photoUrl ? 'Change photo' : 'Add photo'}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => void handleMemberPhotoUpload(member.id, e)}
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </article>
-                  )
-
+              <div className="yb-departments-list">
+                {departmentSections.map(({ index, team, displayTitle, Icon, head, members, totalCount }) => {
+                  const deptReversed = index % 2 === 0
+                  let profileSeq = 1
                   return (
                     <section
                       key={team.id}
-                      className={`community-team-dropdown ${isExpanded ? 'is-open' : ''}`}
-                      aria-label={team.title}
+                      className="yb-dept-spread"
+                      aria-labelledby={`dept-heading-${team.id}`}
                     >
-                      <button
-                        type="button"
-                        className="community-team-dropdown-trigger"
-                        aria-expanded={isExpanded}
-                        onClick={() => setExpandedTeamId((prev) => (prev === team.id ? null : team.id))}
-                      >
-                        <div className="community-team-dropdown-meta">
-                          <h3>{team.title}</h3>
-                          {team.description && (
-                            <p className="community-team-group-desc">{team.description}</p>
-                          )}
-                        </div>
-                        <div className="community-team-dropdown-right">
-                          <span className="community-team-group-count">
-                            {leaders.length > 0
-                              ? `${leaders.length} ${leaders.length === 1 ? 'Leader' : 'Leaders'} · ${regularMembers.length} ${regularMembers.length === 1 ? 'Member' : 'Members'}`
-                              : `${members.length} ${members.length === 1 ? 'Member' : 'Members'}`}
+                      <header className="yb-dept-banner">
+                        <div className="yb-dept-banner-left">
+                          <span className="yb-dept-badge" aria-hidden="true">
+                            <Icon size={16} strokeWidth={1.6} />
                           </span>
-                          <span className="community-dropdown-pill">
-                            {isExpanded ? 'Hide' : 'View Team'}
-                            <ChevronDown
-                              size={15}
-                              className={`community-chevron ${isExpanded ? 'is-rotated' : ''}`}
-                            />
-                          </span>
+                          <div>
+                            <span className="yb-kicker">
+                              DEPARTMENT {String(index).padStart(2, '0')} · {totalCount}{' '}
+                              {totalCount === 1 ? 'MEMBER' : 'MEMBERS'}
+                            </span>
+                            <h3 id={`dept-heading-${team.id}`}>{displayTitle}</h3>
+                          </div>
                         </div>
-                      </button>
+                        <p className="yb-dept-tagline">
+                          {DEPARTMENT_TAGLINES[displayTitle] || team.description}
+                        </p>
+                      </header>
 
-                      <AnimatePresence initial={false}>
-                        {isExpanded && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: 'auto', opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-                            style={{ overflow: 'hidden' }}
-                          >
-                            <div className="community-team-dropdown-body">
-                              {members.length === 0 ? (
-                                <div className="community-empty-box">
-                                  <p>No members assigned to {team.title} yet.</p>
-                                </div>
-                              ) : (
-                                <>
-                                  {leaders.length > 0 && (
-                                    <div className="community-tier-block">
-                                      <span className="community-tier-label">Team Leadership</span>
-                                      <div className="community-leaders-grid">
-                                        {leaders.map(renderPortraitCard)}
-                                      </div>
-                                    </div>
-                                  )}
-                                  {regularMembers.length > 0 && (() => {
-                                    const showAllMembers =
-                                      Boolean(memberQuery.trim()) ||
-                                      regularMembers.length <= 6 ||
-                                      Boolean(expandedMemberLists[team.id])
-                                    const displayedRegularMembers = showAllMembers
-                                      ? regularMembers
-                                      : regularMembers.slice(0, 6)
-                                    return (
-                                      <div className="community-tier-block">
-                                        <span className="community-tier-label">Team Members</span>
-                                        <div className="community-members-grid">
-                                          {displayedRegularMembers.map(renderPortraitCard)}
-                                        </div>
-                                        {!memberQuery.trim() && regularMembers.length > 6 && (
-                                          <div className="community-members-more-row">
-                                            <button
-                                              type="button"
-                                              className="community-dropdown-pill"
-                                              onClick={() =>
-                                                setExpandedMemberLists((prev) => ({
-                                                  ...prev,
-                                                  [team.id]: !prev[team.id],
-                                                }))
-                                              }
-                                            >
-                                              {showAllMembers
-                                                ? 'Show fewer members'
-                                                : `Show all ${regularMembers.length} members`}
-                                            </button>
-                                          </div>
-                                        )}
-                                      </div>
-                                    )
-                                  })()}
-                                </>
-                              )}
+                      <div className="yb-dept-profiles">
+                        {head &&
+                          renderEditorialProfile(head, profileSeq++, {
+                            tier: 'lead',
+                            reversed: deptReversed,
+                            aspect: 'portrait',
+                            delayIndex: 0,
+                          })}
 
-                              {(() => {
-                                const teamRoles = openRoles.filter((r) => r.department === team.title)
-                                const rolesToShow = teamRoles.length > 0 ? teamRoles : [null]
-                                return rolesToShow.map((teamRole) => {
-                                  const teamFormUrl =
-                                    sanitizeHttpUrl(teamRole?.applyUrl) ||
-                                    buildOfficialRoleFormUrl(
-                                      team.title,
-                                      teamRole?.roleTitle || `${team.title} Member`,
-                                    ) ||
-                                    communitySignupUrl
-                                  return (
-                                    <div
-                                      key={teamRole?.id ?? `join-${team.id}`}
-                                      className="community-team-apply-bar"
-                                    >
-                                      <div className="community-team-apply-info">
-                                        <span className="community-kicker">
-                                          {teamRole ? teamRole.roleTitle : `Join ${team.title}`}
-                                        </span>
-                                        <p>
-                                          {teamRole
-                                            ? `${teamRole.skills} · ${teamRole.deadline}`
-                                            : `Open to builders, researchers, and collaborators interested in ${team.title}.`}
-                                        </p>
-                                      </div>
-                                      {globalRecruitStatus === 'open' ? (
-                                        <a
-                                          className="solid-button"
-                                          href={teamFormUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                        >
-                                          Apply for this team <ArrowRight size={15} strokeWidth={1.6} />
-                                        </a>
-                                      ) : globalRecruitStatus === 'upcoming' ? (
-                                        <a className="outline-button" href="#community-dispatch">
-                                          Opening soon · Notify me <ArrowRight size={14} strokeWidth={1.6} />
-                                        </a>
-                                      ) : (
-                                        <span className="status closed">Applications closed</span>
-                                      )}
-                                    </div>
-                                  )
-                                })
-                              })()}
-                            </div>
-                          </motion.div>
+                        {members.length > 0 && (
+                          <div className="yb-members-flow">
+                            {members.map((member, idx) =>
+                              renderEditorialProfile(member, profileSeq++, {
+                                tier: 'member',
+                                reversed: (idx + (deptReversed ? 0 : 1)) % 2 === 1,
+                                aspect: idx % 2 === 0 ? 'portrait' : 'landscape',
+                                delayIndex: idx + 1,
+                              }),
+                            )}
+                          </div>
                         )}
-                      </AnimatePresence>
+                      </div>
                     </section>
                   )
                 })}
               </div>
+            </section>
+          </div>
+        )}
 
-              {hasMoreMembers && (
-                <div className="community-load-more">
-                  <span className="community-subtitle">
-                    Showing {shownMemberCount} of {filteredMembers.length} members
-                  </span>
-                  <div className="community-load-actions">
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
-                    >
-                      Show more
-                    </button>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setVisibleLimit(filteredMembers.length)}
-                    >
-                      Show all ({filteredMembers.length})
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-
-        {/* 2. Community Updates & General Application */}
+        {/* Existing Community Dispatch & General Application CTA */}
         <section
           id="community-dispatch"
           className="community-newsletter-card"
@@ -821,9 +903,9 @@ export function CommunityPage({
                   onChange={(e) => setNewsInterest(e.target.value)}
                 >
                   <option value="All Teams">All Teams</option>
-                  {managedTeams.map((t) => (
+                  {orderedTeams.map((t) => (
                     <option key={t.id} value={t.title}>
-                      {t.title}
+                      {formatDepartmentDisplayName(t.title)}
                     </option>
                   ))}
                 </select>
@@ -842,7 +924,7 @@ export function CommunityPage({
             </span>
             <h2 className="recruit-title">General application · {recruitment.cohortLabel}</h2>
             <p className="community-muted-copy">
-              Interested across multiple teams? Submit a general application and we’ll help match you.
+              Interested in building with one of our departments? Submit an application and we&apos;ll connect with you.
             </p>
           </div>
           <a
@@ -851,10 +933,129 @@ export function CommunityPage({
             target="_blank"
             rel="noopener noreferrer"
           >
-            Join the team <ArrowRight size={16} strokeWidth={1.5} />
+            Join INNOVANTA <ArrowRight size={16} strokeWidth={1.5} />
           </a>
         </div>
       </div>
+
+      {/* Member Detail Profile Modal */}
+      <AnimatePresence>
+        {selectedMember && (() => {
+          const githubUrl = normalizeMemberProfileUrl(selectedMember.github, 'github')
+          const linkedinUrl = normalizeMemberProfileUrl(selectedMember.linkedin, 'linkedin')
+          const allRoles = activeMembers.filter(
+            (m) => normalizeMatchKey(m.name) === normalizeMatchKey(selectedMember.name),
+          )
+          const isPrimary = primaryLeader?.id === selectedMember.id
+
+          return (
+            <motion.div
+              className="modal-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setSelectedMember(null)}
+            >
+              <motion.div
+                className="event-modal member-profile-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`${selectedMember.name} profile`}
+                initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="modal-close"
+                  onClick={() => setSelectedMember(null)}
+                  aria-label="Close member profile"
+                >
+                  <X size={16} strokeWidth={1.5} />
+                </button>
+
+                <div className="member-modal-head">
+                  <div className={`community-portrait-ring ${selectedMember.isLeader || isPrimary ? 'is-leader' : ''}`}>
+                    {selectedMember.photoUrl ? (
+                      <img src={selectedMember.photoUrl} alt={selectedMember.name} />
+                    ) : (
+                      <span className="community-portrait-fallback" aria-hidden="true">
+                        {initialsOf(selectedMember.name)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="member-modal-identity">
+                    <span className="eyebrow">{formatDepartmentDisplayName(selectedMember.team)}</span>
+                    <h3>{selectedMember.name}</h3>
+                    <div className="member-modal-badges">
+                      <span className={`community-role-pill ${selectedMember.isLeader || isPrimary ? 'is-leader' : ''}`}>
+                        {isPrimary ? 'Founder & Executive Lead' : selectedMember.roleTitle}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {selectedMember.bio && (
+                  <p className="member-modal-caption">&ldquo;{selectedMember.bio}&rdquo;</p>
+                )}
+
+                <dl className="member-modal-meta">
+                  <div>
+                    <dt>Department</dt>
+                    <dd>{formatDepartmentDisplayName(selectedMember.team)}</dd>
+                  </div>
+                  <div>
+                    <dt>Official Designation</dt>
+                    <dd>{selectedMember.roleTitle}</dd>
+                  </div>
+                  {allRoles.length > 1 && (
+                    <div className="member-modal-wide">
+                      <dt>Roles Across INNOVANTA</dt>
+                      <dd>
+                        {allRoles
+                          .map((r) => `${r.roleTitle} (${formatDepartmentDisplayName(r.team)})`)
+                          .join(' · ')}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                {(githubUrl || linkedinUrl) && (
+                  <div className="member-modal-actions">
+                    {githubUrl && (
+                      <a
+                        href={githubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="outline-button"
+                      >
+                        <GitHubIcon size={15} />
+                        Find on GitHub
+                        <ExternalLink size={13} strokeWidth={1.6} />
+                      </a>
+                    )}
+                    {linkedinUrl && (
+                      <a
+                        href={linkedinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="solid-button"
+                      >
+                        <LinkedInIcon size={15} />
+                        Connect on LinkedIn
+                        <ExternalLink size={13} strokeWidth={1.6} />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            </motion.div>
+          )
+        })()}
+      </AnimatePresence>
     </main>
   )
 }
