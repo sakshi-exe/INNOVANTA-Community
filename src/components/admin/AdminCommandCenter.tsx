@@ -241,10 +241,12 @@ function CollapsiblePanel({
         </div>
         <span className="studio-collapse-action">
           {icon}
-          <span className="studio-collapse-pill">
-            {open ? 'Hide' : 'Expand'}
-            <ChevronDown size={15} className={`studio-chevron ${open ? 'is-rotated' : ''}`} />
-          </span>
+          <ChevronDown
+            size={18}
+            strokeWidth={1.75}
+            className={`studio-chevron ${open ? 'is-rotated' : ''}`}
+            aria-hidden="true"
+          />
         </span>
       </button>
       <AnimatePresence initial={false}>

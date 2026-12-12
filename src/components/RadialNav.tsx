@@ -40,6 +40,7 @@ export function RadialNav({ isAdmin = false }: { isAdmin?: boolean }) {
 
   // Hide radial nav whenever a modal, login gate, or admin drawer is open
   useEffect(() => {
+    let timer = 0
     const checkOverlay = () => {
       const hasOverlay = Boolean(
         document.querySelector('.modal-backdrop, .admin-drawer, .login-gate-backdrop, .intro-splash'),
@@ -47,10 +48,20 @@ export function RadialNav({ isAdmin = false }: { isAdmin?: boolean }) {
       setModalOpen(hasOverlay)
       if (hasOverlay) setOpen(false)
     }
+    const scheduleCheck = () => {
+      if (timer) return
+      timer = window.setTimeout(() => {
+        timer = 0
+        checkOverlay()
+      }, 80)
+    }
     checkOverlay()
-    const observer = new MutationObserver(checkOverlay)
+    const observer = new MutationObserver(scheduleCheck)
     observer.observe(document.body, { childList: true, subtree: true })
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      if (timer) window.clearTimeout(timer)
+    }
   }, [])
 
   // Close on outside click or Escape key

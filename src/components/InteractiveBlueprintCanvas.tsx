@@ -67,7 +67,7 @@ export function InteractiveBlueprintCanvas() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
       if (motes.length === 0 && width > 0 && height > 0) {
-        const count = Math.min(110, Math.max(55, Math.floor((width * height) / 14000)))
+        const count = Math.min(65, Math.max(36, Math.floor((width * height) / 22000)))
         for (let i = 0; i < count; i++) {
           motes.push({
             x: Math.random() * width,
@@ -90,7 +90,9 @@ export function InteractiveBlueprintCanvas() {
       }
     }
 
+    let lastActiveMs = performance.now()
     const wakeLoop = () => {
+      lastActiveMs = performance.now()
       if (reducedMotion || isRunning || document.hidden) return
       isRunning = true
       rafId = window.requestAnimationFrame(tick)
@@ -231,7 +233,7 @@ export function InteractiveBlueprintCanvas() {
         ctx.fill()
       }
 
-      if (!reducedMotion) {
+      if (!reducedMotion && (waves.length > 0 || performance.now() - lastActiveMs < 1600)) {
         isRunning = true
         rafId = window.requestAnimationFrame(tick)
       }

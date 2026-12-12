@@ -828,14 +828,7 @@ export function EventsPage({
                   !defaultAttendees.some((d) => d.id === a.id),
               )
               return (
-              <motion.article
-                className="event-row"
-                key={event.id}
-                initial={{ opacity: 0, y: 16 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.1 }}
-                transition={{ duration: 0.45, delay: Math.min(i * 0.05, 0.2), ease: [0.16, 1, 0.3, 1] }}
-              >
+              <article className="event-row" key={event.id}>
                 <EventPosterVisual
                   name={event.name}
                   category={event.category}
@@ -957,7 +950,7 @@ export function EventsPage({
                     <span className="platform-note">via {event.registrationPlatform}</span>
                   )}
                 </div>
-              </motion.article>
+              </article>
               )
             })}
           </div>
