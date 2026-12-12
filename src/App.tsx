@@ -95,6 +95,9 @@ const ResetPasswordPage = lazyWithRetry(() =>
 const VerifyEmailPage = lazyWithRetry(() =>
   import('./auth/AuthPages').then((m) => ({ default: m.VerifyEmailPage })),
 )
+const CertificateVerifyPage = lazyWithRetry(() =>
+  import('./components/CertificateVerifyPage').then((m) => ({ default: m.CertificateVerifyPage })),
+)
 import {
   addNewsletterSubscriber,
   loadClubBroadcast,
@@ -1367,6 +1370,7 @@ function AnimatedRoutes({
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/verify-certificate" element={<CertificateVerifyPage />} />
             <Route
               path="/contact"
               element={
@@ -1399,7 +1403,7 @@ function AppShellContent() {
   const maintenanceActive = siteFlags.maintenanceMode.enabled
   const isControlOrAuthRoute =
     location.pathname.startsWith('/admin') ||
-    ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email'].includes(
+    ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/verify-certificate'].includes(
       location.pathname,
     )
   const showMaintenanceScreen = maintenanceActive && !isControlOrAuthRoute

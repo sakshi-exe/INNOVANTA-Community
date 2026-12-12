@@ -1,0 +1,50 @@
+.certificate-verify-page {
+  min-height: 76vh;
+  display: grid;
+  place-items: center;
+  padding: clamp(28px, 6vw, 76px) 20px;
+  background:
+    radial-gradient(ellipse at 12% 12%, rgba(111, 57, 184, .10), transparent 34%),
+    radial-gradient(ellipse at 88% 82%, rgba(232, 145, 25, .12), transparent 36%),
+    #f7f1e8;
+  color: #30231d;
+}
+.certificate-verify-card {
+  width: min(100%, 760px);
+  padding: clamp(26px, 5vw, 58px);
+  border: 1px solid #dfcbb0;
+  border-radius: 22px;
+  background: rgba(255, 252, 247, .94);
+  box-shadow: 0 24px 70px rgba(67, 43, 27, .10);
+}
+.certificate-verify-brand { display:flex; align-items:center; gap:12px; font:700 15px/1.2 ui-monospace,monospace; letter-spacing:.18em; }
+.certificate-verify-mark { font: 52px/ .7 Georgia,serif; letter-spacing:-.12em; background:linear-gradient(110deg,#7437c7 10%,#a14b8b 52%,#ee9b16 90%); color:transparent; background-clip:text; -webkit-background-clip:text; }
+.certificate-verify-rule { height:1px; margin:25px 0 34px; background:linear-gradient(90deg,#7a42c6,#d9b99a 55%,#ed9a17); }
+.certificate-verify-eyebrow { color:#a36c36; font:700 10px/1.4 ui-monospace,monospace; letter-spacing:.22em; }
+.certificate-verify-card h1 { margin:12px 0 10px; font:500 clamp(30px,5vw,44px)/1.08 Georgia,serif; letter-spacing:-.035em; }
+.certificate-verify-intro { max-width:520px; margin:0; color:#79685d; line-height:1.7; }
+.certificate-verify-form { margin-top:30px; }
+.certificate-verify-form label { display:block; margin-bottom:9px; font-size:12px; font-weight:700; letter-spacing:.04em; }
+.certificate-verify-input-wrap { display:flex; gap:10px; }
+.certificate-verify-input-wrap input { min-width:0; flex:1; height:50px; padding:0 14px; border:1px solid #ddc8ad; border-radius:9px; background:#fffdfa; color:#30231d; font:13px ui-monospace,monospace; }
+.certificate-verify-input-wrap input:focus { outline:2px solid rgba(124,69,190,.25); border-color:#8654bd; }
+.certificate-verify-input-wrap button { display:flex; align-items:center; justify-content:center; gap:8px; min-width:112px; padding:0 17px; border:0; border-radius:9px; background:#30211b; color:#fffaf2; font-weight:650; cursor:pointer; }
+.certificate-verify-input-wrap button:disabled { opacity:.6; cursor:wait; }
+.certificate-verify-result { display:flex; align-items:flex-start; gap:13px; margin-top:22px; padding:16px; border:1px solid #e3d5c3; border-radius:12px; background:#f8f3eb; color:#735f4e; }
+.certificate-verify-result strong { display:block; margin-bottom:4px; font-size:13px; }
+.certificate-verify-result p { margin:0; color:#76685e; font-size:12px; line-height:1.6; }
+.certificate-verify-result.is-valid { border-color:#b9d8c2; background:#f0f7f1; color:#23633a; }
+.certificate-verify-result.is-invalid,.certificate-verify-result.is-error { border-color:#e5c2b7; background:#fff5f1; color:#a23c2d; }
+.certificate-verify-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 22px; margin-top:22px; border-top:1px solid #e7d9c8; }
+.certificate-verify-details div { padding:14px 0; border-bottom:1px solid #eee4d8; min-width:0; }
+.certificate-verify-details span { display:block; margin-bottom:6px; color:#907c6c; font:10px ui-monospace,monospace; letter-spacing:.1em; text-transform:uppercase; }
+.certificate-verify-details strong { display:block; overflow-wrap:anywhere; color:#35271f; font-size:13px; }
+.certificate-verify-details .certificate-verify-uid { font:11px ui-monospace,monospace; }
+.certificate-verify-note { margin:22px 0 0; color:#8a7b70; font-size:11px; line-height:1.6; }
+.certificate-verify-back { display:inline-flex; align-items:center; gap:8px; margin-top:25px; color:#5c3d86; font-size:12px; font-weight:650; text-decoration:none; }
+.certificate-verify-footer { margin-top:34px; color:#9b8876; font:10px ui-monospace,monospace; letter-spacing:.24em; text-align:right; }
+@media(max-width:560px) {
+  .certificate-verify-input-wrap { flex-direction:column; }
+  .certificate-verify-input-wrap button { min-height:48px; }
+  .certificate-verify-details { grid-template-columns:1fr; }
+}
