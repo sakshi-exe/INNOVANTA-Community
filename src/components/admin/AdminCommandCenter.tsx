@@ -21,7 +21,6 @@ import {
   RefreshCw,
   Rocket,
   RotateCcw,
-  ShieldCheck,
   Trash2,
   Users,
   Wallet,
@@ -160,7 +159,6 @@ import { useAuth } from '../../auth/AuthProvider'
 import { resolveAdminAccess } from '../../auth/identity'
 import { BrandLogo } from '../BrandLogo'
 import { CheckInDesk } from '../CheckInDesk'
-import { AdminDashboard } from './AdminDashboard'
 import './admin.css'
 
 type StudioTab =
@@ -170,14 +168,13 @@ type StudioTab =
   | 'projects'
   | 'teams'
   | 'opportunities'
-  | 'supabase'
 
 const STUDIO_TABS: { id: StudioTab; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'Club Control', icon: LayoutDashboard },
-  { id: 'events', label: 'Events & Gallery', icon: CalendarDays },
-  { id: 'checkin', label: 'Check-In Desk', icon: QrCode },
-  { id: 'projects', label: 'Projects & Ideas', icon: FolderGit2 },
-  { id: 'teams', label: 'Teams & Members', icon: Users },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'events', label: 'Events', icon: CalendarDays },
+  { id: 'checkin', label: 'Check-In', icon: QrCode },
+  { id: 'projects', label: 'Projects', icon: FolderGit2 },
+  { id: 'teams', label: 'Teams', icon: Users },
   { id: 'opportunities', label: 'Opportunities', icon: Briefcase },
 ]
 
@@ -1629,10 +1626,7 @@ export function AdminCommandCenter() {
     if (t.id === 'teams') return true
     return false
   })
-  const tabsToRender =
-    supabaseReady && isSuperAdmin
-      ? [...allowedTabs, { id: 'supabase' as const, label: 'Supabase Cloud', icon: ShieldCheck }]
-      : allowedTabs
+  const tabsToRender = allowedTabs
 
   return (
     <main className="admin-shell">
@@ -3633,8 +3627,6 @@ export function AdminCommandCenter() {
               </CollapsiblePanel>
             </>
           )}
-
-          {tab === 'supabase' && supabaseReady && <AdminDashboard />}
         </div>
       </div>
     </main>
