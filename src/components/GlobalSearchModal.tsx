@@ -89,6 +89,7 @@ export function GlobalSearchModal({
           subtitle: `Navigate to ${n.to}`,
           to: n.to,
         })),
+      { id: 'page-notices', kind: 'Page', title: 'Notice Board', subtitle: 'Club notices, announcements, and deadlines', to: '/notices' },
       { id: 'page-collab', kind: 'Page', title: 'Collaborate', subtitle: 'Partner or sponsor with INNOVANTA', to: '/collaborate' },
       { id: 'page-contact', kind: 'Page', title: 'Contact', subtitle: 'Send an enquiry to INNOVANTA', to: '/contact' },
     ]

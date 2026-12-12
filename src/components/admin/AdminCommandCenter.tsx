@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Award,
   Briefcase,
   CalendarDays,
   CheckCircle2,
@@ -14,7 +15,9 @@ import {
   FolderGit2,
   ImagePlus,
   LayoutDashboard,
+  Mail,
   Megaphone,
+  Pin,
   Plus,
   QrCode,
   RefreshCw,
@@ -119,15 +122,29 @@ import {
   createOpportunityInSupabase,
   createProjectInSupabase,
   deleteAttendeeInSupabase,
+  deleteCollaborationEnquiryInSupabase,
+  deleteContactEnquiryInSupabase,
   deleteEventInSupabase,
   deleteOpportunityInSupabase,
   deleteProjectInSupabase,
+  fetchCollaborationEnquiriesFromSupabase,
+  fetchContactEnquiriesFromSupabase,
   loadAllPublicFromSupabase,
+  updateCollaborationEnquiryStatusInSupabase,
+  updateContactEnquiryStatusInSupabase,
   updateEventStatusInSupabase,
   updateOpportunityStatusInSupabase,
   updateProjectStatusInSupabase,
 } from '../../lib/adminSync'
+import type { EnquiryStatus, Tables } from '../../lib/database.types'
 import { saveEventMedia } from '../../lib/publicData'
+import {
+  fetchNotices,
+  loadLocalNotices,
+  saveNotices,
+  type NoticeCategory,
+  type NoticeItem,
+} from '../../lib/noticeBoard'
 import {
   deleteNewsletterSubscriberFromSupabase,
   deleteProjectSubmissionFromSupabase,
@@ -161,19 +178,25 @@ import './admin.css'
 
 type StudioTab =
   | 'overview'
+  | 'notices'
   | 'events'
   | 'checkin'
   | 'projects'
   | 'teams'
   | 'opportunities'
+  | 'enquiries'
+  | 'controls'
 
-const STUDIO_TABS: { id: StudioTab; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'events', label: 'Events', icon: CalendarDays },
-  { id: 'checkin', label: 'Check-In', icon: QrCode },
-  { id: 'projects', label: 'Projects', icon: FolderGit2 },
-  { id: 'teams', label: 'Teams', icon: Users },
-  { id: 'opportunities', label: 'Opportunities', icon: Briefcase },
+const STUDIO_TABS: { id: StudioTab; label: string; group: 'ops' | 'system'; icon: typeof LayoutDashboard }[] = [
+  { id: 'overview', label: 'Overview', group: 'ops', icon: LayoutDashboard },
+  { id: 'notices', label: 'Notices', group: 'ops', icon: Megaphone },
+  { id: 'events', label: 'Events', group: 'ops', icon: CalendarDays },
+  { id: 'checkin', label: 'Check-In', group: 'ops', icon: QrCode },
+  { id: 'projects', label: 'Projects', group: 'ops', icon: FolderGit2 },
+  { id: 'teams', label: 'Teams', group: 'ops', icon: Users },
+  { id: 'opportunities', label: 'Opportunities', group: 'ops', icon: Briefcase },
+  { id: 'enquiries', label: 'Enquiries', group: 'ops', icon: Mail },
+  { id: 'controls', label: 'Site Controls', group: 'system', icon: Settings2 },
 ]
 
 const NEXT_EVENT_STATUS: Record<RegistrationStatus, RegistrationStatus> = {
@@ -338,6 +361,16 @@ export function AdminCommandCenter() {
   const [budgetEstimated, setBudgetEstimated] = useState('')
   const [budgetActual, setBudgetActual] = useState('')
   const [budgetSponsor, setBudgetSponsor] = useState('')
+  const [notices, setNotices] = useState<NoticeItem[]>(loadLocalNotices)
+  const [noticeTitle, setNoticeTitle] = useState('')
+  const [noticeCategory, setNoticeCategory] = useState<NoticeCategory>('Announcement')
+  const [noticeBody, setNoticeBody] = useState('')
+  const [noticePinned, setNoticePinned] = useState(false)
+  const [noticeExpiresAt, setNoticeExpiresAt] = useState('')
+  const [noticeCtaLabel, setNoticeCtaLabel] = useState('')
+  const [noticeCtaPath, setNoticeCtaPath] = useState('')
+  const [contactEnquiries, setContactEnquiries] = useState<Tables<'contact_enquiries'>[]>([])
+  const [collabEnquiries, setCollabEnquiries] = useState<Tables<'collaboration_enquiries'>[]>([])
 
   const [toast, setToast] = useState('')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -591,8 +624,16 @@ export function AdminCommandCenter() {
       fetchAllSiteSettings().catch(() => null),
       fetchProjectSubmissionsFromSupabase().catch(() => null),
       fetchNewsletterSubscribersFromSupabase().catch(() => null),
-    ]).then(([settingsBundle, remoteSubs, remoteSubscribers]) => {
+      fetchNotices().catch(() => null),
+      fetchContactEnquiriesFromSupabase().catch(() => null),
+      fetchCollaborationEnquiriesFromSupabase().catch(() => null),
+    ]).then(([settingsBundle, remoteSubs, remoteSubscribers, remoteNotices, remoteContacts, remoteCollabs]) => {
       if (!active) return
+      if (remoteContacts) setContactEnquiries(remoteContacts)
+      if (remoteCollabs) setCollabEnquiries(remoteCollabs)
+      if (remoteNotices) {
+        setNotices(remoteNotices)
+      }
       if (settingsBundle?.club_broadcast) {
         setBroadcast(settingsBundle.club_broadcast)
         saveClubBroadcast(settingsBundle.club_broadcast)
@@ -820,6 +861,70 @@ export function AdminCommandCenter() {
       notify('Added photo to Past Events gallery', 'Events', 'Added gallery photo')
     } catch (caught) {
       setToast(caught instanceof Error ? caught.message : 'Failed to add gallery photo')
+    }
+  }
+
+  const handleCreateNotice = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!noticeTitle.trim() || !noticeBody.trim()) return
+    const item: NoticeItem = {
+      id: `notice-${Date.now()}`,
+      title: noticeTitle.trim(),
+      body: noticeBody.trim(),
+      category: noticeCategory,
+      pinned: noticePinned,
+      ...(noticeExpiresAt.trim() ? { expiresAt: noticeExpiresAt.trim() } : {}),
+      ...(noticeCtaLabel.trim() && noticeCtaPath.trim()
+        ? { ctaLabel: noticeCtaLabel.trim(), ctaPath: noticeCtaPath.trim() }
+        : {}),
+      createdAt: new Date().toISOString(),
+      authorName: actor,
+    }
+    try {
+      const next = await saveNotices([item, ...notices], user?.id)
+      setNotices(next)
+      setNoticeTitle('')
+      setNoticeBody('')
+      setNoticePinned(false)
+      setNoticeExpiresAt('')
+      setNoticeCtaLabel('')
+      setNoticeCtaPath('')
+      notify(`Published notice "${item.title}"`, 'Club', `Published notice: ${item.title}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to publish notice')
+    }
+  }
+
+  const handleTogglePinNotice = async (id: string) => {
+    const target = notices.find((n) => n.id === id)
+    if (!target) return
+    try {
+      const next = await saveNotices(
+        notices.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n)),
+        user?.id,
+      )
+      setNotices(next)
+      notify(
+        `${target.pinned ? 'Unpinned' : 'Pinned'} notice "${target.title}"`,
+        'Club',
+        `${target.pinned ? 'Unpinned' : 'Pinned'} notice: ${target.title}`,
+      )
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to update notice')
+    }
+  }
+
+  const handleDeleteNotice = async (id: string, title: string) => {
+    if (!window.confirm(`Delete notice "${title}"?`)) return
+    try {
+      const next = await saveNotices(
+        notices.filter((n) => n.id !== id),
+        user?.id,
+      )
+      setNotices(next)
+      notify(`Deleted notice "${title}"`, 'Club', `Deleted notice: ${title}`)
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Failed to delete notice')
     }
   }
 
@@ -1658,26 +1763,62 @@ export function AdminCommandCenter() {
         </Link>
 
         <span className="admin-sidebar-label">OPERATIONS</span>
-        <nav className="admin-navigation" aria-label="Admin command center">
-          {tabsToRender.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={tab === id ? 'is-active' : ''}
-              onClick={() => {
-                setTab(id)
-                setMobileNavOpen(false)
-                window.scrollTo({ top: 0, behavior: 'auto' })
-              }}
-            >
-              <Icon size={16} strokeWidth={1.6} />
-              <span>{label}</span>
-              {id === 'projects' && pendingProposals > 0 && (
-                <em className="admin-nav-badge">{pendingProposals}</em>
-              )}
-            </button>
-          ))}
+        <nav className="admin-navigation" aria-label="Admin operations">
+          {tabsToRender
+            .filter((t) => t.group === 'ops')
+            .map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={tab === id ? 'is-active' : ''}
+                onClick={() => {
+                  setTab(id)
+                  setMobileNavOpen(false)
+                  window.scrollTo({ top: 0, behavior: 'auto' })
+                }}
+              >
+                <Icon size={16} strokeWidth={1.6} />
+                <span>{label}</span>
+                {id === 'projects' && pendingProposals > 0 && (
+                  <em className="admin-nav-badge">{pendingProposals}</em>
+                )}
+                {id === 'enquiries' &&
+                  contactEnquiries.filter((e) => e.status === 'new').length +
+                    collabEnquiries.filter((e) => e.status === 'new').length >
+                    0 && (
+                    <em className="admin-nav-badge">
+                      {contactEnquiries.filter((e) => e.status === 'new').length +
+                        collabEnquiries.filter((e) => e.status === 'new').length}
+                    </em>
+                  )}
+              </button>
+            ))}
         </nav>
+
+        {tabsToRender.some((t) => t.group === 'system') && (
+          <>
+            <span className="admin-sidebar-label">SYSTEM</span>
+            <nav className="admin-navigation" aria-label="Admin system controls">
+              {tabsToRender
+                .filter((t) => t.group === 'system')
+                .map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={tab === id ? 'is-active' : ''}
+                    onClick={() => {
+                      setTab(id)
+                      setMobileNavOpen(false)
+                      window.scrollTo({ top: 0, behavior: 'auto' })
+                    }}
+                  >
+                    <Icon size={16} strokeWidth={1.6} />
+                    <span>{label}</span>
+                  </button>
+                ))}
+            </nav>
+          </>
+        )}
 
         <div className="admin-sidebar-bottom">
           <div className="admin-user">
@@ -1752,93 +1893,392 @@ export function AdminCommandCenter() {
                 </div>
               </div>
 
-              <div className="studio-two-col">
-                {/* Club-Wide Announcement Broadcast */}
-                <CollapsiblePanel
-                  eyebrow="CLUB-WIDE BROADCAST"
-                  title="Live Announcement Banner"
-                  summary={broadcast.active ? 'Live' : 'Hidden'}
-                  icon={<Megaphone size={17} className="studio-accent-icon" />}
-                >
-                <form className="studio-inner-form" onSubmit={handleSaveBroadcast}>
-                  <label className="studio-toggle-row">
-                    <input
-                      type="checkbox"
-                      checked={broadcast.active}
-                      onChange={(e) => setBroadcast({ ...broadcast, active: e.target.checked })}
-                    />
-                    <span>Show announcement bar on public site</span>
-                  </label>
-                  <div className="studio-form-grid">
-                    <label>
-                      Tag
-                      <select
-                        value={broadcast.tag}
-                        onChange={(e) =>
-                          setBroadcast({ ...broadcast, tag: e.target.value as ClubBroadcast['tag'] })
-                        }
-                      >
-                        <option value="Announcement">Announcement</option>
-                        <option value="Recruitment">Recruitment</option>
-                        <option value="Event Alert">Event Alert</option>
-                        <option value="Showcase">Showcase</option>
-                      </select>
-                    </label>
-                    <label>
-                      CTA Link
-                      <select
-                        value={broadcast.ctaPath}
-                        onChange={(e) => setBroadcast({ ...broadcast, ctaPath: e.target.value })}
-                      >
-                        <option value="/events">Events (/events)</option>
-                        <option value="/projects">Projects (/projects)</option>
-                        <option value="/community">Community (/community)</option>
-                        <option value="/opportunities">Opportunities (/opportunities)</option>
-                      </select>
-                    </label>
-                  </div>
-                  <label className="studio-field">
-                    Headline
-                    <input
-                      value={broadcast.headline}
-                      onChange={(e) => setBroadcast({ ...broadcast, headline: e.target.value })}
-                      required
-                    />
-                  </label>
-                  <label className="studio-field">
-                    Message
-                    <textarea
-                      rows={2}
-                      value={broadcast.message}
-                      onChange={(e) => setBroadcast({ ...broadcast, message: e.target.value })}
-                    />
-                  </label>
-                  <button type="submit" className="solid-button">
-                    Save club broadcast
+              <div className="admin-quick-actions" aria-label="Quick actions">
+                <button type="button" className="outline-button" onClick={() => setTab('notices')}>
+                  <Megaphone size={14} /> Post Notice
+                </button>
+                <button type="button" className="outline-button" onClick={() => setTab('events')}>
+                  <CalendarDays size={14} /> Manage Events
+                </button>
+                <button type="button" className="outline-button" onClick={() => setTab('checkin')}>
+                  <QrCode size={14} /> Check-In Desk
+                </button>
+                {isSuperAdmin && (
+                  <button type="button" className="outline-button" onClick={() => setTab('controls')}>
+                    <Settings2 size={14} /> Site Controls
                   </button>
-                </form>
-                </CollapsiblePanel>
-
-                {/* Recruitment Status (Applies to All Teams) */}
-                <CollapsiblePanel
-                  eyebrow="COHORT OPERATIONS"
-                  title="Cohort Recruitment Status"
-                  summary={recruitment.state === 'open' ? 'Open for all teams' : recruitment.state === 'pending' ? 'Opening soon' : 'Closed'}
-                  icon={<Rocket size={17} className="studio-accent-icon" />}
-                >
-                  <div className="studio-pill-row">
-                    {(['open', 'pending', 'closed'] as RecruitmentState[]).map((st) => (
+                )}
+              </div>
+              {/* Shared 7-Day Multi-Admin Change History */}
+              <CollapsiblePanel
+                eyebrow={`MULTI-ADMIN GOVERNANCE · AUTO-DELETES AFTER ${AUDIT_RETENTION_DAYS} DAYS`}
+                title="Shared Admin Change History (7-Day Log)"
+                summary={`${auditLog.length} change${auditLog.length === 1 ? '' : 's'} (7d)`}
+                icon={<Activity size={17} className="studio-accent-icon" />}
+                defaultOpen
+                style={{ marginTop: 18 }}
+              >
+                {auditLog.length === 0 ? (
+                  <p className="studio-muted" style={{ marginTop: 10 }}>
+                    No admin changes recorded in the last {AUDIT_RETENTION_DAYS} days.
+                  </p>
+                ) : (
+                  <>
+                    <div className="studio-audit-toolbar">
+                      <div className="studio-pill-row" style={{ marginTop: 0 }}>
+                        {(['All', 'Events', 'Projects', 'Check-In', 'Club', 'Opportunities'] as const).map(
+                          (area) => (
+                            <button
+                              key={area}
+                              type="button"
+                              className={auditAreaFilter === area ? 'solid-button' : 'outline-button'}
+                              onClick={() => setAuditAreaFilter(area)}
+                            >
+                              {area}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                      <label className="studio-audit-actor-filter">
+                        <span>Admin</span>
+                        <select
+                          value={auditActorFilter}
+                          onChange={(e) => setAuditActorFilter(e.target.value)}
+                        >
+                          <option value="All">All Admins</option>
+                          {Array.from(new Set(auditLog.map((entry) => entry.actor))).map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       <button
-                        key={st}
                         type="button"
-                        className={recruitment.state === st ? 'solid-button' : 'outline-button'}
-                        onClick={() => toggleRecruitmentState(st)}
+                        className="outline-button"
+                        onClick={clearAuditHistory}
+                        title="Delete all audit history entries"
                       >
-                        {st === 'open' ? 'Open (All Teams)' : st === 'pending' ? 'Opening soon' : 'Closed'}
+                        <Trash2 size={14} /> Clear history
                       </button>
+                    </div>
+                    <div className="studio-audit-list studio-audit-scroll">
+                      {auditLog
+                        .filter(
+                          (entry) =>
+                            (auditAreaFilter === 'All' || entry.area === auditAreaFilter) &&
+                            (auditActorFilter === 'All' || entry.actor === auditActorFilter),
+                        )
+                        .map((entry) => {
+                          const createdMs = Date.parse(entry.timestamp)
+                          const remainingMs = Math.max(0, createdMs + AUDIT_RETENTION_MS - auditNowMs)
+                          const remainingDays = Math.floor(remainingMs / (24 * 60 * 60 * 1000))
+                          const remainingHours = Math.floor(
+                            (remainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000),
+                          )
+                          const retentionLabel =
+                            remainingDays > 0
+                              ? `${remainingDays}d ${remainingHours}h left`
+                              : remainingHours > 0
+                                ? `${remainingHours}h left`
+                                : 'Expiring soon'
+                          const isSelfActor = Boolean(
+                            (adminEmail && entry.actorEmail === adminEmail.toLowerCase()) ||
+                              entry.actor === actor,
+                          )
+                          return (
+                            <div key={entry.id} className="studio-audit-row">
+                              <div className="studio-audit-main">
+                                <span className="ticket-pill">{entry.area}</span>
+                                <div>
+                                  <strong>{entry.action}</strong>
+                                  <small>
+                                    {new Date(entry.timestamp).toLocaleString([], {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}{' '}
+                                    · {entry.actor}
+                                    {entry.actorEmail && entry.actorEmail !== entry.actor.toLowerCase()
+                                      ? ` (${entry.actorEmail})`
+                                      : ''}
+                                    {isSelfActor ? ' · You' : ''}
+                                  </small>
+                                </div>
+                              </div>
+                              <div className="studio-item-actions">
+                                <span className="studio-audit-ttl">{retentionLabel}</span>
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  aria-label={`Delete audit entry ${entry.action}`}
+                                  onClick={() => removeAuditEntry(entry.id)}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                    </div>
+                  </>
+                )}
+              </CollapsiblePanel>
+
+              {subscribers.length > 0 && (
+                <CollapsiblePanel
+                  eyebrow={`DISPATCH LIST (${subscribers.length})`}
+                  title="Newsletter & Community Subscribers"
+                  summary={`${subscribers.length} subscribed`}
+                  icon={<Users size={17} className="studio-accent-icon" />}
+                  style={{ marginTop: 18 }}
+                >
+                  <div className="studio-item-list" style={{ marginTop: 12 }}>
+                    {subscribers.map((sub) => (
+                      <div key={sub.email} className="studio-item-row">
+                        <div>
+                          <strong>{sub.email}</strong>
+                          <small>{sub.interest || 'All Teams'} · {new Date(sub.subscribedAt).toLocaleDateString()}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Delete subscriber ${sub.email}`}
+                          onClick={() => removeSubscriber(sub.email)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </CollapsiblePanel>
+              )}
+
+              {/* Authorized Admins */}
+              <CollapsiblePanel
+                eyebrow="ACCESS CONTROL"
+                title="Admin Access"
+                summary="Supabase-verified"
+                icon={<ShieldCheck size={17} className="studio-accent-icon" />}
+                style={{ marginTop: 18 }}
+              >
+                <div className="studio-item-list" style={{ marginTop: 12 }}>
+                  <div className="studio-item-row">
+                    <div>
+                      <strong>{actor}</strong>
+                      <small>{adminEmail} · Active verified admin session</small>
+                    </div>
+                    <span className="status open">You</span>
+                  </div>
+                </div>
+              </CollapsiblePanel>
+            </>
+          )}
+
+          {tab === 'notices' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">COMMUNICATIONS</span>
+                  <h1>Notices &amp; Broadcast</h1>
+                </div>
+              </div>
+
+              {/* Notice Board Manager */}
+              <CollapsiblePanel
+                eyebrow="OFFICIAL CLUB FEED"
+                title="Notice Board"
+                summary={`${notices.length} notice${notices.length === 1 ? '' : 's'} · ${notices.filter((n) => n.pinned).length} pinned`}
+                icon={<Megaphone size={17} className="studio-accent-icon" />}
+                defaultOpen
+              >
+                <form className="studio-inner-form" onSubmit={(e) => void handleCreateNotice(e)}>
+                  <div className="studio-form-grid">
+                    <label>
+                      Title
+                      <input
+                        required
+                        placeholder="e.g. Demo Day submissions close Friday"
+                        value={noticeTitle}
+                        onChange={(e) => setNoticeTitle(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Category
+                      <select
+                        value={noticeCategory}
+                        onChange={(e) => setNoticeCategory(e.target.value as NoticeCategory)}
+                      >
+                        <option value="Announcement">Announcement</option>
+                        <option value="Event">Event</option>
+                        <option value="Recruitment">Recruitment</option>
+                        <option value="Deadline">Deadline</option>
+                      </select>
+                    </label>
+                    <label>
+                      Expiry date (optional)
+                      <input
+                        type="date"
+                        value={noticeExpiresAt}
+                        onChange={(e) => setNoticeExpiresAt(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Action label (optional)
+                      <input
+                        placeholder="e.g. Register now"
+                        value={noticeCtaLabel}
+                        onChange={(e) => setNoticeCtaLabel(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Action link (optional)
+                      <input
+                        placeholder="/events or https://..."
+                        value={noticeCtaPath}
+                        onChange={(e) => setNoticeCtaPath(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <label className="studio-field">
+                    Notice body
+                    <textarea
+                      required
+                      rows={2}
+                      placeholder="Write the full notice details..."
+                      value={noticeBody}
+                      onChange={(e) => setNoticeBody(e.target.value)}
+                    />
+                  </label>
+                  <label className="studio-toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={noticePinned}
+                      onChange={(e) => setNoticePinned(e.target.checked)}
+                    />
+                    <span>Pin to top of Notice Board &amp; Home page</span>
+                  </label>
+                  <div>
+                    <button type="submit" className="solid-button">
+                      <Plus size={14} /> Publish notice
+                    </button>
+                  </div>
+                </form>
+
+                {notices.length > 0 && (
+                  <div className="studio-item-list" style={{ marginTop: 18 }}>
+                    {notices.map((n) => (
+                      <div key={n.id} className="studio-item-row">
+                        <div>
+                          <strong>
+                            {n.title}{' '}
+                            {n.pinned && <span className="ticket-pill">Pinned</span>}{' '}
+                            <span className="ticket-pill">{n.category}</span>
+                          </strong>
+                          <small>
+                            {new Date(n.createdAt).toLocaleDateString()}
+                            {n.expiresAt ? ` · Expires ${n.expiresAt}` : ''}
+                            {n.ctaLabel ? ` · Link: ${n.ctaLabel}` : ''}
+                          </small>
+                        </div>
+                        <div className="studio-item-actions">
+                          <button
+                            type="button"
+                            className={n.pinned ? 'solid-button' : 'outline-button'}
+                            onClick={() => void handleTogglePinNotice(n.id)}
+                          >
+                            <Pin size={13} /> {n.pinned ? 'Pinned' : 'Pin'}
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`Delete notice ${n.title}`}
+                            onClick={() => void handleDeleteNotice(n.id, n.title)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CollapsiblePanel>
+
+              <CollapsiblePanel
+                eyebrow="CLUB-WIDE BROADCAST"
+                title="Live Announcement Banner"
+                summary={broadcast.active ? 'Live' : 'Hidden'}
+                icon={<Megaphone size={17} className="studio-accent-icon" />}
+                style={{ marginTop: 18 }}
+              >
+              <form className="studio-inner-form" onSubmit={handleSaveBroadcast}>
+                <label className="studio-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={broadcast.active}
+                    onChange={(e) => setBroadcast({ ...broadcast, active: e.target.checked })}
+                  />
+                  <span>Show announcement bar on public site</span>
+                </label>
+                <div className="studio-form-grid">
+                  <label>
+                    Tag
+                    <select
+                      value={broadcast.tag}
+                      onChange={(e) =>
+                        setBroadcast({ ...broadcast, tag: e.target.value as ClubBroadcast['tag'] })
+                      }
+                    >
+                      <option value="Announcement">Announcement</option>
+                      <option value="Recruitment">Recruitment</option>
+                      <option value="Event Alert">Event Alert</option>
+                      <option value="Showcase">Showcase</option>
+                    </select>
+                  </label>
+                  <label>
+                    CTA Link
+                    <select
+                      value={broadcast.ctaPath}
+                      onChange={(e) => setBroadcast({ ...broadcast, ctaPath: e.target.value })}
+                    >
+                      <option value="/events">Events (/events)</option>
+                      <option value="/projects">Projects (/projects)</option>
+                      <option value="/community">Community (/community)</option>
+                      <option value="/opportunities">Opportunities (/opportunities)</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="studio-field">
+                  Headline
+                  <input
+                    value={broadcast.headline}
+                    onChange={(e) => setBroadcast({ ...broadcast, headline: e.target.value })}
+                    required
+                  />
+                </label>
+                <label className="studio-field">
+                  Message
+                  <textarea
+                    rows={2}
+                    value={broadcast.message}
+                    onChange={(e) => setBroadcast({ ...broadcast, message: e.target.value })}
+                  />
+                </label>
+                <button type="submit" className="solid-button">
+                  Save club broadcast
+                </button>
+              </form>
+              </CollapsiblePanel>
+            </>
+          )}
+          {tab === 'controls' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">SYSTEM &amp; RELIABILITY</span>
+                  <h1>Site Controls &amp; Diagnostics</h1>
+                </div>
               </div>
 
               {/* Site Control / Kill Switches */}
@@ -1847,7 +2287,7 @@ export function AdminCommandCenter() {
                 title="Feature Flags & Maintenance"
                 summary={`${SITE_FEATURE_CATALOG.filter((item) => item.key !== 'maintenanceMode' && siteFlags[item.key].enabled).length} features enabled · Maintenance ${siteFlags.maintenanceMode.enabled ? 'ACTIVE' : 'Off'}`}
                 icon={<Settings2 size={15} />}
-                style={{ marginTop: 24 }}
+                defaultOpen
               >
                 <div className="studio-panel-head" style={{ marginBottom: 14, justifyContent: 'flex-end' }}>
                   <div className="studio-item-actions">
@@ -2078,174 +2518,8 @@ export function AdminCommandCenter() {
                   )}
                 </div>
               </CollapsiblePanel>
-
-              {/* Shared 7-Day Multi-Admin Change History */}
-              <CollapsiblePanel
-                eyebrow={`MULTI-ADMIN GOVERNANCE · AUTO-DELETES AFTER ${AUDIT_RETENTION_DAYS} DAYS`}
-                title="Shared Admin Change History (7-Day Log)"
-                summary={`${auditLog.length} change${auditLog.length === 1 ? '' : 's'} (7d)`}
-                icon={<Activity size={17} className="studio-accent-icon" />}
-                defaultOpen
-                style={{ marginTop: 18 }}
-              >
-                {auditLog.length === 0 ? (
-                  <p className="studio-muted" style={{ marginTop: 10 }}>
-                    No admin changes recorded in the last {AUDIT_RETENTION_DAYS} days.
-                  </p>
-                ) : (
-                  <>
-                    <div className="studio-audit-toolbar">
-                      <div className="studio-pill-row" style={{ marginTop: 0 }}>
-                        {(['All', 'Events', 'Projects', 'Check-In', 'Club', 'Opportunities'] as const).map(
-                          (area) => (
-                            <button
-                              key={area}
-                              type="button"
-                              className={auditAreaFilter === area ? 'solid-button' : 'outline-button'}
-                              onClick={() => setAuditAreaFilter(area)}
-                            >
-                              {area}
-                            </button>
-                          ),
-                        )}
-                      </div>
-                      <label className="studio-audit-actor-filter">
-                        <span>Admin</span>
-                        <select
-                          value={auditActorFilter}
-                          onChange={(e) => setAuditActorFilter(e.target.value)}
-                        >
-                          <option value="All">All Admins</option>
-                          {Array.from(new Set(auditLog.map((entry) => entry.actor))).map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        className="outline-button"
-                        onClick={clearAuditHistory}
-                        title="Delete all audit history entries"
-                      >
-                        <Trash2 size={14} /> Clear history
-                      </button>
-                    </div>
-                    <div className="studio-audit-list studio-audit-scroll">
-                      {auditLog
-                        .filter(
-                          (entry) =>
-                            (auditAreaFilter === 'All' || entry.area === auditAreaFilter) &&
-                            (auditActorFilter === 'All' || entry.actor === auditActorFilter),
-                        )
-                        .map((entry) => {
-                          const createdMs = Date.parse(entry.timestamp)
-                          const remainingMs = Math.max(0, createdMs + AUDIT_RETENTION_MS - auditNowMs)
-                          const remainingDays = Math.floor(remainingMs / (24 * 60 * 60 * 1000))
-                          const remainingHours = Math.floor(
-                            (remainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000),
-                          )
-                          const retentionLabel =
-                            remainingDays > 0
-                              ? `${remainingDays}d ${remainingHours}h left`
-                              : remainingHours > 0
-                                ? `${remainingHours}h left`
-                                : 'Expiring soon'
-                          const isSelfActor = Boolean(
-                            (adminEmail && entry.actorEmail === adminEmail.toLowerCase()) ||
-                              entry.actor === actor,
-                          )
-                          return (
-                            <div key={entry.id} className="studio-audit-row">
-                              <div className="studio-audit-main">
-                                <span className="ticket-pill">{entry.area}</span>
-                                <div>
-                                  <strong>{entry.action}</strong>
-                                  <small>
-                                    {new Date(entry.timestamp).toLocaleString([], {
-                                      month: 'short',
-                                      day: 'numeric',
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}{' '}
-                                    · {entry.actor}
-                                    {entry.actorEmail && entry.actorEmail !== entry.actor.toLowerCase()
-                                      ? ` (${entry.actorEmail})`
-                                      : ''}
-                                    {isSelfActor ? ' · You' : ''}
-                                  </small>
-                                </div>
-                              </div>
-                              <div className="studio-item-actions">
-                                <span className="studio-audit-ttl">{retentionLabel}</span>
-                                <button
-                                  type="button"
-                                  className="icon-button"
-                                  aria-label={`Delete audit entry ${entry.action}`}
-                                  onClick={() => removeAuditEntry(entry.id)}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </div>
-                          )
-                        })}
-                    </div>
-                  </>
-                )}
-              </CollapsiblePanel>
-
-              {subscribers.length > 0 && (
-                <CollapsiblePanel
-                  eyebrow={`DISPATCH LIST (${subscribers.length})`}
-                  title="Newsletter & Community Subscribers"
-                  summary={`${subscribers.length} subscribed`}
-                  icon={<Users size={17} className="studio-accent-icon" />}
-                  style={{ marginTop: 18 }}
-                >
-                  <div className="studio-item-list" style={{ marginTop: 12 }}>
-                    {subscribers.map((sub) => (
-                      <div key={sub.email} className="studio-item-row">
-                        <div>
-                          <strong>{sub.email}</strong>
-                          <small>{sub.interest || 'All Teams'} · {new Date(sub.subscribedAt).toLocaleDateString()}</small>
-                        </div>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={`Delete subscriber ${sub.email}`}
-                          onClick={() => removeSubscriber(sub.email)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </CollapsiblePanel>
-              )}
-
-              {/* Authorized Admins */}
-              <CollapsiblePanel
-                eyebrow="ACCESS CONTROL"
-                title="Admin Access"
-                summary="Supabase-verified"
-                icon={<ShieldCheck size={17} className="studio-accent-icon" />}
-                style={{ marginTop: 18 }}
-              >
-                <div className="studio-item-list" style={{ marginTop: 12 }}>
-                  <div className="studio-item-row">
-                    <div>
-                      <strong>{actor}</strong>
-                      <small>{adminEmail} · Active verified admin session</small>
-                    </div>
-                    <span className="status open">You</span>
-                  </div>
-                </div>
-              </CollapsiblePanel>
             </>
           )}
-
           {tab === 'events' && (
             <>
               <div className="admin-page-heading">
@@ -2613,6 +2887,21 @@ export function AdminCommandCenter() {
                         <small>{att.email} · {att.eventName}</small>
                       </div>
                       <div className="studio-item-actions">
+                        {att.status === 'CHECKED_IN' && (
+                          <button
+                            type="button"
+                            className="outline-button"
+                            onClick={() => {
+                              const url = `${window.location.origin}/verify?uid=${encodeURIComponent(att.ticketCode)}`
+                              void navigator.clipboard
+                                .writeText(url)
+                                .then(() => notify(`Copied certificate link for ${att.name}`, 'Check-In', `Issued certificate link: ${att.name}`))
+                                .catch(() => setToast(url))
+                            }}
+                          >
+                            <Award size={14} /> Cert Link
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
@@ -2764,6 +3053,157 @@ export function AdminCommandCenter() {
             </>
           )}
 
+          {tab === 'enquiries' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">INBOX</span>
+                  <h1>Contact &amp; Collaboration Enquiries</h1>
+                </div>
+              </div>
+
+              <div className="studio-two-col">
+                <div className="studio-panel">
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">CONTACT FORM ({contactEnquiries.length})</span>
+                      <h2>Contact Enquiries</h2>
+                    </div>
+                  </div>
+                  {contactEnquiries.length === 0 ? (
+                    <p className="studio-muted">No contact enquiries yet.</p>
+                  ) : (
+                    <div className="studio-item-list">
+                      {contactEnquiries.map((item) => {
+                        const order: EnquiryStatus[] = ['new', 'in_progress', 'resolved', 'archived']
+                        const nextStatus = order[(order.indexOf(item.status) + 1) % order.length]
+                        return (
+                          <div key={item.id} className="studio-item-row">
+                            <div>
+                              <strong>
+                                {item.subject} <span className="ticket-pill">{item.status}</span>
+                              </strong>
+                              <small>
+                                {item.name} ({item.email})
+                                {item.phone ? ` · ${item.phone}` : ''} · {new Date(item.created_at).toLocaleDateString()}
+                              </small>
+                              <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+                                {item.message}
+                              </p>
+                            </div>
+                            <div className="studio-item-actions">
+                              <button
+                                type="button"
+                                className="outline-button"
+                                onClick={() => {
+                                  void updateContactEnquiryStatusInSupabase(item.id, nextStatus)
+                                    .then(() => {
+                                      setContactEnquiries((prev) =>
+                                        prev.map((e) => (e.id === item.id ? { ...e, status: nextStatus } : e)),
+                                      )
+                                      notify(`Marked enquiry "${item.subject}" as ${nextStatus}`, 'Club', `Enquiry status -> ${nextStatus}`)
+                                    })
+                                    .catch((err) => setToast(err instanceof Error ? err.message : 'Failed to update enquiry'))
+                                }}
+                              >
+                                Mark {nextStatus}
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label={`Delete enquiry ${item.subject}`}
+                                onClick={() => {
+                                  if (!window.confirm(`Delete enquiry "${item.subject}"?`)) return
+                                  void deleteContactEnquiryInSupabase(item.id)
+                                    .then(() => {
+                                      setContactEnquiries((prev) => prev.filter((e) => e.id !== item.id))
+                                      notify(`Deleted enquiry "${item.subject}"`, 'Club', 'Deleted contact enquiry')
+                                    })
+                                    .catch((err) => setToast(err instanceof Error ? err.message : 'Failed to delete enquiry'))
+                                }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="studio-panel">
+                  <div className="studio-panel-head">
+                    <div>
+                      <span className="eyebrow">PARTNERSHIPS ({collabEnquiries.length})</span>
+                      <h2>Collaboration Enquiries</h2>
+                    </div>
+                  </div>
+                  {collabEnquiries.length === 0 ? (
+                    <p className="studio-muted">No collaboration enquiries yet.</p>
+                  ) : (
+                    <div className="studio-item-list">
+                      {collabEnquiries.map((item) => {
+                        const order: EnquiryStatus[] = ['new', 'in_progress', 'resolved', 'archived']
+                        const nextStatus = order[(order.indexOf(item.status) + 1) % order.length]
+                        return (
+                          <div key={item.id} className="studio-item-row">
+                            <div>
+                              <strong>
+                                {item.organization} <span className="ticket-pill">{item.collaboration_type}</span>{' '}
+                                <span className="ticket-pill">{item.status}</span>
+                              </strong>
+                              <small>
+                                {item.name} ({item.email}) · {new Date(item.created_at).toLocaleDateString()}
+                              </small>
+                              <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+                                {item.message}
+                              </p>
+                            </div>
+                            <div className="studio-item-actions">
+                              <button
+                                type="button"
+                                className="outline-button"
+                                onClick={() => {
+                                  void updateCollaborationEnquiryStatusInSupabase(item.id, nextStatus)
+                                    .then(() => {
+                                      setCollabEnquiries((prev) =>
+                                        prev.map((e) => (e.id === item.id ? { ...e, status: nextStatus } : e)),
+                                      )
+                                      notify(`Marked collaboration "${item.organization}" as ${nextStatus}`, 'Club', `Collab status -> ${nextStatus}`)
+                                    })
+                                    .catch((err) => setToast(err instanceof Error ? err.message : 'Failed to update enquiry'))
+                                }}
+                              >
+                                Mark {nextStatus}
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label={`Delete collaboration ${item.organization}`}
+                                onClick={() => {
+                                  if (!window.confirm(`Delete collaboration from "${item.organization}"?`)) return
+                                  void deleteCollaborationEnquiryInSupabase(item.id)
+                                    .then(() => {
+                                      setCollabEnquiries((prev) => prev.filter((e) => e.id !== item.id))
+                                      notify(`Deleted collaboration "${item.organization}"`, 'Club', 'Deleted collab enquiry')
+                                    })
+                                    .catch((err) => setToast(err instanceof Error ? err.message : 'Failed to delete enquiry'))
+                                }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
           {tab === 'opportunities' && (
             <>
               <div className="admin-page-heading">
@@ -2862,6 +3302,27 @@ export function AdminCommandCenter() {
                   <h1>All Teams &amp; Members Directory</h1>
                 </div>
               </div>
+
+              <CollapsiblePanel
+                eyebrow="COHORT OPERATIONS"
+                title="Cohort Recruitment Status"
+                summary={recruitment.state === 'open' ? 'Open for all teams' : recruitment.state === 'pending' ? 'Opening soon' : 'Closed'}
+                icon={<Rocket size={17} className="studio-accent-icon" />}
+                style={{ marginBottom: 16 }}
+              >
+                <div className="studio-pill-row">
+                  {(['open', 'pending', 'closed'] as RecruitmentState[]).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={recruitment.state === st ? 'solid-button' : 'outline-button'}
+                      onClick={() => toggleRecruitmentState(st)}
+                    >
+                      {st === 'open' ? 'Open (All Teams)' : st === 'pending' ? 'Opening soon' : 'Closed'}
+                    </button>
+                  ))}
+                </div>
+              </CollapsiblePanel>
 
               <CollapsiblePanel
                 eyebrow={`EXCEL ROSTER SYNC (.XLSX) · ${supabaseReady ? 'SUPABASE SHARED DB' : 'LOCAL MODE (UNCONFIGURED)'}`}

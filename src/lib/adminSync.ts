@@ -2,7 +2,7 @@ import { toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees
 import type { PastEventHighlight, RegistrationStatus, UpcomingEvent } from '../data/events'
 import type { OpportunityListing, OpportunityStatus } from '../data/opportunities'
 import type { ProjectItem, ProjectStatus } from '../data/projects'
-import type { Tables, TablesInsert } from './database.types'
+import type { EnquiryStatus, Tables, TablesInsert } from './database.types'
 import {
   fetchEventRegistrations,
   fetchPublicEvents,
@@ -232,5 +232,63 @@ export async function deleteOpportunityInSupabase(id: string): Promise<void> {
 export async function deleteAttendeeInSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return
   const { error } = await getSupabaseClient().from('event_registrations').delete().eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function fetchContactEnquiriesFromSupabase(): Promise<Tables<'contact_enquiries'>[]> {
+  if (!isSupabaseConfigured()) return []
+  const { data, error } = await getSupabaseClient()
+    .from('contact_enquiries')
+    .select('*')
+    .order('created_at', { ascending: false })
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function updateContactEnquiryStatusInSupabase(
+  id: string,
+  status: EnquiryStatus,
+): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const { error } = await getSupabaseClient()
+    .from('contact_enquiries')
+    .update({ status })
+    .eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteContactEnquiryInSupabase(id: string): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const { error } = await getSupabaseClient().from('contact_enquiries').delete().eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function fetchCollaborationEnquiriesFromSupabase(): Promise<
+  Tables<'collaboration_enquiries'>[]
+> {
+  if (!isSupabaseConfigured()) return []
+  const { data, error } = await getSupabaseClient()
+    .from('collaboration_enquiries')
+    .select('*')
+    .order('created_at', { ascending: false })
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function updateCollaborationEnquiryStatusInSupabase(
+  id: string,
+  status: EnquiryStatus,
+): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const { error } = await getSupabaseClient()
+    .from('collaboration_enquiries')
+    .update({ status })
+    .eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteCollaborationEnquiryInSupabase(id: string): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  const { error } = await getSupabaseClient().from('collaboration_enquiries').delete().eq('id', id)
   if (error) throw new Error(error.message)
 }

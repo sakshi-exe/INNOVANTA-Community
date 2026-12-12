@@ -74,6 +74,9 @@ const ProjectsPage = lazyWithRetry(() =>
 const CommunityPage = lazyWithRetry(() =>
   import('./components/CommunityPage').then((m) => ({ default: m.CommunityPage })),
 )
+const NoticeBoardPage = lazyWithRetry(() =>
+  import('./components/NoticeBoardPage').then((m) => ({ default: m.NoticeBoardPage })),
+)
 const AdminCommandCenter = lazyWithRetry(() =>
   import('./components/admin/AdminCommandCenter').then((m) => ({ default: m.AdminCommandCenter })),
 )
@@ -106,6 +109,13 @@ import {
 import { mapSupabaseOpportunityRow } from './lib/adminSync'
 import { fetchPublicOpportunities } from './lib/publicData'
 import {
+  fetchNotices,
+  isNoticeActive,
+  loadLocalNotices,
+  sortNotices,
+  type NoticeItem,
+} from './lib/noticeBoard'
+import {
   fetchSiteSetting,
   SITE_SETTINGS_UPDATED_EVENT,
   submitNewsletterToSupabase,
@@ -132,7 +142,6 @@ import {
   longTermPillars,
   longTermVisionStatement,
 } from './data/about'
-import { RadialNav } from './components/RadialNav'
 import { AuthModal } from './components/AuthModal'
 import { InteractiveBlueprintCanvas } from './components/InteractiveBlueprintCanvas'
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
@@ -460,9 +469,57 @@ function SectionHeading({ eyebrow, title, script }: { eyebrow: string; title: st
   )
 }
 
+function HomePinnedNotice() {
+  const [pinnedNotice, setPinnedNotice] = useState<NoticeItem | null>(() => {
+    const active = sortNotices(loadLocalNotices()).filter((n) => n.pinned && isNoticeActive(n))
+    return active[0] ?? null
+  })
+
+  useEffect(() => {
+    let active = true
+    const refresh = () => {
+      void fetchNotices()
+        .then((items) => {
+          if (!active) return
+          const top = sortNotices(items).find((n) => n.pinned && isNoticeActive(n)) ?? null
+          setPinnedNotice(top)
+        })
+        .catch(() => {})
+    }
+    refresh()
+    const unsubscribe = subscribeToSiteSettings(refresh)
+    window.addEventListener(SITE_SETTINGS_UPDATED_EVENT, refresh)
+    return () => {
+      active = false
+      unsubscribe()
+      window.removeEventListener(SITE_SETTINGS_UPDATED_EVENT, refresh)
+    }
+  }, [])
+
+  if (!pinnedNotice) return null
+
+  return (
+    <div className="home-pinned-notice-wrap">
+      <div className="home-pinned-notice" role="region" aria-label="Pinned club notice">
+        <div className="home-pinned-notice-copy">
+          <span className="ticket-pill">{pinnedNotice.category}</span>
+          <strong>{pinnedNotice.title}</strong>
+          <span>{pinnedNotice.body}</span>
+        </div>
+        <div className="home-pinned-notice-actions">
+          <Link className="text-link" to="/notices">
+            Notice Board <ArrowRight size={14} />
+          </Link>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Home() {
   return <>
     <HeroSection />
+    <HomePinnedNotice />
 
     <main id="main-content" tabIndex={-1} className="home-main">
       <AboutInnovantaSection />
@@ -1332,6 +1389,10 @@ function AnimatedRoutes({
               }
             />
             <Route
+              path="/notices"
+              element={<NoticeBoardPage isAdmin={isAdmin} />}
+            />
+            <Route
               path="/collaborate"
               element={
                 <FeatureBoundary
@@ -1577,11 +1638,6 @@ function AppShellContent() {
             <InteractiveBlueprintCanvas />
           </FeatureBoundary>
         </div>
-      )}
-      {!showMaintenanceScreen && (
-        <FeatureBoundary silent>
-          <RadialNav isAdmin={isAdmin} />
-        </FeatureBoundary>
       )}
       {!showMaintenanceScreen && (
         <FeatureBoundary feature="siteAssistant" silent>

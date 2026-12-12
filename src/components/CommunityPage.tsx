@@ -5,8 +5,10 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
+  Compass,
   ExternalLink,
   Mail,
+  Search,
   Users,
   X,
 } from 'lucide-react'
@@ -221,6 +223,25 @@ export function CommunityPage({
   const [upcoming, setUpcoming] = useState(() => loadUpcomingEvents())
   const nextOpenEvent = upcoming.find((e) => e.status === 'OPEN') ?? upcoming[0]
   const [selectedMember, setSelectedMember] = useState<ClubTeamMember | null>(null)
+  const [selectedPod, setSelectedPod] = useState<string>('All')
+  const [memberQuery, setMemberQuery] = useState('')
+  const [matcherOpen, setMatcherOpen] = useState(false)
+  const [matchFocus, setMatchFocus] = useState<'code' | 'design' | 'people' | 'strategy'>('code')
+  const [matchStyle, setMatchStyle] = useState<'hands-on' | 'research' | 'organizing'>('hands-on')
+  const [matchGoal, setMatchGoal] = useState<'ship' | 'events' | 'growth'>('ship')
+
+  const recommendedPod = useMemo(() => {
+    if (matchFocus === 'code') {
+      return matchStyle === 'research' ? 'Research & Knowledge' : 'Technology & AI'
+    }
+    if (matchFocus === 'design') {
+      return matchGoal === 'ship' ? 'Innovation & Projects' : 'Media & Creative'
+    }
+    if (matchFocus === 'people') {
+      return matchGoal === 'events' ? 'Events & Community' : 'Marketing & Communications'
+    }
+    return matchStyle === 'organizing' ? 'Operations & Administration' : 'Entrepreneurship & Startup'
+  }, [matchFocus, matchGoal, matchStyle])
 
   const [newsEmail, setNewsEmail] = useState('')
   const [newsInterest, setNewsInterest] = useState<string>('All Teams')
@@ -794,7 +815,48 @@ export function CommunityPage({
               </header>
 
               <div className="yb-departments-list">
-                {departmentSections.map(({ index, team, displayTitle, Icon, head, members, totalCount }) => {
+                {(() => {
+                  const q = memberQuery.trim().toLowerCase()
+                  const visibleSections = departmentSections
+                    .filter((sec) => selectedPod === 'All' || sec.displayTitle === selectedPod)
+                    .map((sec) => {
+                      if (!q) return sec
+                      const matches = (m: ClubTeamMember) =>
+                        `${m.name} ${m.roleTitle} ${m.skills ?? ''} ${m.bio ?? ''} ${sec.displayTitle}`
+                          .toLowerCase()
+                          .includes(q)
+                      const nextHead = sec.head && matches(sec.head) ? sec.head : undefined
+                      const nextMembers = sec.members.filter(matches)
+                      return {
+                        ...sec,
+                        head: nextHead,
+                        members: nextMembers,
+                        totalCount: (nextHead ? 1 : 0) + nextMembers.length,
+                      }
+                    })
+                    .filter((sec) => !q || sec.totalCount > 0)
+
+                  if (visibleSections.length === 0) {
+                    return (
+                      <div className="empty-state">
+                        <Users size={30} strokeWidth={1.5} />
+                        <h2>No matching members</h2>
+                        <p>No members matched “{memberQuery}”.</p>
+                        <button
+                          type="button"
+                          className="outline-button"
+                          onClick={() => {
+                            setMemberQuery('')
+                            setSelectedPod('All')
+                          }}
+                        >
+                          Clear filters
+                        </button>
+                      </div>
+                    )
+                  }
+
+                  return visibleSections.map(({ index, team, displayTitle, Icon, head, members, totalCount }) => {
                   const deptReversed = index % 2 === 0
                   let profileSeq = 1
                   return (
@@ -845,7 +907,8 @@ export function CommunityPage({
                       </div>
                     </section>
                   )
-                })}
+                })
+                })()}
               </div>
             </section>
           </div>
@@ -934,6 +997,120 @@ export function CommunityPage({
             Join INNOVANTA <ArrowRight size={16} strokeWidth={1.5} />
           </a>
         </div>
+
+        <section className="community-directory-controls" aria-label="Search members and find your pod">
+          <div className="community-search-row">
+            <label className="community-search-box">
+              <Search size={15} />
+              <input
+                type="search"
+                placeholder="Search members by name, role, or skill..."
+                value={memberQuery}
+                onChange={(e) => setMemberQuery(e.target.value)}
+                aria-label="Search community members"
+              />
+            </label>
+            <button
+              type="button"
+              className={matcherOpen ? 'solid-button' : 'outline-button'}
+              onClick={() => setMatcherOpen((prev) => !prev)}
+            >
+              <Compass size={15} /> {matcherOpen ? 'Close Pod Matcher' : 'Find Your Pod'}
+            </button>
+          </div>
+
+          {matcherOpen && (
+            <div className="community-matcher-card" role="region" aria-label="Find your pod matcher">
+              <div className="community-matcher-grid">
+                <label>
+                  1. What excites you most?
+                  <select
+                    value={matchFocus}
+                    onChange={(e) => setMatchFocus(e.target.value as typeof matchFocus)}
+                  >
+                    <option value="code">Software, AI &amp; Systems</option>
+                    <option value="design">Visuals, Media &amp; Product</option>
+                    <option value="people">Community, Events &amp; Storytelling</option>
+                    <option value="strategy">Startups, Partnerships &amp; Ops</option>
+                  </select>
+                </label>
+                <label>
+                  2. Preferred way to contribute?
+                  <select
+                    value={matchStyle}
+                    onChange={(e) => setMatchStyle(e.target.value as typeof matchStyle)}
+                  >
+                    <option value="hands-on">Hands-on building</option>
+                    <option value="research">Deep research &amp; writing</option>
+                    <option value="organizing">Coordinating &amp; leading</option>
+                  </select>
+                </label>
+                <label>
+                  3. Main goal this semester?
+                  <select
+                    value={matchGoal}
+                    onChange={(e) => setMatchGoal(e.target.value as typeof matchGoal)}
+                  >
+                    <option value="ship">Ship a real project</option>
+                    <option value="events">Run gatherings &amp; workshops</option>
+                    <option value="growth">Grow the club &amp; reach</option>
+                  </select>
+                </label>
+              </div>
+              <div className="community-matcher-result">
+                <div>
+                  <span className="eyebrow">BEST MATCH</span>
+                  <strong>{recommendedPod}</strong>
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() => {
+                      setSelectedPod(recommendedPod)
+                      setMemberQuery('')
+                      document.getElementById('departments-overview-heading')?.scrollIntoView({ behavior: 'smooth' })
+                    }}
+                  >
+                    Filter to this pod
+                  </button>
+                  <a
+                    className="solid-button"
+                    href={communitySignupUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Apply now <ArrowRight size={14} />
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="community-pod-pills" role="tablist" aria-label="Filter by department pod">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedPod === 'All'}
+              className={`notice-filter-pill ${selectedPod === 'All' ? 'is-active' : ''}`}
+              onClick={() => setSelectedPod('All')}
+            >
+              All Pods ({departmentSections.length})
+            </button>
+            {departmentSections.map((sec) => (
+              <button
+                key={sec.team.id}
+                type="button"
+                role="tab"
+                aria-selected={selectedPod === sec.displayTitle}
+                className={`notice-filter-pill ${selectedPod === sec.displayTitle ? 'is-active' : ''}`}
+                onClick={() => setSelectedPod(sec.displayTitle)}
+              >
+                {sec.displayTitle}
+              </button>
+            ))}
+          </div>
+        </section>
       </div>
 
       {/* Member Detail Profile Modal */}

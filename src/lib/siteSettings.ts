@@ -14,11 +14,13 @@ export type SiteSettingKey =
   | 'club_broadcast'
   | 'recruitment_config'
   | 'open_roles'
+  | 'notice_board'
 
 export interface SiteSettingsBundle {
   club_broadcast?: ClubBroadcast
   recruitment_config?: RecruitmentConfig
   open_roles?: OpenRole[]
+  notice_board?: unknown[]
 }
 
 export async function fetchAllSiteSettings(): Promise<SiteSettingsBundle | null> {
@@ -38,6 +40,8 @@ export async function fetchAllSiteSettings(): Promise<SiteSettingsBundle | null>
         bundle.recruitment_config = row.value as unknown as RecruitmentConfig
       } else if (row.key === 'open_roles' && Array.isArray(row.value)) {
         bundle.open_roles = row.value as unknown as OpenRole[]
+      } else if (row.key === 'notice_board' && Array.isArray(row.value)) {
+        bundle.notice_board = row.value as unknown[]
       }
     }
     return bundle

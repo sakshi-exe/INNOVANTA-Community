@@ -282,6 +282,17 @@
 @media (max-width: 960px) {
   .studio-team-summary-grid { grid-template-columns: 1fr; }
 }
+.admin-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.admin-quick-actions .outline-button {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
 .admin-toast {
   position: sticky;
   top: 72px;

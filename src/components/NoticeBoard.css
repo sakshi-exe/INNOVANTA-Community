@@ -1,0 +1,207 @@
+.notice-board-page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(28px, 4vw, 56px) 24px 88px;
+}
+
+.notice-board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.notice-board-head h1 {
+  margin: 8px 0 8px;
+  font: 700 clamp(32px, 4.6vw, 52px)/1.04 var(--display);
+  letter-spacing: -0.025em;
+}
+
+.notice-board-head p {
+  margin: 0;
+  color: var(--muted);
+  font: 400 15px/1.6 var(--heading);
+  max-width: 58ch;
+}
+
+.notice-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.notice-filter-pill {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font: 500 12px var(--mono);
+  cursor: pointer;
+  transition: border-color .18s ease, color .18s ease, background-color .18s ease;
+}
+
+.notice-filter-pill:hover {
+  border-color: var(--gold);
+  color: var(--text);
+}
+
+.notice-filter-pill.is-active {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+
+.notice-list {
+  display: grid;
+  gap: 16px;
+}
+
+.notice-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color .2s ease;
+}
+
+.notice-card.is-pinned {
+  border-color: color-mix(in srgb, var(--gold) 58%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--gold) 8%, var(--card)),
+    color-mix(in srgb, var(--purple) 6%, var(--card))
+  );
+}
+
+.notice-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notice-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.notice-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 16%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--border));
+  color: var(--gold);
+  font: 600 11px var(--mono);
+}
+
+.notice-cat-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: 500 11px var(--mono);
+}
+
+.notice-date-meta {
+  font: 500 11px var(--mono);
+  color: var(--muted);
+}
+
+.notice-card h2 {
+  margin: 0;
+  font: 600 20px/1.3 var(--heading);
+  color: var(--text);
+}
+
+.notice-card p {
+  margin: 0;
+  font: 400 14.5px/1.65 var(--heading);
+  color: var(--muted);
+  white-space: pre-line;
+}
+
+.notice-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.notice-expiry {
+  font: 500 11px var(--mono);
+  color: var(--muted);
+}
+
+/* Home page pinned notice banner */
+.home-pinned-notice-wrap {
+  max-width: 1180px;
+  margin: 18px auto 0;
+  padding: 0 28px;
+  position: relative;
+  z-index: 2;
+}
+
+.home-pinned-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--border));
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+}
+
+.home-pinned-notice-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.home-pinned-notice-copy strong {
+  font: 600 14px var(--heading);
+  color: var(--text);
+}
+
+.home-pinned-notice-copy span {
+  font: 400 13px var(--heading);
+  color: var(--muted);
+}
+
+.home-pinned-notice-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .notice-board-page {
+    padding: 24px 16px 72px;
+  }
+  .notice-card {
+    padding: 18px;
+  }
+  .home-pinned-notice-wrap {
+    padding: 0 18px;
+  }
+}

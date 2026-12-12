@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { motion } from 'framer-motion'
-import { CheckCircle2, FileText, Mail, QrCode, ShieldCheck, Smartphone, User } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Award, CheckCircle2, Copy, FileText, Mail, QrCode, ShieldCheck, Smartphone, User } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { useAuth } from '../auth/AuthProvider'
 import { toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees'
@@ -95,6 +96,7 @@ export function AccountSection({ user }: AccountSectionProps) {
   const [remoteSubmissions, setRemoteSubmissions] = useState<ReturnType<typeof loadSubmissions> | null>(null)
   const [remotePasses, setRemotePasses] = useState<Attendee[] | null>(null)
   const [expandedPassId, setExpandedPassId] = useState<string | null>(null)
+  const [copiedCertId, setCopiedCertId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !user.email.trim()) return
@@ -135,6 +137,22 @@ export function AccountSection({ user }: AccountSectionProps) {
     if (!cleanEmail) return []
     return loadAttendees().filter((att) => att.email.trim().toLowerCase() === cleanEmail)
   }, [remotePasses, user.email])
+
+  const earnedCertificates = useMemo(
+    () => myPasses.filter((pass) => pass.status === 'CHECKED_IN'),
+    [myPasses],
+  )
+
+  const handleCopyCertLink = async (cert: Attendee) => {
+    const url = `${window.location.origin}/verify?uid=${encodeURIComponent(cert.ticketCode)}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedCertId(cert.id)
+      window.setTimeout(() => setCopiedCertId(null), 1800)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
 
   const submittedForms = useMemo<SubmittedFormEntry[]>(() => {
     const cleanEmail = user.email.trim().toLowerCase()
@@ -418,6 +436,60 @@ export function AccountSection({ user }: AccountSectionProps) {
           className="account-card"
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="account-card-head">
+            <Award size={18} />
+            <div>
+              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
+              <h2>My Certificates</h2>
+            </div>
+          </div>
+          <p className="account-card-copy">
+            Verified attendance certificates earned from checked-in INNOVANTA events.
+          </p>
+
+          {earnedCertificates.length === 0 ? (
+            <p className="account-empty-note">
+              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
+            </p>
+          ) : (
+            <div className="account-submissions-list">
+              {earnedCertificates.map((cert) => (
+                <div key={cert.id} className="account-submission-row">
+                  <div className="account-submission-info">
+                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
+                    <strong>{cert.eventName}</strong>
+                    <small>
+                      {cert.eventDate ||
+                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
+                    </small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Link
+                      className="outline-button"
+                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
+                    >
+                      Verify
+                    </Link>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => void handleCopyCertLink(cert)}
+                    >
+                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </motion.section>
+
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
         >
           <div className="account-card-head">
@@ -470,6 +542,60 @@ export function AccountSection({ user }: AccountSectionProps) {
           className="account-card"
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="account-card-head">
+            <Award size={18} />
+            <div>
+              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
+              <h2>My Certificates</h2>
+            </div>
+          </div>
+          <p className="account-card-copy">
+            Verified attendance certificates earned from checked-in INNOVANTA events.
+          </p>
+
+          {earnedCertificates.length === 0 ? (
+            <p className="account-empty-note">
+              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
+            </p>
+          ) : (
+            <div className="account-submissions-list">
+              {earnedCertificates.map((cert) => (
+                <div key={cert.id} className="account-submission-row">
+                  <div className="account-submission-info">
+                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
+                    <strong>{cert.eventName}</strong>
+                    <small>
+                      {cert.eventDate ||
+                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
+                    </small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Link
+                      className="outline-button"
+                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
+                    >
+                      Verify
+                    </Link>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => void handleCopyCertLink(cert)}
+                    >
+                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </motion.section>
+
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
         >
           <div className="account-card-head">
@@ -495,6 +621,60 @@ export function AccountSection({ user }: AccountSectionProps) {
                     <small>{item.meta}</small>
                   </div>
                   <span className="account-submission-status">{item.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </motion.section>
+
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="account-card-head">
+            <Award size={18} />
+            <div>
+              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
+              <h2>My Certificates</h2>
+            </div>
+          </div>
+          <p className="account-card-copy">
+            Verified attendance certificates earned from checked-in INNOVANTA events.
+          </p>
+
+          {earnedCertificates.length === 0 ? (
+            <p className="account-empty-note">
+              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
+            </p>
+          ) : (
+            <div className="account-submissions-list">
+              {earnedCertificates.map((cert) => (
+                <div key={cert.id} className="account-submission-row">
+                  <div className="account-submission-info">
+                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
+                    <strong>{cert.eventName}</strong>
+                    <small>
+                      {cert.eventDate ||
+                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
+                    </small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Link
+                      className="outline-button"
+                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
+                    >
+                      Verify
+                    </Link>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => void handleCopyCertLink(cert)}
+                    >
+                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -552,6 +732,60 @@ export function AccountSection({ user }: AccountSectionProps) {
               {emailSaving ? 'Updating Email…' : 'Update Email ID'}
             </button>
           </form>
+        </motion.section>
+
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="account-card-head">
+            <Award size={18} />
+            <div>
+              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
+              <h2>My Certificates</h2>
+            </div>
+          </div>
+          <p className="account-card-copy">
+            Verified attendance certificates earned from checked-in INNOVANTA events.
+          </p>
+
+          {earnedCertificates.length === 0 ? (
+            <p className="account-empty-note">
+              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
+            </p>
+          ) : (
+            <div className="account-submissions-list">
+              {earnedCertificates.map((cert) => (
+                <div key={cert.id} className="account-submission-row">
+                  <div className="account-submission-info">
+                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
+                    <strong>{cert.eventName}</strong>
+                    <small>
+                      {cert.eventDate ||
+                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
+                    </small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Link
+                      className="outline-button"
+                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
+                    >
+                      Verify
+                    </Link>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => void handleCopyCertLink(cert)}
+                    >
+                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </motion.section>
 
         <motion.section
