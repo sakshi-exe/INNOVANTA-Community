@@ -3,11 +3,11 @@
   border-radius: 24px;
   border: 1px solid var(--border);
   padding: clamp(28px, 4.5vw, 52px);
-  background-color: color-mix(in srgb, var(--bg) 88%, transparent);
+  background-color: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(8px);
   background-image:
-    linear-gradient(color-mix(in srgb, var(--grid) 38%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--grid) 38%, transparent) 1px, transparent 1px);
-  background-size: 72px 72px;
+    radial-gradient(760px 220px at 50% 100%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 72%),
+    radial-gradient(620px 200px at 50% 0%, color-mix(in srgb, var(--purple) 10%, transparent), transparent 70%);
 }
 
 .featured-events__header {

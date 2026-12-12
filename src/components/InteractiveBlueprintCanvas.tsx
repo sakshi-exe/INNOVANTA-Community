@@ -1,18 +1,12 @@
 import { useEffect, useRef } from 'react'
 
-interface MeshPoint {
-  bx: number
-  by: number
+interface VortexMote {
   x: number
   y: number
   vx: number
   vy: number
-}
-
-interface TrailPoint {
-  x: number
-  y: number
-  life: number
+  size: number
+  gold: boolean
 }
 
 interface Wave {
@@ -23,9 +17,6 @@ interface Wave {
   strength: number
   color: string
 }
-
-const GRID_STEP = 72
-const SUB_STEP = 24
 
 export function InteractiveBlueprintCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -40,10 +31,8 @@ export function InteractiveBlueprintCanvas() {
     let width = 0
     let height = 0
     let dpr = 1
-    let cols = 0
-    let rows = 0
-    let mesh: MeshPoint[] = []
-    const trail: TrailPoint[] = []
+    let t = 0
+    const motes: VortexMote[] = []
     const waves: Wave[] = []
     let rafId = 0
     let cachedRect: DOMRect | null = null
@@ -77,14 +66,17 @@ export function InteractiveBlueprintCanvas() {
       canvas.height = Math.max(1, Math.floor(height * dpr))
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      cols = Math.ceil(width / SUB_STEP) + 1
-      rows = Math.ceil(height / SUB_STEP) + 1
-      mesh = []
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const x = c * SUB_STEP
-          const y = r * SUB_STEP
-          mesh.push({ bx: x, by: y, x, y, vx: 0, vy: 0 })
+      if (motes.length === 0 && width > 0 && height > 0) {
+        const count = Math.min(200, Math.max(90, Math.floor((width * height) / 7200)))
+        for (let i = 0; i < count; i++) {
+          motes.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: 0,
+            vy: 0,
+            size: 1.2 + Math.random() * 2.1,
+            gold: i % 3 === 0,
+          })
         }
       }
     }
@@ -110,8 +102,6 @@ export function InteractiveBlueprintCanvas() {
       pointer.y = loc.y
       pointer.active = loc.inside
       if (loc.inside && !reducedMotion) {
-        trail.push({ x: loc.x, y: loc.y, life: 1 })
-        if (trail.length > 22) trail.shift()
         wakeLoop()
       }
     }
@@ -167,8 +157,9 @@ export function InteractiveBlueprintCanvas() {
         return
       }
       ctx.clearRect(0, 0, width, height)
+      t += 0.016
 
-      // 1. Update waves
+      // 1. Update click pulse waves
       for (let i = waves.length - 1; i >= 0; i--) {
         const w = waves[i]
         w.radius += 7
@@ -179,7 +170,7 @@ export function InteractiveBlueprintCanvas() {
         }
         ctx.save()
         ctx.strokeStyle = w.color
-        ctx.globalAlpha = w.strength * 0.35
+        ctx.globalAlpha = w.strength * 0.38
         ctx.lineWidth = 1.5
         ctx.beginPath()
         ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2)
@@ -187,108 +178,50 @@ export function InteractiveBlueprintCanvas() {
         ctx.restore()
       }
 
-      // 2. Update elastic mesh points
-      const influence = 180
-      let anyMoving = false
-      for (let i = 0; i < mesh.length; i++) {
-        const p = mesh[i]
-        let tx = p.bx
-        let ty = p.by
+      // 2. Magnetic Flow Vortex motes
+      for (let i = 0; i < motes.length; i++) {
+        const m = motes[i]
+        const angle = Math.sin(m.x * 0.008 + t * 0.65) + Math.cos(m.y * 0.008 - t * 0.5)
+        m.vx = m.vx * 0.92 + Math.cos(angle) * 0.24
+        m.vy = m.vy * 0.92 + Math.sin(angle) * 0.24
 
         if (pointer.active && !reducedMotion) {
-          const dx = p.bx - pointer.x
-          const dy = p.by - pointer.y
-          const dist = Math.hypot(dx, dy)
-          if (dist < influence && dist > 1) {
-            const f = Math.pow(1 - dist / influence, 1.6)
-            // Gentle outward lens warp
-            tx += (dx / dist) * f * 22
-            ty += (dy / dist) * f * 22
+          const dx = m.x - pointer.x
+          const dy = m.y - pointer.y
+          const d = Math.hypot(dx, dy)
+          if (d < 160 && d > 1) {
+            const f = (1 - d / 160) * 1.45
+            m.vx += (-dy / d) * f + (dx / d) * f * 0.35
+            m.vy += (dx / d) * f + (dy / d) * f * 0.35
           }
         }
 
         for (const w of waves) {
-          const dx = p.bx - w.x
-          const dy = p.by - w.y
-          const dist = Math.hypot(dx, dy)
-          const band = Math.abs(dist - w.radius)
-          if (band < 48 && dist > 1) {
-            const f = (1 - band / 48) * w.strength * 20
-            tx += (dx / dist) * f
-            ty += (dy / dist) * f
+          const dx = m.x - w.x
+          const dy = m.y - w.y
+          const d = Math.hypot(dx, dy)
+          if (Math.abs(d - w.radius) < 42 && d > 1) {
+            const f = w.strength * 1.35
+            m.vx += (dx / d) * f
+            m.vy += (dy / d) * f
           }
         }
 
-        p.vx = (p.vx + (tx - p.x) * 0.16) * 0.74
-        p.vy = (p.vy + (ty - p.y) * 0.16) * 0.74
-        p.x += p.vx
-        p.y += p.vy
-        if (Math.abs(p.vx) > 0.04 || Math.abs(p.vy) > 0.04 || Math.abs(tx - p.x) > 0.08 || Math.abs(ty - p.y) > 0.08) {
-          anyMoving = true
-        }
-      }
+        m.x += m.vx
+        m.y += m.vy
+        if (m.x < 0) m.x = width
+        if (m.x > width) m.x = 0
+        if (m.y < 0) m.y = height
+        if (m.y > height) m.y = 0
 
-      // 3. Draw warped blueprint lines (every 3rd sub-step = 72px)
-      const stride = Math.round(GRID_STEP / SUB_STEP)
-      ctx.save()
-      ctx.lineWidth = 1
-      ctx.strokeStyle = colors.purple
-      ctx.globalAlpha = 0.14
-
-      // Horizontal warped lines
-      for (let r = stride; r < rows; r += stride) {
+        ctx.globalAlpha = 0.62
+        ctx.fillStyle = m.gold ? colors.gold : colors.purple
         ctx.beginPath()
-        for (let c = 0; c < cols; c++) {
-          const p = mesh[r * cols + c]
-          if (c === 0) ctx.moveTo(p.x, p.y)
-          else ctx.lineTo(p.x, p.y)
-        }
-        ctx.stroke()
+        ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2)
+        ctx.fill()
       }
 
-      // Vertical warped lines
-      for (let c = stride; c < cols; c += stride) {
-        ctx.beginPath()
-        for (let r = 0; r < rows; r++) {
-          const p = mesh[r * cols + c]
-          if (r === 0) ctx.moveTo(p.x, p.y)
-          else ctx.lineTo(p.x, p.y)
-        }
-        ctx.stroke()
-      }
-      ctx.restore()
-
-      // 4. Crisp rotating '+' crosshairs near cursor (single neutral/accent tint)
-      if (pointer.active && !reducedMotion) {
-        for (let r = stride; r < rows; r += stride) {
-          for (let c = stride; c < cols; c += stride) {
-            const p = mesh[r * cols + c]
-            const dx = p.x - pointer.x
-            const dy = p.y - pointer.y
-            const dist = Math.hypot(dx, dy)
-            if (dist < 190) {
-              const s = 1 - dist / 190
-              const angle = s * (Math.PI / 4)
-              const size = 3 + s * 3
-              ctx.save()
-              ctx.translate(p.x, p.y)
-              ctx.rotate(angle)
-              ctx.strokeStyle = colors.purple
-              ctx.globalAlpha = 0.16 + s * 0.45
-              ctx.lineWidth = 1
-              ctx.beginPath()
-              ctx.moveTo(-size, 0)
-              ctx.lineTo(size, 0)
-              ctx.moveTo(0, -size)
-              ctx.lineTo(0, size)
-              ctx.stroke()
-              ctx.restore()
-            }
-          }
-        }
-      }
-
-      if (!reducedMotion && (pointer.active || waves.length > 0 || anyMoving)) {
+      if (!reducedMotion) {
         isRunning = true
         rafId = window.requestAnimationFrame(tick)
       }
