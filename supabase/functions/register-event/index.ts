@@ -36,6 +36,16 @@ Deno.serve(async (request) => {
   const eventId = typeof input.eventId === 'string' ? input.eventId : ''
   const interest = typeof input.interest === 'string' ? input.interest.trim() : ''
   const token = typeof input.turnstileToken === 'string' ? input.turnstileToken : ''
+  const rawDetails = isRecord(input.details) ? input.details : {}
+  const allowedDetailKeys = ['phone', 'college', 'city', 'course', 'academic_year', 'linkedin_url', 'referral_source']
+  const details: Record<string, string> = {}
+  for (const key of allowedDetailKeys) {
+    const value = rawDetails[key]
+    if (value !== undefined && value !== null) {
+      if (typeof value !== 'string' || value.length > 500) return jsonResponse({ error: 'Registration details are invalid.' }, 400)
+      details[key] = value.trim()
+    }
+  }
 
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId) ||
@@ -105,6 +115,7 @@ Deno.serve(async (request) => {
     p_name: name,
     p_email: email,
     p_interest: interest || null,
+    p_details: details,
   })
 
   if (error) {

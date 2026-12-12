@@ -2746,3 +2746,44 @@ html.theme-transitioning .pillar-card {
   position: relative;
   overflow: visible;
 }
+
+/* Registration modal: keep long forms scrollable on desktop and mobile */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.event-modal {
+  width: min(620px, 100%);
+  max-height: calc(100dvh - 32px);
+  margin: auto 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.modal-form {
+  min-height: 0;
+  padding-bottom: 8px;
+}
+
+@media (max-width: 600px) {
+  .modal-backdrop {
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+
+  .event-modal {
+    max-height: calc(100dvh - 24px);
+    border-radius: 14px;
+  }
+}
