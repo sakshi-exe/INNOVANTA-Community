@@ -4,6 +4,9 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // Expose only the public Turnstile site key configured in Vercel.
+  // Do not expose TURNSTILE_SECRET_KEY or other server-side secrets.
+  envPrefix: ['VITE_', 'TURNSTILE_SITE_KEY'],
   build: {
     rollupOptions: {
       output: {
