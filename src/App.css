@@ -280,6 +280,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 .home-motion-bg.blueprint { position:fixed; inset:0; z-index:0; pointer-events:none; }
+.page-shell, .blueprint-section { position:relative; z-index:1; background:transparent; }
 .home-hero-surface { position:relative; z-index:1; overflow:hidden; background:radial-gradient(ellipse 68% 54% at 50% 42%, color-mix(in srgb, var(--purple) 13%, transparent), color-mix(in srgb, var(--gold) 7%, transparent) 42%, transparent 74%); }
 .home-main { position:relative; z-index:1; background:transparent; }
 .kinetic-marquee { position:relative; z-index:1; }
