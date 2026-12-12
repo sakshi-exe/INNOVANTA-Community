@@ -163,6 +163,7 @@ export function EventsPage({
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [eventsLoading, setEventsLoading] = useState(supabaseEnabled)
   const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
   const isAdmin = !authLoading && adminAccess.allowed
   const adminDeniedMessage = adminAccess.allowed
@@ -216,6 +217,9 @@ export function EventsPage({
         const message = caught instanceof Error ? caught.message : 'Could not load events from Supabase.'
         setDataError(message)
         setPosterError(message)
+      })
+      .finally(() => {
+        if (active) setEventsLoading(false)
       })
     return () => {
       active = false
@@ -793,7 +797,18 @@ export function EventsPage({
           </div>
 
           <div className="event-list">
-            {filteredUpcoming.length === 0 ? (
+            {eventsLoading && filteredUpcoming.length === 0 ? (
+              <div className="skeleton-grid" role="status" aria-label="Loading upcoming events">
+                {[0, 1].map((idx) => (
+                  <div key={idx} className="skeleton-card" aria-hidden="true">
+                    <div className="skeleton-line is-tall" />
+                    <div className="skeleton-line is-short" />
+                    <div className="skeleton-line is-title" />
+                    <div className="skeleton-line" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredUpcoming.length === 0 ? (
               <div className="empty-state">
                 <CalendarDays size={32} strokeWidth={1.5} />
                 <h2>No events match this filter</h2>

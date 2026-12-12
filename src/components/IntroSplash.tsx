@@ -10,8 +10,8 @@ const INTRO_VIDEO_SRC = '/assets/innovanta-intro.mp4'
 const FALLBACK_LOGO_SRC = '/assets/innovanta-wordmark.png'
 const PLAYBACK_RATE = 2.0
 const FADE_DURATION_MS = 300
-const LOAD_TIMEOUT_MS = 3500
-const FALLBACK_HOLD_MS = 650
+const LOAD_TIMEOUT_MS = 1600
+const FALLBACK_HOLD_MS = 350
 const INTRO_SEEN_KEY = 'innovanta-intro-seen'
 
 // Prevent replaying during client-side navigation or reloads in the same browser tab session
@@ -162,7 +162,7 @@ export const IntroSplash = memo(function IntroSplash({ onComplete }: IntroSplash
           autoPlay
           muted
           playsInline
-          preload="auto"
+          preload="metadata"
           disablePictureInPicture
           controlsList="nodownload nofullscreen noremoteplayback"
           onLoadedMetadata={(e) => {
@@ -189,6 +189,13 @@ export const IntroSplash = memo(function IntroSplash({ onComplete }: IntroSplash
           alt="INNOVANTA"
         />
       )}
+      <button
+        type="button"
+        className="intro-splash__skip"
+        onClick={beginFadeOut}
+      >
+        Skip intro
+      </button>
     </div>
   )
 })

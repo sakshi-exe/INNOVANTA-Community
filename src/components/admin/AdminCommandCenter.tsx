@@ -1,10 +1,9 @@
-import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  Bell,
   Briefcase,
   CalendarDays,
   CheckCircle2,
@@ -21,10 +20,12 @@ import {
   RefreshCw,
   Rocket,
   RotateCcw,
+  Settings2,
   ShieldCheck,
   Trash2,
   Users,
   Wallet,
+  X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
@@ -55,7 +56,6 @@ import {
   CLUB_KEYS,
   defaultEventOps,
   defaultTeamMembers,
-  dispatchClubWebhook,
   loadAttendees,
   loadAuditLog,
   loadClubBroadcast,
@@ -70,7 +70,6 @@ import {
   loadTeamMembers,
   loadTeams,
   loadUpcomingEvents,
-  loadWebhookConfig,
   saveAttendees,
   saveAuditLog,
   saveClubBroadcast,
@@ -83,7 +82,6 @@ import {
   saveRecruitmentConfig,
   saveSubmissions,
   saveUpcomingEvents,
-  saveWebhookConfig,
   type AdminAuditEntry,
   type ClubBroadcast,
   type ClubTeam,
@@ -92,7 +90,6 @@ import {
   type EventOpsData,
   type NewsletterSubscriber,
   type RecruitmentConfig,
-  type WebhookConfig,
 } from '../../lib/clubStore'
 import { uploadEventImage } from '../../lib/imageUpload'
 import {
@@ -203,6 +200,8 @@ function CollapsiblePanel({
   summary,
   icon,
   defaultOpen = false,
+  open: controlledOpen,
+  onToggle,
   className = '',
   style,
   children,
@@ -212,17 +211,25 @@ function CollapsiblePanel({
   summary?: string
   icon?: ReactNode
   defaultOpen?: boolean
+  open?: boolean
+  onToggle?: (next: boolean) => void
   className?: string
   style?: CSSProperties
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [internalOpen, setInternalOpen] = useState(defaultOpen)
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen
+  const handleToggle = () => {
+    const next = !open
+    if (onToggle) onToggle(next)
+    else setInternalOpen(next)
+  }
   return (
     <section className={`studio-panel studio-collapsible ${open ? 'is-open' : 'is-collapsed'} ${className}`} style={style}>
       <button
         type="button"
         className="studio-collapse-trigger"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={handleToggle}
         aria-expanded={open}
       >
         <div className="studio-collapse-meta">
@@ -320,9 +327,10 @@ export function AdminCommandCenter() {
   const [auditAreaFilter, setAuditAreaFilter] = useState<'All' | AdminAuditEntry['area']>('All')
   const [auditActorFilter, setAuditActorFilter] = useState<string>('All')
   const [auditNowMs, setAuditNowMs] = useState<number>(() => Date.now())
-  const [webhooks, setWebhooks] = useState<WebhookConfig>(loadWebhookConfig)
   const [eventOpsMap, setEventOpsMap] = useState<Record<string, EventOpsData>>(loadEventOpsMap)
   const [budgetEventId, setBudgetEventId] = useState<string>(upcoming[0]?.id ?? '')
+  const [budgetPanelOpen, setBudgetPanelOpen] = useState(false)
+  const budgetPanelRef = useRef<HTMLDivElement>(null)
   const [budgetLabel, setBudgetLabel] = useState('')
   const [budgetCategory, setBudgetCategory] = useState<EventBudgetItem['category']>('Venue')
   const [budgetEstimated, setBudgetEstimated] = useState('')
@@ -330,6 +338,13 @@ export function AdminCommandCenter() {
   const [budgetSponsor, setBudgetSponsor] = useState('')
 
   const [toast, setToast] = useState('')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 3800)
+    return () => window.clearTimeout(timer)
+  }, [toast])
   const [checkInModalOpen, setCheckInModalOpen] = useState(false)
 
   // Event creator state
@@ -428,7 +443,8 @@ export function AdminCommandCenter() {
 
   const handleAddBudgetItem = (e: FormEvent) => {
     e.preventDefault()
-    if (!budgetEventId || !budgetLabel.trim()) return
+    const targetId = (upcoming.find((ev) => ev.id === budgetEventId) ?? upcoming[0])?.id
+    if (!targetId || !budgetLabel.trim()) return
     const item: EventBudgetItem = {
       id: `b-${Date.now()}`,
       label: budgetLabel.trim(),
@@ -438,7 +454,7 @@ export function AdminCommandCenter() {
       sponsor: budgetSponsor.trim(),
       paid: false,
     }
-    updateEventOps(budgetEventId, (cur) => ({
+    updateEventOps(targetId, (cur) => ({
       ...cur,
       budgetItems: [...cur.budgetItems, item],
     }))
@@ -447,21 +463,6 @@ export function AdminCommandCenter() {
     setBudgetActual('')
     setBudgetSponsor('')
     notify(`Added budget item "${item.label}"`, 'Events', `Added budget item: ${item.label}`)
-  }
-
-  const handleSaveWebhooks = (e: FormEvent) => {
-    e.preventDefault()
-    saveWebhookConfig(webhooks)
-    notify('Saved webhook settings', 'Club', 'Updated Discord/Slack webhooks')
-  }
-
-  const handleTestWebhook = async () => {
-    if (!webhooks.discordUrl.trim() && !webhooks.slackUrl.trim()) {
-      setToast('Add a Discord or Slack webhook URL first')
-      return
-    }
-    await dispatchClubWebhook(`🔔 **INNOVANTA Admin Studio:** Test notification from ${actor}`)
-    notify('Dispatched test webhook', 'Club', 'Sent test webhook notification')
   }
 
   const formatSourceLabel = (source: SiteFeatureSource): string => {
@@ -1631,7 +1632,24 @@ export function AdminCommandCenter() {
 
   return (
     <main className="admin-shell">
-      <aside className="admin-sidebar">
+      <button
+        type="button"
+        className="admin-mobile-menu"
+        aria-expanded={mobileNavOpen}
+        onClick={() => setMobileNavOpen((prev) => !prev)}
+      >
+        <Settings2 size={14} />
+        <span>{mobileNavOpen ? 'Close Admin Menu' : 'Admin Menu'}</span>
+      </button>
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="admin-sidebar-scrim"
+          aria-label="Close admin menu"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside className={`admin-sidebar ${mobileNavOpen ? 'is-open' : ''}`}>
         <Link className="admin-brand" to="/" aria-label="INNOVANTA home">
           <BrandLogo variant="symbol" />
           <span className="admin-brand-sub">ADMIN COMMAND CENTER</span>
@@ -1646,6 +1664,7 @@ export function AdminCommandCenter() {
               className={tab === id ? 'is-active' : ''}
               onClick={() => {
                 setTab(id)
+                setMobileNavOpen(false)
                 window.scrollTo({ top: 0, behavior: 'auto' })
               }}
             >
@@ -1677,6 +1696,14 @@ export function AdminCommandCenter() {
           <div className="admin-toast" role="status">
             <CheckCircle2 size={15} />
             <span>{toast}</span>
+            <button
+              type="button"
+              className="admin-toast-close"
+              aria-label="Dismiss notification"
+              onClick={() => setToast('')}
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
@@ -1687,10 +1714,6 @@ export function AdminCommandCenter() {
                 <div>
                   <span className="eyebrow">ECOSYSTEM PULSE</span>
                   <h1>Club Command Center</h1>
-                  <p>
-                    Single source of truth for INNOVANTA operations—announcements, cohort recruitment,
-                    events, QR check-in, project approvals, and opportunities.
-                  </p>
                 </div>
               </div>
 
@@ -1720,7 +1743,9 @@ export function AdminCommandCenter() {
                   <span className="admin-stat-label">RECRUITMENT</span>
                   <strong>{recruitment.state.toUpperCase()}</strong>
                   <span className="admin-stat-foot">
-                    {recruitment.openDepartments.length} / {communityDepartments.length} pods open
+                    {teams.length > 0
+                      ? `${recruitment.openDepartments.filter((d) => teams.some((t) => t.title === d)).length} / ${teams.length} pods open`
+                      : `${recruitment.openDepartments.length} / ${communityDepartments.length} pods open`}
                   </span>
                 </div>
               </div>
@@ -1799,9 +1824,6 @@ export function AdminCommandCenter() {
                   summary={recruitment.state === 'open' ? 'Open for all teams' : recruitment.state === 'pending' ? 'Opening soon' : 'Closed'}
                   icon={<Rocket size={17} className="studio-accent-icon" />}
                 >
-                  <p className="studio-muted" style={{ marginTop: 12 }}>
-                    Recruitment opens and closes across all INNOVANTA teams at the same time.
-                  </p>
                   <div className="studio-pill-row">
                     {(['open', 'pending', 'closed'] as RecruitmentState[]).map((st) => (
                       <button
@@ -1818,16 +1840,14 @@ export function AdminCommandCenter() {
               </div>
 
               {/* Site Control / Kill Switches */}
-              <div className="studio-panel" style={{ marginTop: 24 }}>
-                <div className="studio-panel-head">
-                  <div>
-                    <span className="eyebrow">SITE CONTROL &amp; KILL SWITCHES</span>
-                    <h2>Feature Flags &amp; Maintenance</h2>
-                    <p className="studio-muted">
-                      Toggle individual features on or off without redeploying. Resolution priority: Env kill switch &gt;
-                      Supabase &gt; Local override &gt; Default.
-                    </p>
-                  </div>
+              <CollapsiblePanel
+                eyebrow="SITE CONTROL & KILL SWITCHES"
+                title="Feature Flags & Maintenance"
+                summary={`${SITE_FEATURE_CATALOG.filter((item) => item.key !== 'maintenanceMode' && siteFlags[item.key].enabled).length} features enabled · Maintenance ${siteFlags.maintenanceMode.enabled ? 'ACTIVE' : 'Off'}`}
+                icon={<Settings2 size={15} />}
+                style={{ marginTop: 24 }}
+              >
+                <div className="studio-panel-head" style={{ marginBottom: 14, justifyContent: 'flex-end' }}>
                   <div className="studio-item-actions">
                     <button
                       type="button"
@@ -1901,7 +1921,7 @@ export function AdminCommandCenter() {
                     )
                   })}
                 </div>
-              </div>
+              </CollapsiblePanel>
 
               {/* System & Function Health + Live Error Monitor */}
               <CollapsiblePanel
@@ -1920,11 +1940,7 @@ export function AdminCommandCenter() {
                 defaultOpen={siteErrors.length > 0 || healthChecks.some((c) => c.status === 'fail')}
                 style={{ marginTop: 18 }}
               >
-                <div className="diag-toolbar">
-                  <p className="studio-muted">
-                    Run live probes across storage, environment keys, Supabase tables, and feature flags, or inspect
-                    runtime crashes caught by FeatureBoundary &amp; global error handlers.
-                  </p>
+                <div className="diag-toolbar" style={{ justifyContent: 'flex-end' }}>
                   <div className="studio-item-actions">
                     <button
                       type="button"
@@ -2061,54 +2077,6 @@ export function AdminCommandCenter() {
                 </div>
               </CollapsiblePanel>
 
-              {/* Webhook Notifications (Super Admin) */}
-              <CollapsiblePanel
-                eyebrow="AUTOMATIONS & WEBHOOKS"
-                title="Discord & Slack Proposal Alerts"
-                summary={webhooks.discordUrl || webhooks.slackUrl ? 'Configured' : 'Optional'}
-                icon={<Bell size={17} className="studio-accent-icon" />}
-                style={{ marginTop: 18 }}
-              >
-              <form className="studio-inner-form" onSubmit={handleSaveWebhooks}>
-                <div className="studio-form-grid">
-                  <label>
-                    Discord Webhook URL
-                    <input
-                      type="url"
-                      placeholder="https://discord.com/api/webhooks/..."
-                      value={webhooks.discordUrl}
-                      onChange={(e) => setWebhooks({ ...webhooks, discordUrl: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Slack Webhook URL
-                    <input
-                      type="url"
-                      placeholder="https://hooks.slack.com/services/..."
-                      value={webhooks.slackUrl}
-                      onChange={(e) => setWebhooks({ ...webhooks, slackUrl: e.target.value })}
-                    />
-                  </label>
-                </div>
-                <label className="studio-toggle-row">
-                  <input
-                    type="checkbox"
-                    checked={webhooks.notifyOnProposal}
-                    onChange={(e) => setWebhooks({ ...webhooks, notifyOnProposal: e.target.checked })}
-                  />
-                  <span>Notify Discord/Slack whenever a new project proposal is submitted</span>
-                </label>
-                <div className="studio-item-actions">
-                  <button type="submit" className="solid-button">
-                    Save webhooks
-                  </button>
-                  <button type="button" className="outline-button" onClick={() => void handleTestWebhook()}>
-                    Test webhook
-                  </button>
-                </div>
-              </form>
-              </CollapsiblePanel>
-
               {/* Shared 7-Day Multi-Admin Change History */}
               <CollapsiblePanel
                 eyebrow={`MULTI-ADMIN GOVERNANCE · AUTO-DELETES AFTER ${AUDIT_RETENTION_DAYS} DAYS`}
@@ -2118,9 +2086,6 @@ export function AdminCommandCenter() {
                 defaultOpen
                 style={{ marginTop: 18 }}
               >
-                <p className="studio-muted" style={{ marginTop: 12 }}>
-                  Every change made by any admin is visible to all admins for {AUDIT_RETENTION_DAYS} continuous days, then automatically deleted.
-                </p>
                 {auditLog.length === 0 ? (
                   <p className="studio-muted" style={{ marginTop: 10 }}>
                     No admin changes recorded in the last {AUDIT_RETENTION_DAYS} days.
@@ -2266,11 +2231,7 @@ export function AdminCommandCenter() {
                 icon={<ShieldCheck size={17} className="studio-accent-icon" />}
                 style={{ marginTop: 18 }}
               >
-                <p className="studio-muted" style={{ marginTop: 12 }}>
-                  Admin access is derived from the verified Supabase session and the role stored on
-                  your profile row. It is never granted by browser storage.
-                </p>
-                <div className="studio-item-list" style={{ marginTop: 16 }}>
+                <div className="studio-item-list" style={{ marginTop: 12 }}>
                   <div className="studio-item-row">
                     <div>
                       <strong>{actor}</strong>
@@ -2279,11 +2240,6 @@ export function AdminCommandCenter() {
                     <span className="status open">You</span>
                   </div>
                 </div>
-                <p className="studio-muted" style={{ marginTop: 12 }}>
-                  Adding or revoking admins requires a privileged server-side operation (service-role
-                  function or dashboard) that updates <code>profiles.role</code>. It is intentionally
-                  unavailable in the browser so members cannot promote themselves.
-                </p>
               </CollapsiblePanel>
             </>
           )}
@@ -2294,7 +2250,6 @@ export function AdminCommandCenter() {
                 <div>
                   <span className="eyebrow">EVENTS &amp; ARCHIVE</span>
                   <h1>Manage Events &amp; Galleries</h1>
-                  <p>Publish new events, upload uncropped banners, toggle RSVP status, or add past event photos.</p>
                 </div>
               </div>
 
@@ -2399,7 +2354,13 @@ export function AdminCommandCenter() {
                             <button
                               type="button"
                               className={budgetEventId === ev.id ? 'solid-button' : 'outline-button'}
-                              onClick={() => setBudgetEventId(ev.id)}
+                              onClick={() => {
+                                setBudgetEventId(ev.id)
+                                setBudgetPanelOpen(true)
+                                window.requestAnimationFrame(() => {
+                                  budgetPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                                })
+                              }}
                             >
                               <Wallet size={14} /> Budget
                             </button>
@@ -2496,11 +2457,14 @@ export function AdminCommandCenter() {
                 const totalEst = ops.budgetItems.reduce((sum, i) => sum + i.estimated, 0)
                 const totalAct = ops.budgetItems.reduce((sum, i) => sum + i.actual, 0)
                 return (
+                  <div ref={budgetPanelRef}>
                   <CollapsiblePanel
                     eyebrow="EVENT READINESS & BUDGET TRACKER"
                     title={`${targetEv.name} — Pre-Launch & Sponsors`}
                     summary="Checklist & budget"
                     icon={<Wallet size={17} className="studio-accent-icon" />}
+                    open={budgetPanelOpen}
+                    onToggle={setBudgetPanelOpen}
                     style={{ marginTop: 18 }}
                   >
 
@@ -2621,6 +2585,7 @@ export function AdminCommandCenter() {
                       </div>
                     )}
                   </CollapsiblePanel>
+                  </div>
                 )
               })()}
             </>
@@ -2632,7 +2597,6 @@ export function AdminCommandCenter() {
                 <div>
                   <span className="eyebrow">DOOR OPERATIONS</span>
                   <h1>Live Check-In Desk &amp; Passes</h1>
-                  <p>Verify Ticket IDs (`INV-...`), issue walk-in digital passes, and export attendee CSV rosters.</p>
                 </div>
                 <button type="button" className="solid-button" onClick={() => setCheckInModalOpen(true)}>
                   <QrCode size={15} /> Open full Check-In Desk
@@ -2690,7 +2654,6 @@ export function AdminCommandCenter() {
                 <div>
                   <span className="eyebrow">BUILDERS &amp; SUBMISSIONS</span>
                   <h1>Projects &amp; Proposal Triage</h1>
-                  <p>Approve community proposals into the live Projects catalog or update build statuses.</p>
                 </div>
               </div>
               <div className="studio-two-col">
@@ -2805,7 +2768,6 @@ export function AdminCommandCenter() {
                 <div>
                   <span className="eyebrow">CAREERS &amp; FELLOWSHIPS</span>
                   <h1>Opportunities Manager</h1>
-                  <p>Publish internships, hackathons, grants, and research openings to the Opportunities board.</p>
                 </div>
               </div>
               <div className="studio-two-col">
@@ -2896,10 +2858,6 @@ export function AdminCommandCenter() {
                 <div>
                   <span className="eyebrow">TEAMS, PARTICIPANTS &amp; LEADERS</span>
                   <h1>All Teams &amp; Members Directory</h1>
-                  <p>
-                    View every participant across all INNOVANTA pods alongside their team leaders,
-                    reassign teams, promote leaders, or update member details.
-                  </p>
                 </div>
               </div>
 
@@ -2910,13 +2868,6 @@ export function AdminCommandCenter() {
                 icon={<FileSpreadsheet size={17} className="studio-accent-icon" />}
                 style={{ marginBottom: 16 }}
               >
-                <p className="studio-muted">
-                  Upload an Excel workbook (<code>.xlsx</code>) to update the members displayed
-                  on the Community page. Required columns:{' '}
-                  <strong>Name</strong>, <strong>Department</strong> (or Team), and{' '}
-                  <strong>Designation</strong> (or Position / Role). Optional: Email, Status,
-                  Skills, Cohort, LinkedIn, Phone, Bio. Duplicate rows are prevented automatically.
-                </p>
                 {!supabaseReady && (
                   <p
                     style={{

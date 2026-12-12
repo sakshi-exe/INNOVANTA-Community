@@ -1267,15 +1267,13 @@ function AnimatedRoutes({
   const location = useLocation()
   const isAdmin = adminAccess.allowed
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={location.pathname}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -4 }}
-        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
+    <motion.div
+      key={location.pathname}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
           <Routes location={location}>
             <Route path="/" element={<Home />} />
             <Route path="/about" element={<About />} />
@@ -1384,7 +1382,6 @@ function AnimatedRoutes({
           </Routes>
         </Suspense>
       </motion.div>
-    </AnimatePresence>
   )
 }
 
@@ -1426,6 +1423,17 @@ function AppShellContent() {
       state: Object.keys(rest).length > 0 ? rest : null,
     })
   }, [location.hash, location.pathname, location.search, location.state, navigate])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const prefetch = () => {
+      void import('./components/EventsPage')
+      void import('./components/CommunityPage')
+      void import('./components/ProjectsPage')
+    }
+    const timer = window.setTimeout(prefetch, 600)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     if (!globalSearchEnabled) return

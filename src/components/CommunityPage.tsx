@@ -526,7 +526,6 @@ export function CommunityPage({
       tier,
       reversed = false,
       aspect = 'portrait',
-      delayIndex = 0,
       designationLabel,
     } = options
     const profileLabel = `PROFILE ${String(profileNumber).padStart(2, '0')}`
@@ -537,17 +536,9 @@ export function CommunityPage({
     )
 
     return (
-      <motion.article
+      <article
         key={member.id}
         className={`yb-profile yb-profile--${tier} ${reversed ? 'is-reversed' : ''}`}
-        initial={{ opacity: 0, y: 18 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.14 }}
-        transition={{
-          duration: 0.48,
-          delay: Math.min(delayIndex * 0.05, 0.2),
-          ease: [0.16, 1, 0.3, 1],
-        }}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('a, button, label, input')) return
           setSelectedMember(member)
@@ -628,7 +619,7 @@ export function CommunityPage({
             )}
           </div>
         </div>
-      </motion.article>
+      </article>
     )
   }
 
@@ -723,8 +714,15 @@ export function CommunityPage({
         )}
 
         {membersLoading && activeMembers.length === 0 ? (
-          <div className="community-empty-box" role="status">
-            <p>Loading INNOVANTA leadership and departments…</p>
+          <div className="skeleton-grid" role="status" aria-label="Loading community directory">
+            {[0, 1, 2, 3].map((idx) => (
+              <div key={idx} className="skeleton-card" aria-hidden="true">
+                <div className="skeleton-line is-tall" />
+                <div className="skeleton-line is-short" />
+                <div className="skeleton-line is-title" />
+                <div className="skeleton-line" />
+              </div>
+            ))}
           </div>
         ) : (
           <div className="yb-canvas">

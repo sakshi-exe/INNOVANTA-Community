@@ -47,14 +47,39 @@ export interface OpportunityListing {
 
 export const featuredOpportunities: OpportunityListing[] = [
   {
-    id: 'opportunity-placeholder',
-    title: 'Opportunity details coming soon',
-    organization: 'To be confirmed',
-    category: 'To be confirmed',
-    description: 'A verified opportunity listing will appear here when details are shared by an organization or community member.',
-    eligibility: 'To be confirmed',
-    deadline: 'Not provided',
-    applicationUrl: null,
+    id: 'innovanta-builder-fellowship',
+    title: 'INNOVANTA Core Builder Fellowship',
+    organization: 'INNOVANTA Studio',
+    category: 'Workshops & Bootcamps',
+    description:
+      'Hands-on 8-week cohort pairing student engineers and designers to ship open-source campus tools and AI prototypes.',
+    eligibility: 'Open to all undergraduate & postgraduate builders',
+    deadline: 'Rolling cohort intake',
+    applicationUrl: '/community',
+    status: 'open',
+  },
+  {
+    id: 'campus-ai-systems-hackathon',
+    title: 'Campus AI & Systems Hackathon',
+    organization: 'INNOVANTA × Partner Labs',
+    category: 'Hackathons & Competitions',
+    description:
+      '36-hour build sprint focused on applied retrieval systems, developer tooling, and campus automation.',
+    eligibility: 'Teams of 2–4 students across any discipline',
+    deadline: 'Upcoming semester cycle',
+    applicationUrl: '/events',
+    status: 'open',
+  },
+  {
+    id: 'open-hardware-residency',
+    title: 'Open Hardware & Embedded Lab Residency',
+    organization: 'INNOVANTA Hardware Pod',
+    category: 'Research Opportunities',
+    description:
+      'Access lab benches, ESP32/sensor kits, and mentorship to build real-world IoT and robotics demos.',
+    eligibility: 'Hardware & Systems enthusiasts',
+    deadline: 'Applications opening soon',
+    applicationUrl: '/collaborate',
     status: 'pending',
   },
 ]

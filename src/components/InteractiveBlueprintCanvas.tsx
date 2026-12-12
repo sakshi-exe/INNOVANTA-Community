@@ -61,13 +61,13 @@ export function InteractiveBlueprintCanvas() {
       cachedRect = rect
       width = rect.width
       height = rect.height
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+      dpr = 1
       canvas.width = Math.max(1, Math.floor(width * dpr))
       canvas.height = Math.max(1, Math.floor(height * dpr))
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
       if (motes.length === 0 && width > 0 && height > 0) {
-        const count = Math.min(200, Math.max(90, Math.floor((width * height) / 7200)))
+        const count = Math.min(110, Math.max(55, Math.floor((width * height) / 14000)))
         for (let i = 0; i < count; i++) {
           motes.push({
             x: Math.random() * width,
@@ -146,7 +146,8 @@ export function InteractiveBlueprintCanvas() {
     window.addEventListener('scroll', refreshRect, { passive: true })
     document.addEventListener('mouseleave', onMouseLeave)
 
-    const tick = () => {
+    let lastFrameTime = 0
+    const tick = (now = 0) => {
       isRunning = false
       if (document.hidden) return
       if (document.documentElement.dataset.introActive === 'true') {
@@ -156,6 +157,15 @@ export function InteractiveBlueprintCanvas() {
         }
         return
       }
+      const minInterval = pointer.active || waves.length > 0 ? 16 : 33
+      if (now && now - lastFrameTime < minInterval) {
+        if (!reducedMotion) {
+          isRunning = true
+          rafId = window.requestAnimationFrame(tick)
+        }
+        return
+      }
+      lastFrameTime = now
       ctx.clearRect(0, 0, width, height)
       t += 0.016
 

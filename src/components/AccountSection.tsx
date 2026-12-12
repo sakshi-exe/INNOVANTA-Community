@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { motion } from 'framer-motion'
-import { CheckCircle2, FileText, Mail, ShieldCheck, Smartphone, User } from 'lucide-react'
+import { CheckCircle2, FileText, Mail, QrCode, ShieldCheck, Smartphone, User } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { useAuth } from '../auth/AuthProvider'
+import { toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees'
+import { DigitalPassCard } from './DigitalPassCard'
 import {
   loadAttendees,
   loadNewsletterSubscribers,
@@ -91,9 +93,8 @@ export function AccountSection({ user }: AccountSectionProps) {
   const [phoneKey, setPhoneKey] = useState(0)
 
   const [remoteSubmissions, setRemoteSubmissions] = useState<ReturnType<typeof loadSubmissions> | null>(null)
-  const [remoteRegistrations, setRemoteRegistrations] = useState<
-    { id: string; eventName: string; ticketCode: string; registeredAt: string; status: string }[] | null
-  >(null)
+  const [remotePasses, setRemotePasses] = useState<Attendee[] | null>(null)
+  const [expandedPassId, setExpandedPassId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !user.email.trim()) return
@@ -109,19 +110,17 @@ export function AccountSection({ user }: AccountSectionProps) {
         setRemoteSubmissions(subs.filter((s) => s.proposerEmail.trim().toLowerCase() === cleanEmail))
       }
       if (regs) {
-        const eventsById = new Map<string, string>()
-        for (const ev of eventsCatalog?.upcoming ?? []) eventsById.set(ev.id, ev.name)
-        for (const ev of eventsCatalog?.past ?? []) eventsById.set(ev.id, ev.name)
-        setRemoteRegistrations(
+        const eventsById = new Map<string, AttendeeEvent>()
+        for (const ev of eventsCatalog?.upcoming ?? []) {
+          eventsById.set(ev.id, { id: ev.id, name: ev.name, date: ev.date, venue: ev.venue })
+        }
+        for (const ev of eventsCatalog?.past ?? []) {
+          eventsById.set(ev.id, { id: ev.id, name: ev.name, date: ev.date, venue: '' })
+        }
+        setRemotePasses(
           regs
             .filter((r) => r.attendee_email.trim().toLowerCase() === cleanEmail)
-            .map((r) => ({
-              id: r.id,
-              eventName: eventsById.get(r.event_id) ?? 'INNOVANTA Event',
-              ticketCode: r.ticket_code,
-              registeredAt: r.registered_at,
-              status: r.status === 'checked_in' ? 'Checked in' : 'Confirmed',
-            })),
+            .map((r) => toAttendee(r, eventsById.get(r.event_id))),
         )
       }
     })
@@ -129,6 +128,13 @@ export function AccountSection({ user }: AccountSectionProps) {
       active = false
     }
   }, [user.email])
+
+  const myPasses = useMemo<Attendee[]>(() => {
+    if (remotePasses) return remotePasses
+    const cleanEmail = user.email.trim().toLowerCase()
+    if (!cleanEmail) return []
+    return loadAttendees().filter((att) => att.email.trim().toLowerCase() === cleanEmail)
+  }, [remotePasses, user.email])
 
   const submittedForms = useMemo<SubmittedFormEntry[]>(() => {
     const cleanEmail = user.email.trim().toLowerCase()
@@ -149,28 +155,14 @@ export function AccountSection({ user }: AccountSectionProps) {
       }
     }
 
-    if (remoteRegistrations) {
-      for (const reg of remoteRegistrations) {
-        entries.push({
-          id: `att-${reg.id}`,
-          formType: 'Event Registration',
-          title: reg.eventName,
-          meta: `Pass ${reg.ticketCode} · ${new Date(reg.registeredAt).toLocaleDateString()}`,
-          status: reg.status,
-        })
-      }
-    } else {
-      for (const att of loadAttendees()) {
-        if (att.email.trim().toLowerCase() === cleanEmail) {
-          entries.push({
-            id: `att-${att.id}`,
-            formType: 'Event Registration',
-            title: att.eventName,
-            meta: `Pass ${att.ticketCode} · ${new Date(att.registeredAt).toLocaleDateString()}`,
-            status: att.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed',
-          })
-        }
-      }
+    for (const reg of myPasses) {
+      entries.push({
+        id: `att-${reg.id}`,
+        formType: 'Event Registration',
+        title: reg.eventName,
+        meta: `Pass ${reg.ticketCode} · ${new Date(reg.registeredAt).toLocaleDateString()}`,
+        status: reg.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed',
+      })
     }
 
     for (const enq of loadEnquiries()) {
@@ -198,7 +190,7 @@ export function AccountSection({ user }: AccountSectionProps) {
     }
 
     return entries
-  }, [remoteRegistrations, remoteSubmissions, user.email])
+  }, [myPasses, remoteSubmissions, user.email])
 
   const toggleInterest = (topic: string) => {
     setProfileError('')
@@ -420,6 +412,58 @@ export function AccountSection({ user }: AccountSectionProps) {
               {profileSaving ? 'Saving…' : 'Save changes'}
             </button>
           </form>
+        </motion.section>
+
+        <motion.section
+          className="account-card"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="account-card-head">
+            <QrCode size={18} />
+            <div>
+              <span className="eyebrow">PASS WALLET ({myPasses.length})</span>
+              <h2>My Passes</h2>
+            </div>
+          </div>
+          <p className="account-card-copy">
+            Your upcoming QR Digital Passes and checked-in event history.
+          </p>
+
+          {myPasses.length === 0 ? (
+            <p className="account-empty-note">No event passes yet. Register on the Events page to get your QR pass.</p>
+          ) : (
+            <div className="account-submissions-list">
+              {myPasses.map((pass) => {
+                const isOpen = expandedPassId === pass.id
+                return (
+                  <div key={pass.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="account-submission-row">
+                      <div className="account-submission-info">
+                        <span className="account-submission-type">
+                          {pass.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'} · {pass.ticketCode}
+                        </span>
+                        <strong>{pass.eventName}</strong>
+                        <small>
+                          {pass.eventDate || new Date(pass.registeredAt).toLocaleDateString()}
+                          {pass.eventVenue ? ` · ${pass.eventVenue}` : ''}
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={() => setExpandedPassId((prev) => (prev === pass.id ? null : pass.id))}
+                      >
+                        <QrCode size={14} /> {isOpen ? 'Hide QR' : 'View QR Pass'}
+                      </button>
+                    </div>
+                    {isOpen && <DigitalPassCard attendee={pass} onDone={() => setExpandedPassId(null)} />}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </motion.section>
 
         <motion.section

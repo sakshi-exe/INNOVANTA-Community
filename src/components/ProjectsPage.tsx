@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { dispatchClubWebhook, loadWebhookConfig } from '../lib/clubStore'
 import { sanitizeHttpUrl } from '../lib/formSecurity'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -187,11 +186,6 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
       }).catch(() => {
         // local copy preserved as fallback
       })
-    }
-    if (loadWebhookConfig().notifyOnProposal) {
-      void dispatchClubWebhook(
-        `🚀 **New INNOVANTA Project Proposal:** "${item.title}" (${item.kind}) by ${item.proposerName}`,
-      )
     }
     setSubmitDone(true)
     setSubTitle('')

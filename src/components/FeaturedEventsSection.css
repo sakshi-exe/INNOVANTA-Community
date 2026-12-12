@@ -20,8 +20,7 @@
 
   border: 1px solid var(--border);
   border-radius: 20px;
-  background-color: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(8px);
+  background-color: color-mix(in srgb, var(--bg) 88%, transparent);
 
   background-image:
     radial-gradient(760px 220px at 50% 100%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 72%),
