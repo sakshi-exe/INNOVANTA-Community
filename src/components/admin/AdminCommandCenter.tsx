@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Rocket,
   RotateCcw,
+  ShieldCheck,
   Trash2,
   Users,
   Wallet,
