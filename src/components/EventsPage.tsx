@@ -51,6 +51,14 @@ import {
   setEventAttendeeCheckIn,
 } from '../lib/publicData'
 import { fetchAdminEvents } from '../lib/adminData'
+import {
+  fetchDriveGalleryItems,
+  getConfiguredDriveGalleryUrl,
+  matchDriveItemsToEvent,
+  mergeEventMedia,
+  type DriveGalleryItem,
+} from '../lib/driveGallery'
+import { fetchSiteSetting } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
@@ -162,6 +170,7 @@ export function EventsPage({
   const [adminEventsError, setAdminEventsError] = useState('')
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
+  const [driveItems, setDriveItems] = useState<DriveGalleryItem[]>([])
   const [adminOpen, setAdminOpen] = useState(false)
   const [eventsLoading, setEventsLoading] = useState(supabaseEnabled)
   const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
@@ -182,6 +191,26 @@ export function EventsPage({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [galleryTarget, checkInOpen, selectedEvent, adminDrawerOpen, adminOpen])
+
+  useEffect(() => {
+    let cancelled = false
+    const loadDriveGallery = async () => {
+      let endpoint = getConfiguredDriveGalleryUrl()
+      if (!endpoint && supabaseEnabled) {
+        const stored = await fetchSiteSetting<string>('drive_gallery_url', '')
+        endpoint = getConfiguredDriveGalleryUrl(stored)
+      }
+      if (!endpoint) return
+      const items = await fetchDriveGalleryItems(endpoint)
+      if (!cancelled && items.length > 0) {
+        setDriveItems(items)
+      }
+    }
+    void loadDriveGallery()
+    return () => {
+      cancelled = true
+    }
+  }, [supabaseEnabled])
   const [copied, setCopied] = useState(false)
 
   // Admin form & image upload state
@@ -491,9 +520,14 @@ export function EventsPage({
     setAdminEventsError('')
   }
 
+  const getMergedPastMedia = (item: PastEventHighlight, index: number): EventMediaItem[] => {
+    const driveMatched = matchDriveItemsToEvent(driveItems, item.id, item.name, index === 0)
+    return mergeEventMedia(item.media, driveMatched)
+  }
+
   const getMediaForEvent = (eventId: string): EventMediaItem[] => {
-    const pastMatch = past.find((p) => p.id === eventId)
-    if (pastMatch) return pastMatch.media
+    const pastIdx = past.findIndex((p) => p.id === eventId)
+    if (pastIdx >= 0) return getMergedPastMedia(past[pastIdx], pastIdx)
     const upMatch = upcoming.find((u) => u.id === eventId)
     return upMatch?.media ?? []
   }
@@ -968,7 +1002,9 @@ export function EventsPage({
           </div>
 
           <div className="past-events-list">
-            {past.map((item, idx) => (
+            {past.map((item, idx) => {
+              const mergedMedia = getMergedPastMedia(item, idx)
+              return (
               <motion.article
                 key={item.id}
                 className="past-event-card"
@@ -989,10 +1025,10 @@ export function EventsPage({
 
                 <p className="past-description">{item.description}</p>
 
-                {item.media.length > 0 && (
+                {mergedMedia.length > 0 && (
                   <PastEventSlideshow
                     eventName={item.name}
-                    media={item.media}
+                    media={mergedMedia}
                     onOpenGallery={() =>
                       setGalleryTarget({
                         eventId: item.id,
@@ -1016,7 +1052,7 @@ export function EventsPage({
                     }
                   >
                     <Camera size={15} strokeWidth={1.5} />{' '}
-                    {isAdmin ? 'Manage event photos' : 'View event photos'} ({item.media.length})
+                    {isAdmin ? 'Manage event photos' : 'View event photos'} ({mergedMedia.length})
                   </button>
                 </div>
 
@@ -1055,7 +1091,8 @@ export function EventsPage({
                   </div>
                 </div>
               </motion.article>
-            ))}
+              )
+            })}
           </div>
         </section>
       )}

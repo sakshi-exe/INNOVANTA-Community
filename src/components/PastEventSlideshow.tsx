@@ -115,7 +115,12 @@ export function PastEventSlideshow({
             aria-label={`Open ${activeSlide.title} in full gallery`}
           >
             {activeSlide.thumbUrl ? (
-              <img src={activeSlide.thumbUrl} alt={activeSlide.title} />
+              <img
+                src={activeSlide.thumbUrl}
+                alt={activeSlide.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+              />
             ) : (
               <div className="past-slideshow-fallback">
                 <Camera size={28} strokeWidth={1.5} />
