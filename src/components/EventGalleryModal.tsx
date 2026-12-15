@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import type { EventMediaItem } from '../data/events'
+import { getDriveFallbackImageUrl, getDriveSizedImageUrl } from '../lib/driveGallery'
 import {
   isValidImageUrl,
   probeImageLoad,
@@ -72,6 +73,7 @@ export function EventGalleryModal({
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [stageLoadedKey, setStageLoadedKey] = useState('')
   const [brokenKeys, setBrokenKeys] = useState<Record<string, boolean>>({})
+  const [fallbackUrls, setFallbackUrls] = useState<Record<string, string>>({})
 
   const stagedRef = useRef<StagedFile[]>([])
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -243,6 +245,7 @@ export function EventGalleryModal({
         const uploadedUrl = await uploadEventImage(entry.file, {
           eventId: target.eventId,
           folder: 'gallery',
+          driveFolder: target.eventName,
         })
         uploadedItems.push({
           id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -571,11 +574,19 @@ export function EventGalleryModal({
                     )}
                     <img
                       key={currentKey}
-                      src={current.url}
+                      src={fallbackUrls[currentKey] ?? (current.url ? getDriveSizedImageUrl(current.url, 1600) : '')}
                       alt={current.title}
+                      referrerPolicy="no-referrer"
                       className={`gallery-stage-img ${stageImgLoaded ? 'is-loaded' : 'is-loading'}`}
                       onLoad={() => setStageLoadedKey(currentKey)}
-                      onError={() => markBroken(currentKey)}
+                      onError={() => {
+                        const fallback = !fallbackUrls[currentKey] ? getDriveFallbackImageUrl(current.url, 1600) : null
+                        if (fallback) {
+                          setFallbackUrls((prev) => ({ ...prev, [currentKey]: fallback }))
+                        } else {
+                          markBroken(currentKey)
+                        }
+                      }}
                     />
                   </div>
                 ) : (
@@ -654,7 +665,9 @@ export function EventGalleryModal({
                 <div className="gallery-thumbs" role="tablist" aria-label="Gallery thumbnails">
                   {media.map((m, idx) => {
                     const thumbKey = `${m.id}:${m.url ?? ''}`
-                    const thumbOk = Boolean(m.url) && !brokenKeys[thumbKey]
+                    const nearActive = Math.abs(idx - index) <= 4
+                    const thumbOk = nearActive && Boolean(m.url) && !brokenKeys[thumbKey]
+                    const thumbSrc = fallbackUrls[thumbKey] ?? (m.url ? getDriveSizedImageUrl(m.url, 240) : '')
                     return (
                       <button
                         key={m.id}
@@ -670,10 +683,18 @@ export function EventGalleryModal({
                       >
                         {thumbOk ? (
                           <img
-                            src={m.url}
+                            src={thumbSrc}
                             alt={m.title}
                             loading="lazy"
-                            onError={() => markBroken(thumbKey)}
+                            referrerPolicy="no-referrer"
+                            onError={() => {
+                              const fallback = !fallbackUrls[thumbKey] ? getDriveFallbackImageUrl(m.url, 240) : null
+                              if (fallback) {
+                                setFallbackUrls((prev) => ({ ...prev, [thumbKey]: fallback }))
+                              } else {
+                                markBroken(thumbKey)
+                              }
+                            }}
                           />
                         ) : m.url && brokenKeys[thumbKey] ? (
                           <ImageOff size={15} strokeWidth={1.5} />

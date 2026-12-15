@@ -15,7 +15,7 @@ interface CachedDriveGallery {
 }
 
 const CACHE_KEY = 'innovanta-drive-gallery-v1'
-const CACHE_TTL_MS = 5 * 60 * 1000
+const CACHE_TTL_MS = 30 * 1000
 let memoryCache: CachedDriveGallery | null = null
 
 /**
@@ -37,6 +37,26 @@ export function normalizeDriveImageUrl(raw: string): string {
   }
 
   return trimmed
+}
+
+export function extractGoogleDriveFileId(url?: string): string | null {
+  if (!url) return null
+  const lh3Match = url.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/i)
+  if (lh3Match?.[1]) return lh3Match[1]
+  const driveMatch = url.match(/drive\.google\.com\/(?:file\/d\/|open\?.*id=|uc\?.*id=|thumbnail\?.*id=)([a-zA-Z0-9_-]+)/i)
+  return driveMatch?.[1] ?? null
+}
+
+export function getDriveSizedImageUrl(url: string, width = 1600): string {
+  const fileId = extractGoogleDriveFileId(url)
+  if (!fileId) return url
+  return `https://lh3.googleusercontent.com/d/${fileId}=w${width}`
+}
+
+export function getDriveFallbackImageUrl(url?: string, width = 1200): string | null {
+  const fileId = extractGoogleDriveFileId(url)
+  if (!fileId) return null
+  return `https://drive.google.com/thumbnail?id=${fileId}&sz=w${width}`
 }
 
 const DEFAULT_DRIVE_GALLERY_URL =
@@ -151,10 +171,77 @@ export async function fetchDriveGalleryItems(
       })
       .filter((item) => Boolean(item.url))
 
-    writeCachedGallery(endpoint, items)
+    if (items.length > 0) {
+      writeCachedGallery(endpoint, items)
+    } else {
+      clearDriveGalleryCache()
+    }
     return items
   } catch {
     return []
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
+export async function uploadImageToDrive(options: {
+  name: string
+  mimeType: string
+  base64Data: string
+  folder?: string
+  endpointUrl?: string
+}): Promise<DriveGalleryItem> {
+  const endpoint = getConfiguredDriveGalleryUrl(options.endpointUrl)
+  if (!endpoint) {
+    throw new Error('Google Drive gallery endpoint is not configured.')
+  }
+
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 25000)
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        // text/plain avoids CORS preflight OPTIONS on Google Apps Script web apps
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        name: options.name,
+        mimeType: options.mimeType,
+        data: options.base64Data,
+        folder: options.folder ?? '',
+      }),
+      signal: controller.signal,
+    })
+
+    if (!res.ok) {
+      throw new Error(`Google Drive upload failed (HTTP ${res.status}).`)
+    }
+
+    const payload = (await res.json()) as {
+      ok?: boolean
+      error?: string
+      id?: string
+      name?: string
+      url?: string
+      folder?: string
+      createdAt?: string
+    }
+
+    if (!payload.ok || !payload.url) {
+      throw new Error(payload.error || 'Google Drive script did not return a valid image URL.')
+    }
+
+    clearDriveGalleryCache()
+
+    return {
+      id: payload.id || `drive-${Date.now()}`,
+      name: payload.name || options.name,
+      url: normalizeDriveImageUrl(payload.url),
+      folder: payload.folder || options.folder,
+      createdAt: payload.createdAt,
+    }
   } finally {
     window.clearTimeout(timeout)
   }

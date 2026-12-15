@@ -1,3 +1,4 @@
+import { getConfiguredDriveGalleryUrl, uploadImageToDrive } from './driveGallery'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
@@ -156,7 +157,7 @@ function sanitizeFilename(name: string): string {
 
 export async function uploadEventImage(
   file: File,
-  options: { eventId?: string; folder?: 'posters' | 'gallery' | 'projects' } = {},
+  options: { eventId?: string; folder?: 'posters' | 'gallery' | 'projects'; driveFolder?: string } = {},
 ): Promise<string> {
   const validationError = validateImageFile(file)
   if (validationError) {
@@ -164,6 +165,25 @@ export async function uploadEventImage(
   }
 
   const mimeType = resolveImageMimeType(file)!
+
+  if ((options.folder === 'gallery' || options.driveFolder) && getConfiguredDriveGalleryUrl()) {
+    try {
+      const rawDataUrl = await readFileAsDataUrl(file)
+      const optimizedDataUrl = await optimizeDataUrlForLocalPersistence(rawDataUrl, mimeType)
+      const match = optimizedDataUrl.match(/^data:([^;]+);base64,(.+)$/i)
+      if (match?.[1] && match?.[2]) {
+        const uploaded = await uploadImageToDrive({
+          name: sanitizeFilename(file.name),
+          mimeType: match[1],
+          base64Data: match[2],
+          folder: options.driveFolder ?? '',
+        })
+        return uploaded.url
+      }
+    } catch (driveErr) {
+      console.warn('[uploadEventImage] Google Drive upload failed, falling back:', driveErr)
+    }
+  }
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient()

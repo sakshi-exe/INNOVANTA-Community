@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Camera, ChevronLeft, ChevronRight, Expand } from 'lucide-react'
 import type { EventMediaItem } from '../data/events'
+import { getDriveFallbackImageUrl, getDriveSizedImageUrl } from '../lib/driveGallery'
 
 interface PastEventSlideshowProps {
   eventName: string
@@ -47,6 +48,7 @@ export function PastEventSlideshow({
   const [order, setOrder] = useState<number[]>(() => shuffledIndices(slides.length))
   const [cursor, setCursor] = useState(0)
   const [paused, setPaused] = useState(false)
+  const [fallbackUrls, setFallbackUrls] = useState<Record<string, string>>({})
 
   useEffect(() => {
     setOrder(shuffledIndices(slides.length))
@@ -116,10 +118,18 @@ export function PastEventSlideshow({
           >
             {activeSlide.thumbUrl ? (
               <img
-                src={activeSlide.thumbUrl}
+                src={fallbackUrls[activeSlide.id] ?? getDriveSizedImageUrl(activeSlide.thumbUrl, 1600)}
                 alt={activeSlide.title}
                 loading="lazy"
                 referrerPolicy="no-referrer"
+                onError={() => {
+                  if (!fallbackUrls[activeSlide.id]) {
+                    const fallback = getDriveFallbackImageUrl(activeSlide.thumbUrl, 1600)
+                    if (fallback) {
+                      setFallbackUrls((prev) => ({ ...prev, [activeSlide.id]: fallback }))
+                    }
+                  }
+                }}
               />
             ) : (
               <div className="past-slideshow-fallback">
