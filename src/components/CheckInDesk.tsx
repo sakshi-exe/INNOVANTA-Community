@@ -565,18 +565,18 @@ export function CheckInDesk({
                             <Award size={14} strokeWidth={1.5} /> Certificate
                           </button>
                         )}
-                        <button
+                        {att.paymentStatus !== 'payment_pending' && att.paymentStatus !== 'failed' && att.paymentStatus !== 'refunded' && <button
                           type="button"
                           className="outline-button"
                           onClick={() => setInspectPass(att)}
                         >
                           <Ticket size={14} strokeWidth={1.5} /> Pass
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
                           onClick={() => void toggleAttendee(att)}
-                          disabled={busyAction === att.id}
+                          disabled={busyAction === att.id || (att.status !== 'CHECKED_IN' && att.paymentStatus !== undefined && !['not_required', 'paid'].includes(att.paymentStatus))}
                         >
                           {att.status === 'CHECKED_IN' ? 'Undo' : 'Check in'}
                         </button>
