@@ -137,7 +137,7 @@ import {
   updateProjectStatusInSupabase,
 } from '../../lib/adminSync'
 import type { EnquiryStatus, Tables } from '../../lib/database.types'
-import { saveEventMedia } from '../../lib/publicData'
+import { reviewEventUpiPayment, saveEventMedia } from '../../lib/publicData'
 import {
   fetchNotices,
   loadLocalNotices,
@@ -1203,6 +1203,31 @@ export function AdminCommandCenter() {
     if (!window.confirm(`Clear all ${auditLog.length} admin activity log entries?`)) return
     const next = saveAuditLog([])
     setAuditLog(next)
+  }
+
+  const handleReviewPayment = async (attendeeId: string, approve: boolean): Promise<Attendee> => {
+    if (!supabaseReady) {
+      throw new Error('Payment verification requires the connected Supabase database.')
+    }
+
+    await reviewEventUpiPayment(attendeeId, approve)
+    const catalog = await loadAllPublicFromSupabase()
+    if (!catalog) {
+      throw new Error('Payment was reviewed, but the attendee list could not be refreshed. Reload the Check-In desk.')
+    }
+
+    setAttendees(catalog.attendees)
+    const updated = catalog.attendees.find((attendee) => attendee.id === attendeeId)
+    if (!updated) {
+      throw new Error('Payment was reviewed, but the updated attendee could not be found.')
+    }
+
+    notify(
+      approve ? `Payment verified for ${updated.name}` : `Payment rejected for ${updated.name}`,
+      'Check-In',
+      `UPI payment ${approve ? 'approved' : 'rejected'} for ${updated.name} (${updated.ticketCode})`,
+    )
+    return updated
   }
 
   const handleCheckInByCode = async (code: string): Promise<Attendee> => {
@@ -2942,6 +2967,7 @@ export function AdminCommandCenter() {
                 }))}
                 onToggleCheckIn={handleToggleCheckIn}
                 onCheckInByCode={handleCheckInByCode}
+                onReviewPayment={handleReviewPayment}
                 onAddAttendee={handleAddAttendee}
               />
             </>
