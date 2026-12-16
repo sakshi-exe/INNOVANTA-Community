@@ -110,6 +110,7 @@ export async function createEventInSupabase(
     venue: ev.venue || 'Venue to be announced',
     content_status: 'published',
     registration_status: toDbRegistrationStatus(ev.status),
+    entry_fee_paise: Math.max(0, Math.round(ev.entryFeePaise ?? 0)),
     registration_url: ev.registrationUrl ?? null,
     registration_platform: ev.registrationPlatform ?? 'INNOVANTA Portal',
     poster_tag: ev.posterTag ?? ev.date,
