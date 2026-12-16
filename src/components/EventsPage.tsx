@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -49,6 +50,7 @@ import {
   saveEventMedia,
   saveEventPoster,
   setEventAttendeeCheckIn,
+  submitEventUpiReference,
 } from '../lib/publicData'
 import { fetchAdminEvents } from '../lib/adminData'
 import {
@@ -135,6 +137,10 @@ export function EventsPage({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
   const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
+  const [pendingPayment, setPendingPayment] = useState<{ id: string; email: string; amountPaise: number; eventName: string } | null>(null)
+  const [upiTransactionRef, setUpiTransactionRef] = useState('')
+  const [upiSubmitted, setUpiSubmitted] = useState(false)
+  const [upiSubmitting, setUpiSubmitting] = useState(false)
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regInterest, setRegInterest] = useState('')
@@ -335,6 +341,9 @@ export function EventsPage({
   const closeRegistration = () => {
     setSelectedEvent(null)
     setIssuedPass(null)
+    setPendingPayment(null)
+    setUpiTransactionRef('')
+    setUpiSubmitted(false)
     setRegistrationError('')
     setTurnstileToken('')
     setTurnstileError('')
@@ -363,12 +372,21 @@ export function EventsPage({
           details: { phone: regPhone, college: regCollege, city: regCity, course: regCourse, academic_year: regYear, linkedin_url: regLinkedIn, referral_source: regReferral },
           turnstileToken,
         })
-        setIssuedPass(toAttendee(record, {
-          id: selectedEvent.id,
-          name: selectedEvent.name,
-          date: selectedEvent.date,
-          venue: selectedEvent.venue,
-        }))
+        if (record.payment_status === 'payment_pending') {
+          setPendingPayment({
+            id: record.id,
+            email: regEmail.trim(),
+            amountPaise: record.amount_paise ?? selectedEvent.entryFeePaise ?? 0,
+            eventName: selectedEvent.name,
+          })
+        } else {
+          setIssuedPass(toAttendee(record, {
+            id: selectedEvent.id,
+            name: selectedEvent.name,
+            date: selectedEvent.date,
+            venue: selectedEvent.venue,
+          }))
+        }
       } else {
         setIssuedPass(registerAttendee({
           eventId: selectedEvent.id,
@@ -1128,7 +1146,47 @@ export function EventsPage({
               >
                 <X size={16} strokeWidth={1.5} />
               </button>
-              {issuedPass ? (
+              {pendingPayment ? (
+                <div className="modal-form">
+                  <span className="eyebrow">UPI payment · manual verification</span>
+                  <h3>Complete your payment</h3>
+                  <p className="modal-meta">{pendingPayment.eventName} · ₹{(pendingPayment.amountPaise / 100).toFixed(2)}</p>
+                  <p>Scan this QR using any UPI app, or pay to the UPI ID below. Enter the UPI transaction reference after completing payment.</p>
+                  <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--line, #ddd)', borderRadius: 14 }}>
+                    <QRCodeSVG
+                      value={`upi://pay?pa=9226084811@ptyes&pn=INNOVANTA&am=${(pendingPayment.amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(pendingPayment.eventName)}&tr=${pendingPayment.id}`}
+                      size={220}
+                      level="M"
+                      includeMargin
+                    />
+                    <strong>9226084811@ptyes</strong>
+                    <button type="button" className="outline-button" onClick={() => void navigator.clipboard.writeText('9226084811@ptyes')}>
+                      <Copy size={14} /> Copy UPI ID
+                    </button>
+                  </div>
+                  {upiSubmitted ? (
+                    <p className="admin-request-notice" role="status">UPI reference submitted. Your registration is pending admin verification. Your entry pass will be valid only after payment is verified.</p>
+                  ) : (
+                    <form onSubmit={(event) => {
+                      event.preventDefault()
+                      setUpiSubmitting(true)
+                      setRegistrationError('')
+                      void submitEventUpiReference({ registrationId: pendingPayment.id, email: pendingPayment.email, transactionRef: upiTransactionRef })
+                        .then(() => setUpiSubmitted(true))
+                        .catch((error: unknown) => setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.'))
+                        .finally(() => setUpiSubmitting(false))
+                    }}>
+                      <label>UPI transaction reference / UTR
+                        <input required minLength={8} maxLength={80} value={upiTransactionRef} onChange={(event) => setUpiTransactionRef(event.target.value)} placeholder="Enter transaction reference" />
+                      </label>
+                      {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
+                      <button type="submit" className="solid-button" disabled={upiSubmitting || !upiTransactionRef.trim()}>
+                        {upiSubmitting ? 'Submitting…' : 'Submit payment reference'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : issuedPass ? (
                 <DigitalPassCard
                   attendee={issuedPass}
                   onDone={() => {
