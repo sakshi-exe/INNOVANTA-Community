@@ -316,6 +316,22 @@ export async function createAdminEventRegistration(input: {
   return data
 }
 
+// SUBMIT MANUAL UPI TRANSACTION REFERENCE
+export async function submitEventUpiReference(input: {
+  registrationId: string
+  email: string
+  transactionRef: string
+}) {
+  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_reference', {
+    p_registration_id: input.registrationId,
+    p_email: input.email,
+    p_transaction_ref: input.transactionRef,
+  })
+  throwAttendeeOperationError(error, 'UPI payment submission is unavailable until the latest Supabase migration is applied.')
+  if (!data) throw new Error('The server did not confirm your UPI reference.')
+  return data
+}
+
 // CHECK IN EVENT ATTENDEE
 export async function checkInEventAttendee(ticketCode: string) {
   const { data, error } = await getSupabaseClient().rpc(
