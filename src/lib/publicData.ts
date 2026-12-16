@@ -74,6 +74,7 @@ function publicEvent(row: Tables<'events'>) {
     venue: row.venue,
     description: row.description,
     registrationDeadline: row.registration_deadline ?? undefined,
+    entryFeePaise: row.entry_fee_paise ?? 0,
     registrationUrl: row.registration_url ?? undefined,
     registrationPlatform: row.registration_platform ?? undefined,
     media: readMedia(row.media),
