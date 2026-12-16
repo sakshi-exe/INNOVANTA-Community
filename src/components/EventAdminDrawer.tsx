@@ -85,7 +85,7 @@ function eventFormData(event: AdminEvent, changes: Partial<AdminEvent> = {}) {
   form.set('content_status', updated.content_status)
   form.set('registration_status', updated.registration_status)
   form.set('registration_deadline', updated.registration_deadline ?? '')
-  form.set('entry_fee_paise', String((updated as AdminEvent & { entry_fee_paise?: number }).entry_fee_paise ?? 0 / 100))
+  form.set('entry_fee_paise', String(((updated as AdminEvent & { entry_fee_paise?: number }).entry_fee_paise ?? 0) / 100))
   form.set('registration_url', updated.registration_url ?? '')
   form.set('registration_platform', updated.registration_platform ?? '')
   form.set('poster_tag', updated.poster_tag ?? '')
