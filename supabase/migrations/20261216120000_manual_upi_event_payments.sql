@@ -69,6 +69,7 @@ begin
     where id = p_registration_id
       and lower(btrim(attendee_email)) = lower(btrim(p_email))
       and payment_status = 'payment_pending'
+      and upi_transaction_ref is null
       and status <> 'cancelled'
     returning * into result;
 
