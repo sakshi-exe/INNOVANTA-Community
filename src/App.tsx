@@ -1219,11 +1219,47 @@ function RouteMetaAndAnalytics() {
   const { pathname } = useLocation()
   useEffect(() => {
     const meta = ROUTE_META[pathname] ?? ROUTE_META['/']
+    const canonicalUrl = `https://innovanta-community.vercel.app${pathname === '/' ? '/' : pathname}`
+    const privateRoutes = new Set([
+      '/admin',
+      '/account',
+      '/login',
+      '/signup',
+      '/forgot-password',
+      '/reset-password',
+      '/verify-email',
+    ])
+    const robots = privateRoutes.has(pathname) ? 'noindex, nofollow' : 'index, follow'
+
     document.title = meta.title
-    const descEl = document.querySelector('meta[name="description"]')
-    if (descEl) {
-      descEl.setAttribute('content', meta.description)
+
+    const setMeta = (selector: string, attribute: string, value: string) => {
+      let element = document.querySelector<HTMLMetaElement>(selector)
+      if (!element) {
+        element = document.createElement('meta')
+        const match = selector.match(/\[(name|property)="([^"]+)"\]/)
+        if (match) element.setAttribute(match[1], match[2])
+        document.head.appendChild(element)
+      }
+      element.setAttribute(attribute, value)
     }
+
+    setMeta('meta[name="description"]', 'content', meta.description)
+    setMeta('meta[name="robots"]', 'content', robots)
+    setMeta('meta[property="og:title"]', 'content', meta.title)
+    setMeta('meta[property="og:description"]', 'content', meta.description)
+    setMeta('meta[property="og:url"]', 'content', canonicalUrl)
+    setMeta('meta[property="og:type"]', 'content', 'website')
+    setMeta('meta[name="twitter:title"]', 'content', meta.title)
+    setMeta('meta[name="twitter:description"]', 'content', meta.description)
+
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+    if (!canonical) {
+      canonical = document.createElement('link')
+      canonical.rel = 'canonical'
+      document.head.appendChild(canonical)
+    }
+    canonical.href = canonicalUrl
     trackPageView(pathname)
   }, [pathname])
   return null
