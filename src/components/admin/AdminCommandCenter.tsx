@@ -390,6 +390,7 @@ export function AdminCommandCenter() {
   const [evFormat, setEvFormat] = useState<'In-Person' | 'Online' | 'Hybrid'>('In-Person')
   const [evVenue, setEvVenue] = useState('')
   const [evDeadline, setEvDeadline] = useState('')
+  const [evEntryFee, setEvEntryFee] = useState('0')
   const [evStatus, setEvStatus] = useState<RegistrationStatus>('OPEN')
   const [evPosterImage, setEvPosterImage] = useState('')
   const [evDesc, setEvDesc] = useState('')
@@ -724,6 +725,7 @@ export function AdminCommandCenter() {
       venue: evVenue.trim() || 'Venue to be announced',
       description: evDesc.trim() || 'Details to be announced.',
       registrationDeadline: evDeadline.trim() || 'Closes 48 hours prior',
+      entryFeePaise: Math.round(Math.max(0, Number(evEntryFee) || 0) * 100),
       status: evStatus,
       posterImage: evPosterImage.trim() || undefined,
       registrationPlatform: 'Official Registration Portal',
@@ -741,6 +743,7 @@ export function AdminCommandCenter() {
       setEvTime('')
       setEvVenue('')
       setEvDeadline('')
+      setEvEntryFee('0')
       setEvPosterImage('')
       setEvDesc('')
       notify(`Published "${created.name}" to Events`, 'Events', `Created event: ${created.name}`)
@@ -2573,6 +2576,11 @@ export function AdminCommandCenter() {
                     <label>
                       Venue
                       <input value={evVenue} onChange={(e) => setEvVenue(e.target.value)} placeholder="Main Studio" />
+                    </label>
+                    <label>
+                      Entry fee (₹)
+                      <input type="number" min="0" step="0.01" inputMode="decimal" value={evEntryFee} onChange={(e) => setEvEntryFee(e.target.value)} placeholder="0 = Free event" />
+                      <small>₹0 means free. Any amount above ₹0 requires UPI payment and admin verification.</small>
                     </label>
                   </div>
                   <label className="studio-field">
