@@ -46,6 +46,7 @@ interface NewEventForm {
   venue: string
   registrationStatus: AdminEvent['registration_status']
   registrationDeadline: string
+  entryFee: string
   registrationUrl: string
   registrationPlatform: string
   posterTag: string
@@ -63,6 +64,7 @@ const initialForm: NewEventForm = {
   venue: '',
   registrationStatus: 'coming_soon',
   registrationDeadline: '',
+  entryFee: '0',
   registrationUrl: '',
   registrationPlatform: '',
   posterTag: '',
@@ -83,6 +85,7 @@ function eventFormData(event: AdminEvent, changes: Partial<AdminEvent> = {}) {
   form.set('content_status', updated.content_status)
   form.set('registration_status', updated.registration_status)
   form.set('registration_deadline', updated.registration_deadline ?? '')
+  form.set('entry_fee_paise', String((updated as AdminEvent & { entry_fee_paise?: number }).entry_fee_paise ?? 0 / 100))
   form.set('registration_url', updated.registration_url ?? '')
   form.set('registration_platform', updated.registration_platform ?? '')
   form.set('poster_tag', updated.poster_tag ?? '')
@@ -109,6 +112,7 @@ function newEventFormData(values: NewEventForm) {
   form.set('content_status', values.contentStatus)
   form.set('registration_status', values.registrationStatus)
   form.set('registration_deadline', values.registrationDeadline)
+  form.set('entry_fee_paise', values.entryFee)
   form.set('registration_url', values.registrationUrl)
   form.set('registration_platform', values.registrationPlatform)
   form.set('poster_tag', values.posterTag)
@@ -459,6 +463,14 @@ export function EventAdminDrawer({
                 </select>
               </div>
               <div className="admin-two-col">
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="Entry fee in ₹ (0 = free)"
+                  value={form.entryFee}
+                  onChange={(event) => setForm((current) => ({ ...current, entryFee: event.target.value }))}
+                />
                 <input
                   placeholder="Registration deadline"
                   value={form.registrationDeadline}
