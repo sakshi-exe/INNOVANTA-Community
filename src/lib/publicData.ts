@@ -332,6 +332,17 @@ export async function submitEventUpiReference(input: {
   return data
 }
 
+// ADMIN REVIEW OF MANUAL UPI PAYMENT
+export async function reviewEventUpiPayment(registrationId: string, approve: boolean) {
+  const { data, error } = await getSupabaseClient().rpc('review_event_upi_payment', {
+    p_registration_id: registrationId,
+    p_approve: approve,
+  })
+  throwAttendeeOperationError(error, 'Payment review is unavailable until the latest Supabase migration is applied.')
+  if (!data) throw new Error('The server did not confirm the payment review.')
+  return data
+}
+
 // CHECK IN EVENT ATTENDEE
 export async function checkInEventAttendee(ticketCode: string) {
   const { data, error } = await getSupabaseClient().rpc(
