@@ -15,7 +15,7 @@ export interface Attendee {
   registeredAt: string
   status: AttendeeStatus
   checkedInAt?: string
-  paymentStatus: 'not_required' | 'payment_pending' | 'paid' | 'failed' | 'refunded'
+  paymentStatus?: 'not_required' | 'payment_pending' | 'paid' | 'failed' | 'refunded'
   upiTransactionRef?: string
 }
 
