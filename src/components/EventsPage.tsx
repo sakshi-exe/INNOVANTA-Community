@@ -51,6 +51,7 @@ import {
   saveEventPoster,
   setEventAttendeeCheckIn,
   submitEventUpiReference,
+  reviewEventUpiPayment,
 } from '../lib/publicData'
 import { fetchAdminEvents } from '../lib/adminData'
 import {
@@ -463,6 +464,14 @@ export function EventsPage({
           : 'Attendee records could not be loaded from Supabase.',
       )
     }
+  }
+
+  const handleReviewPayment = async (id: string, approve: boolean): Promise<Attendee> => {
+    if (!isAdmin || !supabaseEnabled) throw new Error('Admin access is required to review payments.')
+    const record = await reviewEventUpiPayment(id, approve)
+    const attendee = toAttendee(record, eventDetails(record.event_id))
+    setAttendees((current) => current.map((item) => item.id === attendee.id ? attendee : item))
+    return attendee
   }
 
   const handleCheckInByCode = async (code: string): Promise<Attendee> => {
@@ -1332,6 +1341,7 @@ export function EventsPage({
           onCheckInByCode={handleCheckInByCode}
           onToggleCheckIn={handleToggleCheckIn}
           onAddAttendee={addAdminAttendee}
+          onReviewPayment={handleReviewPayment}
         />
       </FeatureBoundary>
 
