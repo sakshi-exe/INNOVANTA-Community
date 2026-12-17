@@ -49,6 +49,7 @@ import {
   saveEventMedia,
   saveEventPoster,
   setEventAttendeeCheckIn,
+  submitEventUpiUtr,
 } from '../lib/publicData'
 import { fetchAdminEvents } from '../lib/adminData'
 import {
@@ -58,7 +59,14 @@ import {
   mergeEventMedia,
   type DriveGalleryItem,
 } from '../lib/driveGallery'
-import { fetchSiteSetting } from '../lib/siteSettings'
+import { fetchSiteSetting, SITE_SETTINGS_UPDATED_EVENT } from '../lib/siteSettings'
+import {
+  buildUpiPaymentUri,
+  defaultUpiPaymentConfig,
+  validateUpiUtr,
+  type EventFeesMap,
+  type UpiPaymentConfig,
+} from '../lib/upiPayments'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
@@ -69,6 +77,7 @@ import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
 import { EventPosterVisual } from './EventPosterVisual'
 import { FeatureBoundary } from './FeatureBoundary'
 import { PastEventSlideshow } from './PastEventSlideshow'
+import { QrCodeSvg } from './QrCodeSvg'
 import { TurnstileChallenge } from './TurnstileChallenge'
 import { resolveAdminAccess } from '../auth/identity'
 
@@ -171,6 +180,9 @@ export function EventsPage({
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [driveItems, setDriveItems] = useState<DriveGalleryItem[]>([])
+  const [upiConfig, setUpiConfig] = useState<UpiPaymentConfig>(defaultUpiPaymentConfig)
+  const [eventFees, setEventFees] = useState<EventFeesMap>({})
+  const [regUtr, setRegUtr] = useState('')
   const [adminOpen, setAdminOpen] = useState(false)
   const [eventsLoading, setEventsLoading] = useState(supabaseEnabled)
   const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
@@ -207,8 +219,28 @@ export function EventsPage({
       }
     }
     void loadDriveGallery()
+
+    const loadPaymentSettings = async () => {
+      if (!supabaseEnabled) return
+      const [cfg, fees] = await Promise.all([
+        fetchSiteSetting<UpiPaymentConfig>('upi_payment_config', defaultUpiPaymentConfig),
+        fetchSiteSetting<EventFeesMap>('event_fees', {}),
+      ])
+      if (!cancelled) {
+        if (cfg && typeof cfg.upiId === 'string') setUpiConfig(cfg)
+        if (fees && typeof fees === 'object') setEventFees(fees)
+      }
+    }
+    void loadPaymentSettings()
+
+    const handleSettingsUpdate = () => {
+      void loadPaymentSettings()
+    }
+    window.addEventListener(SITE_SETTINGS_UPDATED_EVENT, handleSettingsUpdate)
+
     return () => {
       cancelled = true
+      window.removeEventListener(SITE_SETTINGS_UPDATED_EVENT, handleSettingsUpdate)
     }
   }, [supabaseEnabled])
   const [copied, setCopied] = useState(false)
@@ -332,10 +364,28 @@ export function EventsPage({
 
   const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() ?? ''
 
+  const getEventPaymentInfo = (eventItem: UpcomingEvent) => {
+    const entry = eventFees[eventItem.id]
+    const feeInr = Math.max(0, Number(entry?.feeInr ?? 0) || 0)
+    const upiId = (entry?.upiId ?? upiConfig.upiId ?? '').trim()
+    const payeeName = (entry?.payeeName ?? upiConfig.payeeName ?? 'INNOVANTA').trim() || 'INNOVANTA'
+    const upiUri =
+      feeInr > 0 && upiId
+        ? buildUpiPaymentUri({
+            upiId,
+            payeeName,
+            amountInr: feeInr,
+            transactionNote: eventItem.name,
+          })
+        : ''
+    return { feeInr, upiId, payeeName, upiUri }
+  }
+
   const closeRegistration = () => {
     setSelectedEvent(null)
     setIssuedPass(null)
     setRegistrationError('')
+    setRegUtr('')
     setTurnstileToken('')
     setTurnstileError('')
     setTurnstileResetKey((current) => current + 1)
@@ -344,6 +394,16 @@ export function EventsPage({
   const handleRegistration = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!selectedEvent) return
+
+    const paymentInfo = getEventPaymentInfo(selectedEvent)
+    const requiresUpiPayment = paymentInfo.feeInr > 0 && Boolean(paymentInfo.upiId)
+    if (requiresUpiPayment) {
+      const utrError = validateUpiUtr(regUtr)
+      if (utrError) {
+        setRegistrationError(utrError)
+        return
+      }
+    }
 
     if (supabaseEnabled && !turnstileToken) {
       setTurnstileError('Complete the security verification before registering.')
@@ -354,15 +414,29 @@ export function EventsPage({
     setRegistrationError('')
     setTurnstileError('')
     try {
+      const cleanUtr = regUtr.trim()
+      const utrTag = requiresUpiPayment ? `[UPI UTR: ${cleanUtr} | ₹${paymentInfo.feeInr}]` : ''
+      const combinedInterest = utrTag
+        ? [regInterest.trim(), utrTag].filter(Boolean).join(' ').slice(0, 500)
+        : regInterest.trim()
+
       if (supabaseEnabled) {
-        const record = await registerEventAttendee({
+        let record = await registerEventAttendee({
           eventId: selectedEvent.id,
           name: regName.trim(),
           email: regEmail.trim(),
-          interest: regInterest.trim(),
+          interest: combinedInterest,
           details: { phone: regPhone, college: regCollege, city: regCity, course: regCourse, academic_year: regYear, linkedin_url: regLinkedIn, referral_source: regReferral },
           turnstileToken,
         })
+        if (requiresUpiPayment) {
+          const updated = await submitEventUpiUtr(
+            record.ticket_code,
+            cleanUtr,
+            Math.round(paymentInfo.feeInr * 100),
+          )
+          if (updated) record = updated
+        }
         setIssuedPass(toAttendee(record, {
           id: selectedEvent.id,
           name: selectedEvent.name,
@@ -370,16 +444,23 @@ export function EventsPage({
           venue: selectedEvent.venue,
         }))
       } else {
-        setIssuedPass(registerAttendee({
+        const created = registerAttendee({
           eventId: selectedEvent.id,
           name: regName.trim(),
           email: regEmail.trim(),
-          interest: regInterest.trim() || undefined,
-        }))
+          interest: combinedInterest || undefined,
+        })
+        if (requiresUpiPayment) {
+          created.paymentStatus = 'payment_pending'
+          created.paymentId = cleanUtr
+          created.amountPaise = Math.round(paymentInfo.feeInr * 100)
+        }
+        setIssuedPass(created)
       }
       setRegName('')
       setRegEmail('')
       setRegInterest('')
+      setRegUtr('')
       setRegPhone('')
       setRegCollege('')
       setRegCity('')
@@ -890,6 +971,17 @@ export function EventsPage({
                     <span className="format-chip">
                       <Globe size={14} strokeWidth={1.5} /> {event.format}
                     </span>
+                    {(() => {
+                      const payInfo = getEventPaymentInfo(event)
+                      if (payInfo.feeInr > 0 && payInfo.upiId) {
+                        return (
+                          <span className="format-chip">
+                            ₹{payInfo.feeInr} · UPI QR
+                          </span>
+                        )
+                      }
+                      return null
+                    })()}
                   </div>
 
                   <h2>{event.name}</h2>
@@ -1205,6 +1297,49 @@ export function EventsPage({
                       onChange={(e) => setRegInterest(e.target.value)}
                     />
                   </label>
+                  {(() => {
+                    const payInfo = getEventPaymentInfo(selectedEvent)
+                    if (payInfo.feeInr <= 0 || !payInfo.upiId || !payInfo.upiUri) return null
+                    return (
+                      <div className="upi-payment-box">
+                        <div className="upi-payment-head">
+                          <span className="eyebrow">UPI PAYMENT · 0% FEE</span>
+                          <strong>₹{payInfo.feeInr} Registration Fee</strong>
+                          <small>
+                            Scan with GPay, PhonePe, Paytm, or any UPI app, then enter your 12-digit UTR below.
+                          </small>
+                        </div>
+                        <div className="upi-payment-body">
+                          <div className="upi-qr-frame">
+                            <QrCodeSvg value={payInfo.upiUri} size={140} />
+                          </div>
+                          <div className="upi-payment-meta">
+                            <div>
+                              <span>Payee</span>
+                              <strong>{payInfo.payeeName}</strong>
+                            </div>
+                            <div>
+                              <span>UPI ID</span>
+                              <code>{payInfo.upiId}</code>
+                            </div>
+                            <a className="outline-button" href={payInfo.upiUri}>
+                              Open UPI App (₹{payInfo.feeInr})
+                            </a>
+                          </div>
+                        </div>
+                        <label>
+                          UPI UTR / Transaction Reference ID
+                          <input
+                            required
+                            maxLength={35}
+                            placeholder="e.g. 435128904512"
+                            value={regUtr}
+                            onChange={(e) => setRegUtr(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                    )
+                  })()}
                   {supabaseEnabled && turnstileSiteKey ? (
                     <TurnstileChallenge
                       key={turnstileResetKey}

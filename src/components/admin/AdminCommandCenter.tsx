@@ -137,7 +137,13 @@ import {
   updateProjectStatusInSupabase,
 } from '../../lib/adminSync'
 import type { EnquiryStatus, Tables } from '../../lib/database.types'
-import { saveEventMedia } from '../../lib/publicData'
+import { saveEventMedia, verifyEventUpiPayment } from '../../lib/publicData'
+import {
+  defaultUpiPaymentConfig,
+  formatInrFromPaise,
+  type EventFeesMap,
+  type UpiPaymentConfig,
+} from '../../lib/upiPayments'
 import {
   fetchNotices,
   loadLocalNotices,
@@ -362,6 +368,9 @@ export function AdminCommandCenter() {
   const [budgetActual, setBudgetActual] = useState('')
   const [budgetSponsor, setBudgetSponsor] = useState('')
   const [notices, setNotices] = useState<NoticeItem[]>(loadLocalNotices)
+  const [upiConfig, setUpiConfig] = useState<UpiPaymentConfig>(defaultUpiPaymentConfig)
+  const [eventFees, setEventFees] = useState<EventFeesMap>({})
+  const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null)
   const [noticeTitle, setNoticeTitle] = useState('')
   const [noticeCategory, setNoticeCategory] = useState<NoticeCategory>('Announcement')
   const [noticeBody, setNoticeBody] = useState('')
@@ -645,6 +654,12 @@ export function AdminCommandCenter() {
       if (settingsBundle?.open_roles) {
         setOpenRoles(settingsBundle.open_roles)
         saveOpenRoles(settingsBundle.open_roles)
+      }
+      if (settingsBundle?.upi_payment_config) {
+        setUpiConfig(settingsBundle.upi_payment_config)
+      }
+      if (settingsBundle?.event_fees) {
+        setEventFees(settingsBundle.event_fees)
       }
       if (remoteSubs && remoteSubs.length > 0) {
         setSubmissions(remoteSubs)
@@ -2623,7 +2638,7 @@ export function AdminCommandCenter() {
                       return (
                         <div key={ev.id} className="studio-item-row">
                           <div>
-                            <strong>{ev.name} <span className="ticket-pill">{readyCount}/4 ready</span></strong>
+                            <strong>{ev.name} <span className="ticket-pill">{readyCount}/4 ready</span>{(eventFees[ev.id]?.feeInr ?? 0) > 0 && <span className="ticket-pill">₹{eventFees[ev.id].feeInr} UPI</span>}</strong>
                             <small>{ev.date} · {ev.format} · {ev.venue}</small>
                           </div>
                           <div className="studio-item-actions">
@@ -2640,6 +2655,26 @@ export function AdminCommandCenter() {
                             >
                               <Wallet size={14} /> Budget
                             </button>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                              <span>Fee ₹</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={50000}
+                                step={1}
+                                style={{ width: 76, padding: '6px 8px', borderRadius: 8 }}
+                                value={eventFees[ev.id]?.feeInr ?? 0}
+                                onChange={(e) => {
+                                  const val = Math.max(0, Math.round(Number(e.target.value) || 0))
+                                  const next: EventFeesMap = { ...eventFees, [ev.id]: { feeInr: val } }
+                                  setEventFees(next)
+                                  if (supabaseReady) {
+                                    void saveSiteSetting('event_fees', next, authUser?.id).catch(() => {})
+                                  }
+                                }}
+                                aria-label={`Ticket fee in INR for ${ev.name}`}
+                              />
+                            </label>
                             <button type="button" className="outline-button" onClick={() => cycleEventStatus(ev.id)}>
                               {ev.status}
                             </button>
@@ -2651,6 +2686,35 @@ export function AdminCommandCenter() {
                       )
                     })}
                   </div>
+
+                  <form
+                    className="studio-subform"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (supabaseReady) {
+                        void saveSiteSetting('upi_payment_config', upiConfig, authUser?.id)
+                          .then(() => notify('Saved UPI QR payment settings', 'Events', `UPI ID set to ${upiConfig.upiId || 'none'}`))
+                          .catch((err) => setToast(err instanceof Error ? err.message : 'Could not save UPI settings.'))
+                      }
+                    }}
+                  >
+                    <span className="eyebrow">UPI QR PAYMENTS (0% FEE)</span>
+                    <div className="studio-form-grid">
+                      <input
+                        placeholder="Club / Organizer UPI ID (e.g. innovanta@okaxis)"
+                        value={upiConfig.upiId}
+                        onChange={(e) => setUpiConfig((prev) => ({ ...prev, upiId: e.target.value }))}
+                      />
+                      <input
+                        placeholder="Payee display name (e.g. INNOVANTA)"
+                        value={upiConfig.payeeName}
+                        onChange={(e) => setUpiConfig((prev) => ({ ...prev, payeeName: e.target.value }))}
+                      />
+                    </div>
+                    <button type="submit" className="outline-button">
+                      Save UPI Settings
+                    </button>
+                  </form>
 
                   <form className="studio-subform" onSubmit={handleAddGalleryPhoto}>
                     <span className="eyebrow">ADD TO PAST EVENT GALLERY</span>
@@ -2883,10 +2947,70 @@ export function AdminCommandCenter() {
                   {attendees.map((att) => (
                     <div key={att.id} className="studio-item-row">
                       <div>
-                        <strong>{att.name} <span className="ticket-pill">{att.ticketCode}</span></strong>
+                        <strong>
+                          {att.name} <span className="ticket-pill">{att.ticketCode}</span>
+                          {att.paymentStatus && att.paymentStatus !== 'not_required' && (
+                            <span className="ticket-pill">
+                              {att.paymentStatus === 'paid'
+                                ? `Paid ${formatInrFromPaise(att.amountPaise)}`
+                                : att.paymentStatus === 'failed'
+                                  ? 'Payment Rejected'
+                                  : `UTR: ${att.paymentId || 'Pending'}`}
+                            </span>
+                          )}
+                        </strong>
                         <small>{att.email} · {att.eventName}</small>
                       </div>
                       <div className="studio-item-actions">
+                        {att.paymentStatus === 'payment_pending' && (
+                          <>
+                            <button
+                              type="button"
+                              className="solid-button"
+                              disabled={verifyingPaymentId === att.id}
+                              onClick={() => {
+                                setVerifyingPaymentId(att.id)
+                                void verifyEventUpiPayment(att.id, 'approve', {
+                                  utr: att.paymentId,
+                                  amountPaise: att.amountPaise,
+                                })
+                                  .then(() => {
+                                    setAttendees((prev) =>
+                                      prev.map((item) =>
+                                        item.id === att.id ? { ...item, paymentStatus: 'paid' } : item,
+                                      ),
+                                    )
+                                    notify(`Approved payment for ${att.name}`, 'Check-In', `Verified UPI UTR ${att.paymentId ?? ''}`)
+                                  })
+                                  .catch((err) => setToast(err instanceof Error ? err.message : 'Payment approval failed.'))
+                                  .finally(() => setVerifyingPaymentId(null))
+                              }}
+                            >
+                              Approve Paid
+                            </button>
+                            <button
+                              type="button"
+                              className="outline-button"
+                              disabled={verifyingPaymentId === att.id}
+                              onClick={() => {
+                                setVerifyingPaymentId(att.id)
+                                void verifyEventUpiPayment(att.id, 'reject')
+                                  .then(() => {
+                                    setAttendees((prev) =>
+                                      prev.map((item) =>
+                                        item.id === att.id ? { ...item, paymentStatus: 'failed' } : item,
+                                      ),
+                                    )
+                                    notify(`Rejected payment for ${att.name}`, 'Check-In', `Rejected UPI UTR ${att.paymentId ?? ''}`)
+                                  })
+                                  .catch((err) => setToast(err instanceof Error ? err.message : 'Payment rejection failed.'))
+                                  .finally(() => setVerifyingPaymentId(null))
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
                         {att.status === 'CHECKED_IN' && (
                           <button
                             type="button"

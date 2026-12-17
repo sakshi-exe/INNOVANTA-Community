@@ -664,6 +664,14 @@ export interface Database {
         Args: { p_registration_id: string; p_checked_in: boolean }
         Returns: EventRegistrationRecord
       }
+      submit_event_upi_utr: {
+        Args: { p_ticket_code: string; p_utr: string; p_amount_paise: number }
+        Returns: EventRegistrationRecord
+      }
+      verify_event_upi_payment: {
+        Args: { p_registration_id: string; p_action: string }
+        Returns: EventRegistrationRecord
+      }
     }
     Enums: {
       app_role: AppRole

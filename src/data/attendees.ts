@@ -1,4 +1,5 @@
-import type { EventRegistrationRecord } from '../lib/database.types'
+import type { EventPaymentStatus, EventRegistrationRecord } from '../lib/database.types'
+import { parseUtrTag } from '../lib/upiPayments'
 
 export type AttendeeStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED'
 
@@ -15,6 +16,9 @@ export interface Attendee {
   registeredAt: string
   status: AttendeeStatus
   checkedInAt?: string
+  paymentStatus?: EventPaymentStatus
+  paymentId?: string
+  amountPaise?: number
 }
 
 export interface AttendeeEvent {
@@ -25,6 +29,17 @@ export interface AttendeeEvent {
 }
 
 export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent): Attendee {
+  const utrFallback = !row.payment_id ? parseUtrTag(row.interest) : null
+  const paymentId = row.payment_id ?? utrFallback?.utr
+  const amountPaise =
+    row.amount_paise ?? (utrFallback?.feeInr ? Math.round(utrFallback.feeInr * 100) : undefined)
+  const paymentStatus: EventPaymentStatus | undefined =
+    row.payment_status && row.payment_status !== 'not_required'
+      ? row.payment_status
+      : utrFallback
+        ? 'payment_pending'
+        : row.payment_status
+
   return {
     id: row.id,
     ticketCode: row.ticket_code,
@@ -43,6 +58,9 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
           ? 'CANCELLED'
           : 'CONFIRMED',
     ...(row.checked_in_at ? { checkedInAt: row.checked_in_at } : {}),
+    ...(paymentStatus ? { paymentStatus } : {}),
+    ...(paymentId ? { paymentId } : {}),
+    ...(amountPaise !== undefined ? { amountPaise } : {}),
   }
 }
 

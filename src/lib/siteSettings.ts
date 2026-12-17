@@ -5,6 +5,7 @@ import type {
   NewsletterSubscriber,
   RecruitmentConfig,
 } from './clubStore'
+import type { EventFeesMap, UpiPaymentConfig } from './upiPayments'
 import type { Json } from './database.types'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
@@ -16,6 +17,8 @@ export type SiteSettingKey =
   | 'open_roles'
   | 'notice_board'
   | 'drive_gallery_url'
+  | 'upi_payment_config'
+  | 'event_fees'
 
 export interface SiteSettingsBundle {
   club_broadcast?: ClubBroadcast
@@ -23,6 +26,8 @@ export interface SiteSettingsBundle {
   open_roles?: OpenRole[]
   notice_board?: unknown[]
   drive_gallery_url?: string
+  upi_payment_config?: UpiPaymentConfig
+  event_fees?: EventFeesMap
 }
 
 export async function fetchAllSiteSettings(): Promise<SiteSettingsBundle | null> {
@@ -46,6 +51,10 @@ export async function fetchAllSiteSettings(): Promise<SiteSettingsBundle | null>
         bundle.notice_board = row.value as unknown[]
       } else if (row.key === 'drive_gallery_url' && typeof row.value === 'string') {
         bundle.drive_gallery_url = row.value
+      } else if (row.key === 'upi_payment_config' && row.value && typeof row.value === 'object') {
+        bundle.upi_payment_config = row.value as unknown as UpiPaymentConfig
+      } else if (row.key === 'event_fees' && row.value && typeof row.value === 'object') {
+        bundle.event_fees = row.value as unknown as EventFeesMap
       }
     }
     return bundle
