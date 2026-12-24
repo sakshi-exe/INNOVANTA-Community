@@ -316,29 +316,37 @@ export async function createAdminEventRegistration(input: {
   return data
 }
 
-// SUBMIT MANUAL UPI TRANSACTION REFERENCE
-export async function submitEventUpiReference(input: {
-  registrationId: string
-  email: string
-  transactionRef: string
-}) {
-  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_reference', {
-    p_registration_id: input.registrationId,
-    p_email: input.email,
-    p_transaction_ref: input.transactionRef,
+// SUBMIT UPI UTR FOR MANUAL ADMIN VERIFICATION
+export async function submitEventUpiUtr(
+  ticketCode: string,
+  utr: string,
+  amountPaise: number,
+) {
+  const cleanUtr = utr.trim()
+  if (!/^[A-Za-z0-9]{8,35}$/.test(cleanUtr)) {
+    throw new Error('UTR / Transaction Reference ID must be 8-35 alphanumeric characters.')
+  }
+  if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
+    throw new Error('The event payment amount is invalid.')
+  }
+
+  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_utr', {
+    p_ticket_code: ticketCode,
+    p_utr: cleanUtr,
+    p_amount_paise: amountPaise,
   })
-  throwAttendeeOperationError(error, 'UPI payment submission is unavailable until the latest Supabase migration is applied.')
+  throwAttendeeOperationError(error, 'UPI payment submission is unavailable. Please contact the event team.')
   if (!data) throw new Error('The server did not confirm your UPI reference.')
   return data
 }
 
-// ADMIN REVIEW OF MANUAL UPI PAYMENT
+// ADMIN REVIEW OF UPI PAYMENT
 export async function reviewEventUpiPayment(registrationId: string, approve: boolean) {
-  const { data, error } = await getSupabaseClient().rpc('review_event_upi_payment', {
+  const { data, error } = await getSupabaseClient().rpc('verify_event_upi_payment', {
     p_registration_id: registrationId,
-    p_approve: approve,
+    p_action: approve ? 'approve' : 'reject',
   })
-  throwAttendeeOperationError(error, 'Payment review is unavailable until the latest Supabase migration is applied.')
+  throwAttendeeOperationError(error, 'Payment review is unavailable. Please apply the UPI payment migration.')
   if (!data) throw new Error('The server did not confirm the payment review.')
   return data
 }
