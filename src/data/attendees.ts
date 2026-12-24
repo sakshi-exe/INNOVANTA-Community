@@ -31,7 +31,8 @@ export interface AttendeeEvent {
 
 export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent): Attendee {
   const utrFallback = !row.payment_id ? parseUtrTag(row.interest) : null
-  const paymentId = row.payment_id ?? utrFallback?.utr
+  const paymentId = row.upi_transaction_ref ?? row.payment_id ?? utrFallback?.utr
+  const upiTransactionRef = row.upi_transaction_ref ?? row.payment_id ?? utrFallback?.utr
   const amountPaise =
     row.amount_paise ?? (utrFallback?.feeInr ? Math.round(utrFallback.feeInr * 100) : undefined)
   const paymentStatus: EventPaymentStatus | undefined =
@@ -53,7 +54,7 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
     ...(row.interest ? { interest: row.interest } : {}),
     registeredAt: row.registered_at,
     paymentStatus: row.payment_status,
-    ...(row.upi_transaction_ref ? { upiTransactionRef: row.upi_transaction_ref } : {}),
+    ...(upiTransactionRef ? { upiTransactionRef } : {}),
     status:
       row.status === 'checked_in'
         ? 'CHECKED_IN'

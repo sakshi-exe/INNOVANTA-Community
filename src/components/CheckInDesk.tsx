@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Attendee, AttendeeEvent } from '../data/attendees'
+import { formatInrFromPaise } from '../lib/upiPayments'
 import { DigitalPassCard } from './DigitalPassCard'
 
 interface CheckInDeskProps {
@@ -522,14 +523,27 @@ export function CheckInDesk({
                     {loadError ? 'Attendee records could not be loaded.' : 'No attendees match this filter.'}
                   </div>
                 ) : (
-                  filtered.map((att) => (
+                  filtered.map((att) => {
+                    const submittedUtr = att.upiTransactionRef ?? att.paymentId
+                    return (
                     <div key={att.id} className="checkin-row">
                       <div className="checkin-row-main">
                         <div className="checkin-row-title">
                           <strong>{att.name}</strong>
                           <span className="ticket-pill">{att.ticketCode}</span>
-                          {att.paymentStatus === 'payment_pending' && <span className="status soon">Payment pending</span>}
-                          {att.paymentStatus === 'paid' && <span className="status open">Paid</span>}
+                          {att.paymentStatus === 'payment_pending' && (
+                            <span className="status soon">
+                              {submittedUtr
+                                ? `Payment pending (${formatInrFromPaise(att.amountPaise)})`
+                                : `Awaiting UTR (${formatInrFromPaise(att.amountPaise)})`}
+                            </span>
+                          )}
+                          {att.paymentStatus === 'paid' && (
+                            <span className="status open">Paid ({formatInrFromPaise(att.amountPaise)})</span>
+                          )}
+                          {att.paymentStatus === 'failed' && (
+                            <span className="status closed">Payment rejected</span>
+                          )}
                           <span
                             className={`status ${
                               att.status === 'CHECKED_IN' ? 'open' : 'soon'
@@ -539,12 +553,12 @@ export function CheckInDesk({
                           </span>
                         </div>
                         <small>
-                          {att.email} · {att.eventName}{att.upiTransactionRef ? ` · UTR ${att.upiTransactionRef}` : ''}
+                          {att.email} · {att.eventName}{submittedUtr ? ` · UTR ${submittedUtr}` : ''}
                         </small>
                       </div>
 
                       <div className="checkin-row-actions">
-                        {att.paymentStatus === 'payment_pending' && att.upiTransactionRef && (
+                        {att.paymentStatus === 'payment_pending' && submittedUtr && (
                           <>
                             <button type="button" className="solid-button" disabled={Boolean(busyAction)} onClick={() => {
                               setBusyAction(att.id)
@@ -582,7 +596,7 @@ export function CheckInDesk({
                         </button>
                       </div>
                     </div>
-                  ))
+                  )})
                 )}
               </div>
             </>

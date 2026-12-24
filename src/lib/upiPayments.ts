@@ -11,9 +11,12 @@ export interface EventFeeEntry {
 
 export type EventFeesMap = Record<string, EventFeeEntry>
 
+export const OFFICIAL_EVENT_UPI_ID = '9226084811@ptyes'
+export const OFFICIAL_EVENT_PAYEE_NAME = 'INNOVANTA'
+
 export const defaultUpiPaymentConfig: UpiPaymentConfig = {
-  upiId: '',
-  payeeName: 'INNOVANTA',
+  upiId: OFFICIAL_EVENT_UPI_ID,
+  payeeName: OFFICIAL_EVENT_PAYEE_NAME,
 }
 
 /**
@@ -46,13 +49,13 @@ export function buildUpiPaymentUri(params: {
 }
 
 /**
- * Validates a UPI UTR / transaction reference ID (typically 12 digits, or 8-35 alphanumeric chars).
+ * Validates a UPI UTR / transaction reference ID (8–35 alphanumeric chars, rejecting repeated identical characters).
  */
 export function validateUpiUtr(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed) return 'Please enter your UPI UTR / Transaction Reference ID.'
-  if (!/^[A-Za-z0-9]{8,35}$/.test(trimmed)) {
-    return 'UTR / Reference ID must be 8–35 letters or digits (usually a 12-digit number).'
+  if (!/^[A-Za-z0-9]{8,35}$/.test(trimmed) || /^(.)\1+$/i.test(trimmed)) {
+    return 'UTR / Reference ID must be 8–35 valid letters or digits (usually a 12-digit number).'
   }
   return null
 }

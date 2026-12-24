@@ -59,6 +59,12 @@ import {
 } from '../lib/driveGallery'
 import { fetchSiteSetting } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
+import {
+  buildUpiPaymentUri,
+  OFFICIAL_EVENT_PAYEE_NAME,
+  OFFICIAL_EVENT_UPI_ID,
+  validateUpiUtr,
+} from '../lib/upiPayments'
 import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
 import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
@@ -137,10 +143,18 @@ export function EventsPage({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
   const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
-  const [pendingPayment, setPendingPayment] = useState<{ id: string; ticketCode: string; amountPaise: number; eventName: string } | null>(null)
+  const [pendingPayment, setPendingPayment] = useState<{
+    id: string
+    ticketCode: string
+    email: string
+    amountPaise: number
+    eventName: string
+    submittedUtr?: string
+  } | null>(null)
   const [upiTransactionRef, setUpiTransactionRef] = useState('')
   const [upiSubmitted, setUpiSubmitted] = useState(false)
   const [upiSubmitting, setUpiSubmitting] = useState(false)
+  const [upiCopied, setUpiCopied] = useState(false)
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regInterest, setRegInterest] = useState('')
@@ -344,6 +358,7 @@ export function EventsPage({
     setPendingPayment(null)
     setUpiTransactionRef('')
     setUpiSubmitted(false)
+    setUpiCopied(false)
     setRegistrationError('')
     setTurnstileToken('')
     setTurnstileError('')
@@ -352,7 +367,13 @@ export function EventsPage({
 
   const handleRegistration = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!selectedEvent) return
+    if (!selectedEvent || registering) return
+
+    const trimmedPhone = regPhone.trim()
+    if (trimmedPhone && trimmedPhone.replace(/\D/g, '').length < 10) {
+      setRegistrationError('Please enter a valid 10+ digit phone / WhatsApp number.')
+      return
+    }
 
     if (supabaseEnabled && !turnstileToken) {
       setTurnstileError('Complete the security verification before registering.')
@@ -364,19 +385,33 @@ export function EventsPage({
     setTurnstileError('')
     try {
       if (supabaseEnabled) {
+        const cleanEmail = regEmail.trim().toLowerCase()
         const record = await registerEventAttendee({
           eventId: selectedEvent.id,
           name: regName.trim(),
-          email: regEmail.trim(),
+          email: cleanEmail,
           interest: regInterest.trim(),
-          details: { phone: regPhone, college: regCollege, city: regCity, course: regCourse, academic_year: regYear, linkedin_url: regLinkedIn, referral_source: regReferral },
+          details: {
+            phone: trimmedPhone,
+            college: regCollege.trim(),
+            city: regCity.trim(),
+            course: regCourse.trim(),
+            academic_year: regYear.trim(),
+            linkedin_url: regLinkedIn.trim(),
+            referral_source: regReferral.trim(),
+          },
           turnstileToken,
         })
         if (record.payment_status === 'payment_pending') {
+          const authoritativeAmountPaise = record.amount_paise ?? 0
+          if (authoritativeAmountPaise <= 0) {
+            throw new Error('The payable event fee could not be verified by the server.')
+          }
           setPendingPayment({
             id: record.id,
             ticketCode: record.ticket_code,
-            amountPaise: record.amount_paise ?? selectedEvent.entryFeePaise ?? 0,
+            email: record.attendee_email || cleanEmail,
+            amountPaise: authoritativeAmountPaise,
             eventName: selectedEvent.name,
           })
         } else {
@@ -1159,37 +1194,96 @@ export function EventsPage({
                   <span className="eyebrow">UPI payment · manual verification</span>
                   <h3>Complete your payment</h3>
                   <p className="modal-meta">{pendingPayment.eventName} · ₹{(pendingPayment.amountPaise / 100).toFixed(2)}</p>
-                  <p>Scan this QR using any UPI app, or pay to the UPI ID below. Enter the UPI transaction reference after completing payment.</p>
-                  <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--line, #ddd)', borderRadius: 14 }}>
+                  <p>Scan this QR using any UPI app, or pay to the official UPI ID below. Enter your 8–35 character UPI UTR / transaction reference after completing payment.</p>
+                  <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--border, #d9c7ad)', borderRadius: 14 }}>
                     <QRCodeSVG
-                      value={`upi://pay?pa=9226084811@ptyes&pn=INNOVANTA&am=${(pendingPayment.amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(pendingPayment.eventName)}&tr=${pendingPayment.ticketCode}`}
+                      value={buildUpiPaymentUri({
+                        upiId: OFFICIAL_EVENT_UPI_ID,
+                        payeeName: OFFICIAL_EVENT_PAYEE_NAME,
+                        amountInr: pendingPayment.amountPaise / 100,
+                        transactionNote: pendingPayment.eventName,
+                        transactionRef: pendingPayment.ticketCode,
+                      })}
                       size={220}
                       level="M"
                       includeMargin
                     />
-                    <strong>9226084811@ptyes</strong>
-                    <button type="button" className="outline-button" onClick={() => void navigator.clipboard.writeText('9226084811@ptyes')}>
-                      <Copy size={14} /> Copy UPI ID
+                    <strong>{OFFICIAL_EVENT_UPI_ID}</strong>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        void navigator.clipboard
+                          .writeText(OFFICIAL_EVENT_UPI_ID)
+                          .then(() => {
+                            setUpiCopied(true)
+                            window.setTimeout(() => setUpiCopied(false), 1800)
+                          })
+                          .catch(() => setRegistrationError(`Copy the UPI ID manually: ${OFFICIAL_EVENT_UPI_ID}`))
+                      }}
+                    >
+                      <Copy size={14} /> {upiCopied ? 'Copied UPI ID' : 'Copy UPI ID'}
                     </button>
                   </div>
                   {upiSubmitted ? (
-                    <p className="admin-request-notice" role="status">UPI reference submitted. Your registration is pending admin verification. Your entry pass will be valid only after payment is verified.</p>
+                    <div className="modal-pass-success">
+                      <p className="admin-request-notice" role="status">
+                        UPI reference <strong>{pendingPayment.submittedUtr}</strong> recorded for ticket{' '}
+                        <strong>{pendingPayment.ticketCode}</strong>. Status: <strong>Pending Admin Verification</strong>. Your entry pass becomes valid only after an organizer confirms the payment.
+                      </p>
+                      <button type="button" className="solid-button" onClick={closeRegistration}>
+                        Done
+                      </button>
+                    </div>
                   ) : (
                     <form onSubmit={(event) => {
                       event.preventDefault()
+                      if (upiSubmitting) return
+                      const validationError = validateUpiUtr(upiTransactionRef)
+                      if (validationError) {
+                        setRegistrationError(validationError)
+                        return
+                      }
                       setUpiSubmitting(true)
                       setRegistrationError('')
-                      void submitEventUpiUtr(
-                        pendingPayment.ticketCode,
-                        upiTransactionRef,
-                        pendingPayment.amountPaise
-                      )
-                        .then(() => setUpiSubmitted(true))
-                        .catch((error: unknown) => setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.'))
+                      void submitEventUpiUtr({
+                        ticketCode: pendingPayment.ticketCode,
+                        email: pendingPayment.email,
+                        utr: upiTransactionRef,
+                        expectedAmountPaise: pendingPayment.amountPaise,
+                      })
+                        .then((receipt) => {
+                          setPendingPayment((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  amountPaise: receipt.amount_paise ?? prev.amountPaise,
+                                  submittedUtr: receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase(),
+                                }
+                              : prev,
+                          )
+                          setUpiSubmitted(true)
+                        })
+                        .catch((error: unknown) => {
+                          setUpiSubmitted(false)
+                          setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.')
+                        })
                         .finally(() => setUpiSubmitting(false))
                     }}>
                       <label>UPI transaction reference / UTR
-                        <input required minLength={8} maxLength={35} pattern="[A-Za-z0-9]{8,35}" value={upiTransactionRef} onChange={(event) => setUpiTransactionRef(event.target.value)} placeholder="Enter transaction reference" />
+                        <input
+                          required
+                          minLength={8}
+                          maxLength={35}
+                          pattern="[A-Za-z0-9]{8,35}"
+                          value={upiTransactionRef}
+                          onChange={(event) => {
+                            setRegistrationError('')
+                            setUpiTransactionRef(event.target.value)
+                          }}
+                          placeholder="Enter 12-digit UTR or transaction reference"
+                          disabled={upiSubmitting}
+                        />
                       </label>
                       {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
                       <button type="submit" className="solid-button" disabled={upiSubmitting || !upiTransactionRef.trim()}>
