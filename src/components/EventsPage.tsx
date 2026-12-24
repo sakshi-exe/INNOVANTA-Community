@@ -46,7 +46,7 @@ import {
   saveEventMedia,
   saveEventPoster,
   setEventAttendeeCheckIn,
-  submitEventUpiReference,
+  submitEventUpiUtr,
   reviewEventUpiPayment,
 } from '../lib/publicData'
 import { fetchAdminEvents } from '../lib/adminData'
@@ -137,7 +137,7 @@ export function EventsPage({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
   const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
-  const [pendingPayment, setPendingPayment] = useState<{ id: string; email: string; amountPaise: number; eventName: string } | null>(null)
+  const [pendingPayment, setPendingPayment] = useState<{ id: string; ticketCode: string; amountPaise: number; eventName: string } | null>(null)
   const [upiTransactionRef, setUpiTransactionRef] = useState('')
   const [upiSubmitted, setUpiSubmitted] = useState(false)
   const [upiSubmitting, setUpiSubmitting] = useState(false)
@@ -375,7 +375,7 @@ export function EventsPage({
         if (record.payment_status === 'payment_pending') {
           setPendingPayment({
             id: record.id,
-            email: regEmail.trim(),
+            ticketCode: record.ticket_code,
             amountPaise: record.amount_paise ?? selectedEvent.entryFeePaise ?? 0,
             eventName: selectedEvent.name,
           })
@@ -1162,7 +1162,7 @@ export function EventsPage({
                   <p>Scan this QR using any UPI app, or pay to the UPI ID below. Enter the UPI transaction reference after completing payment.</p>
                   <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--line, #ddd)', borderRadius: 14 }}>
                     <QRCodeSVG
-                      value={`upi://pay?pa=9226084811@ptyes&pn=INNOVANTA&am=${(pendingPayment.amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(pendingPayment.eventName)}&tr=${pendingPayment.id}`}
+                      value={`upi://pay?pa=9226084811@ptyes&pn=INNOVANTA&am=${(pendingPayment.amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(pendingPayment.eventName)}&tr=${pendingPayment.ticketCode}`}
                       size={220}
                       level="M"
                       includeMargin
@@ -1185,7 +1185,7 @@ export function EventsPage({
                         .finally(() => setUpiSubmitting(false))
                     }}>
                       <label>UPI transaction reference / UTR
-                        <input required minLength={8} maxLength={80} value={upiTransactionRef} onChange={(event) => setUpiTransactionRef(event.target.value)} placeholder="Enter transaction reference" />
+                        <input required minLength={8} maxLength={35} pattern="[A-Za-z0-9]{8,35}" value={upiTransactionRef} onChange={(event) => setUpiTransactionRef(event.target.value)} placeholder="Enter transaction reference" />
                       </label>
                       {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
                       <button type="submit" className="solid-button" disabled={upiSubmitting || !upiTransactionRef.trim()}>
