@@ -3,7 +3,6 @@ import { useState } from 'react'
 interface EventPosterVisualProps {
   name: string
   category: string
-  format: string
   posterTag: string
   posterImage?: string
   focalPosition?: string
@@ -16,7 +15,6 @@ type OrientationMode = 'landscape' | 'framed'
 export function EventPosterVisual({
   name,
   category,
-  format,
   posterTag,
   posterImage,
   focalPosition = 'center center',
@@ -51,8 +49,6 @@ export function EventPosterVisual({
           : undefined
       }
     >
-      <span className="ev-poster-format">{format}</span>
-
       {showImage ? (
         <div className={`ev-poster-frame ${loaded ? 'is-loaded' : 'is-loading'}`}>
           <img
@@ -60,12 +56,12 @@ export function EventPosterVisual({
             src={posterImage}
             alt={`${name} event cover`}
             className={`ev-poster-img ${orientation === 'framed' ? 'is-contain' : 'is-cover'}`}
-            style={orientation === 'landscape' ? { objectPosition: focalPosition } : undefined}
+            style={{ objectPosition: focalPosition }}
             loading="lazy"
             onLoad={(e) => {
               const { naturalWidth, naturalHeight } = e.currentTarget
               const ratio = naturalHeight > 0 ? naturalWidth / naturalHeight : 1.77
-              const mode: OrientationMode = ratio < 1.15 ? 'framed' : 'landscape'
+              const mode: OrientationMode = ratio < 1.08 ? 'framed' : 'landscape'
               if (posterImage) {
                 setOrientationBySrc((prev) =>
                   prev[posterImage] === mode ? prev : { ...prev, [posterImage]: mode },

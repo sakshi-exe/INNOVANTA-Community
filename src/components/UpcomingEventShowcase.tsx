@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
   CalendarDays,
@@ -7,7 +8,7 @@ import {
   Globe,
   MapPin,
   QrCode,
-  Sparkles,
+  Ticket,
 } from 'lucide-react'
 import type { RegistrationStatus, UpcomingEvent } from '../data/events'
 import { EventPosterVisual } from './EventPosterVisual'
@@ -45,8 +46,8 @@ function statusClass(status: RegistrationStatus): string {
 }
 
 function formatStatusLabel(status: RegistrationStatus): string {
-  if (status === 'OPEN') return 'Open'
-  if (status === 'CLOSED') return 'Closed'
+  if (status === 'OPEN') return 'Registration open'
+  if (status === 'CLOSED') return 'Registration closed'
   return 'Coming soon'
 }
 
@@ -61,94 +62,102 @@ export function UpcomingEventShowcase({
   onViewPass,
   onOpenGallery,
 }: UpcomingEventShowcaseProps) {
+  const prefersReducedMotion = useReducedMotion()
   const theme = resolveShowcaseTheme(event)
   const isReversed = index % 2 === 1
   const hasFee = Boolean(event.entryFeePaise && event.entryFeePaise > 0)
   const formattedFee = hasFee
     ? `₹${(event.entryFeePaise! / 100).toFixed(event.entryFeePaise! % 100 === 0 ? 0 : 2)}`
     : ''
-  const editionNumber = String(index + 1).padStart(2, '0')
   const canOpenPhotos = (event.media?.length ?? 0) > 0 || isAdmin
+  const scheduleValue =
+    event.date === 'TBA' && (!event.time || event.time === 'TBA')
+      ? 'Date to be announced'
+      : event.time && event.time !== 'TBA'
+        ? `${event.date} · ${event.time}`
+        : event.date
+  const venueValue = event.venue === 'TBA' ? 'Venue to be announced' : event.venue
+  const showCustomTag =
+    Boolean(event.posterTag) &&
+    event.posterTag.toUpperCase() !== event.status &&
+    event.posterTag.toLowerCase() !== 'tba' &&
+    event.posterTag.toLowerCase() !== 'coming soon'
 
   return (
-    <article
+    <motion.article
       className={`ev-showcase ev-showcase--${theme} ${isReversed ? 'is-reversed' : ''}`}
       aria-labelledby={`ev-showcase-title-${event.id}`}
+      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 18 }}
+      whileInView={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.18 }}
+      transition={{ duration: 0.58, delay: Math.min(index * 0.08, 0.24), ease: [0.16, 1, 0.3, 1] }}
     >
       <div className="ev-showcase-aura" aria-hidden="true" />
-      <span className="ev-showcase-corner is-tl" aria-hidden="true" />
-      <span className="ev-showcase-corner is-br" aria-hidden="true" />
+      <div className="ev-showcase-sheen" aria-hidden="true" />
 
       <div className="ev-showcase-grid">
-        {/* Artwork Column (~42–45% on desktop) */}
+        {/* Artwork Column (~42% on desktop, adapts to portrait or landscape without voids) */}
         <div className="ev-showcase-artwork">
-          <div className="ev-showcase-mat" aria-hidden="true" />
-          <div className="ev-showcase-edition-stamp" aria-hidden="true">
-            <span>ISSUE {editionNumber}</span>
-            <span>{event.category}</span>
+          <div className="ev-showcase-poster-surface">
+            <EventPosterVisual
+              name={event.name}
+              category={event.category}
+              posterTag={event.posterTag}
+              posterImage={event.posterImage}
+              variantIndex={index}
+              onClick={canOpenPhotos ? () => onOpenGallery(event) : undefined}
+            />
           </div>
-          <EventPosterVisual
-            name={event.name}
-            category={event.category}
-            format={event.format}
-            posterTag={event.posterTag}
-            posterImage={event.posterImage}
-            variantIndex={index}
-            onClick={canOpenPhotos ? () => onOpenGallery(event) : undefined}
-          />
         </div>
 
-        {/* Editorial Content Column (~55–58% on desktop) */}
+        {/* Editorial Content Column */}
         <div className="ev-showcase-content">
-          <div className="ev-showcase-kicker-row">
-            <span className="ev-showcase-kicker">
-              <Sparkles size={12} strokeWidth={1.7} aria-hidden="true" />
-              Featured gathering · {editionNumber}
-            </span>
-            <span className={`status ${statusClass(event.status)}`}>
-              {formatStatusLabel(event.status)}
-            </span>
+          <div className="ev-showcase-meta-bar">
+            <span className="ev-showcase-category">{event.category}</span>
+            <div className="ev-showcase-pills">
+              {hasFee && (
+                <span className="ev-showcase-chip is-fee">
+                  <Ticket size={12} strokeWidth={1.6} aria-hidden="true" />
+                  Pass {formattedFee}
+                </span>
+              )}
+              {showCustomTag && <span className="ev-showcase-chip">{event.posterTag}</span>}
+              <span className={`ev-showcase-status status ${statusClass(event.status)}`}>
+                <span className="ev-status-dot" aria-hidden="true" />
+                {formatStatusLabel(event.status)}
+              </span>
+            </div>
           </div>
 
-          <div className="ev-showcase-heading-wrap">
-            <span className="ev-showcase-subcat">{event.category}</span>
-            <h2 id={`ev-showcase-title-${event.id}`} className="ev-showcase-title">
-              {event.name}
-            </h2>
-          </div>
+          <h2 id={`ev-showcase-title-${event.id}`} className="ev-showcase-title">
+            {event.name}
+          </h2>
 
           <p className="ev-showcase-desc">{event.description}</p>
-
-          <div className="ev-showcase-chips">
-            <span className="ev-showcase-chip">
-              <Globe size={13} strokeWidth={1.6} /> {event.format}
-            </span>
-            {hasFee && <span className="ev-showcase-chip is-fee">Pass {formattedFee}</span>}
-            {event.posterTag && event.posterTag !== event.status && (
-              <span className="ev-showcase-chip">{event.posterTag}</span>
-            )}
-          </div>
 
           <dl className="ev-showcase-details">
             <div className="ev-showcase-detail-item">
               <dt>
-                <CalendarDays size={14} strokeWidth={1.6} /> Date &amp; time
+                <CalendarDays size={13} strokeWidth={1.6} aria-hidden="true" /> Schedule
               </dt>
-              <dd>
-                {event.date}
-                {event.time ? ` · ${event.time}` : ''}
-              </dd>
+              <dd>{scheduleValue}</dd>
             </div>
             <div className="ev-showcase-detail-item">
               <dt>
-                <MapPin size={14} strokeWidth={1.6} /> Venue
+                <MapPin size={13} strokeWidth={1.6} aria-hidden="true" /> Location
               </dt>
-              <dd>{event.venue}</dd>
+              <dd>{venueValue}</dd>
+            </div>
+            <div className="ev-showcase-detail-item">
+              <dt>
+                <Globe size={13} strokeWidth={1.6} aria-hidden="true" /> Format
+              </dt>
+              <dd>{event.format}</dd>
             </div>
             {event.registrationDeadline && (
               <div className="ev-showcase-detail-item is-deadline">
                 <dt>
-                  <Clock size={14} strokeWidth={1.6} /> Deadline
+                  <Clock size={13} strokeWidth={1.6} aria-hidden="true" /> Deadline
                 </dt>
                 <dd>{event.registrationDeadline}</dd>
               </div>
@@ -163,7 +172,8 @@ export function UpcomingEventShowcase({
                   className="solid-button ev-showcase-cta"
                   onClick={() => onRequireLogin?.()}
                 >
-                  Log in to register <ArrowRight size={16} strokeWidth={1.6} />
+                  <span>Log in to register</span>
+                  <ArrowRight size={15} strokeWidth={1.6} className="ev-cta-arrow" />
                 </button>
               ) : event.registrationUrl && event.registrationUrl !== 'https://forms.gle/' ? (
                 <a
@@ -172,7 +182,8 @@ export function UpcomingEventShowcase({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Register now <ExternalLink size={16} strokeWidth={1.6} />
+                  <span>Register now</span>
+                  <ExternalLink size={15} strokeWidth={1.6} className="ev-cta-arrow" />
                 </a>
               ) : (
                 <button
@@ -180,13 +191,16 @@ export function UpcomingEventShowcase({
                   className="solid-button ev-showcase-cta"
                   onClick={() => onRegisterModal(event)}
                 >
-                  Register now <ArrowRight size={16} strokeWidth={1.6} />
+                  <span>Register now</span>
+                  <ArrowRight size={15} strokeWidth={1.6} className="ev-cta-arrow" />
                 </button>
               )
             ) : (
-              <button type="button" className="outline-button ev-showcase-cta is-disabled" disabled>
-                {event.status === 'CLOSED' ? 'Registration closed' : 'Coming soon'}
-              </button>
+              <span className="ev-showcase-availability">
+                {event.status === 'CLOSED'
+                  ? 'Registrations closed for this edition'
+                  : 'Registrations open soon'}
+              </span>
             )}
 
             <div className="ev-showcase-secondary">
@@ -213,13 +227,13 @@ export function UpcomingEventShowcase({
                 </button>
               )}
 
-              {event.registrationPlatform && (
+              {event.status === 'OPEN' && event.registrationPlatform && (
                 <span className="platform-note">via {event.registrationPlatform}</span>
               )}
             </div>
           </div>
         </div>
       </div>
-    </article>
+    </motion.article>
   )
 }
