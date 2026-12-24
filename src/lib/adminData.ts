@@ -15,7 +15,7 @@ export type AdminResource =
 
 export type AdminCell = string | number | boolean | null
 export type AdminRow = Record<string, AdminCell>
-export type AdminFieldKind = 'text' | 'email' | 'url' | 'date' | 'textarea' | 'select' | 'checkbox' | 'json' | 'list'
+export type AdminFieldKind = 'text' | 'email' | 'url' | 'date' | 'number' | 'textarea' | 'select' | 'checkbox' | 'json' | 'list'
 
 export interface AdminField {
   key: string
@@ -109,6 +109,7 @@ export const adminResources: Partial<Record<AdminResource, AdminResourceDefiniti
         { value: 'closed', label: 'Closed' },
         { value: 'completed', label: 'Completed' },
       ] },
+      { key: 'entry_fee_paise', label: 'Entry fee (₹)', kind: 'number' },
       { key: 'registration_deadline', label: 'Registration deadline', kind: 'text' },
       { key: 'registration_url', label: 'Registration URL', kind: 'url' },
       { key: 'registration_platform', label: 'Registration platform', kind: 'text' },
@@ -543,6 +544,7 @@ export async function saveAdminRecord(
         venue: formString(form, 'venue') || 'Venue to be announced',
         content_status: formEnum(form, 'content_status', contentStatusValues),
         registration_status: formEnum(form, 'registration_status', registrationStatusValues),
+        entry_fee_paise: Math.round(Math.max(0, Number(formString(form, 'entry_fee_paise') || '0')) * 100),
         registration_deadline: formOptional(form, 'registration_deadline'),
         registration_url: formOptional(form, 'registration_url'),
         registration_platform: formOptional(form, 'registration_platform'),

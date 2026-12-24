@@ -22,6 +22,7 @@ export interface UpcomingEvent {
   venue: string
   description: string
   registrationDeadline?: string
+  entryFeePaise?: number
   status: RegistrationStatus
   registrationUrl?: string
   registrationPlatform?: string

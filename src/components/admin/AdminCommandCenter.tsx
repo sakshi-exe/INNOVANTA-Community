@@ -137,7 +137,7 @@ import {
   updateProjectStatusInSupabase,
 } from '../../lib/adminSync'
 import type { EnquiryStatus, Tables } from '../../lib/database.types'
-import { saveEventMedia, verifyEventUpiPayment } from '../../lib/publicData'
+import { reviewEventUpiPayment, saveEventMedia } from '../../lib/publicData'
 import {
   defaultUpiPaymentConfig,
   formatInrFromPaise,
@@ -399,6 +399,7 @@ export function AdminCommandCenter() {
   const [evFormat, setEvFormat] = useState<'In-Person' | 'Online' | 'Hybrid'>('In-Person')
   const [evVenue, setEvVenue] = useState('')
   const [evDeadline, setEvDeadline] = useState('')
+  const [evEntryFee, setEvEntryFee] = useState('0')
   const [evStatus, setEvStatus] = useState<RegistrationStatus>('OPEN')
   const [evPosterImage, setEvPosterImage] = useState('')
   const [evDesc, setEvDesc] = useState('')
@@ -739,6 +740,7 @@ export function AdminCommandCenter() {
       venue: evVenue.trim() || 'Venue to be announced',
       description: evDesc.trim() || 'Details to be announced.',
       registrationDeadline: evDeadline.trim() || 'Closes 48 hours prior',
+      entryFeePaise: Math.round(Math.max(0, Number(evEntryFee) || 0) * 100),
       status: evStatus,
       posterImage: evPosterImage.trim() || undefined,
       registrationPlatform: 'Official Registration Portal',
@@ -756,6 +758,7 @@ export function AdminCommandCenter() {
       setEvTime('')
       setEvVenue('')
       setEvDeadline('')
+      setEvEntryFee('0')
       setEvPosterImage('')
       setEvDesc('')
       notify(`Published "${created.name}" to Events`, 'Events', `Created event: ${created.name}`)
@@ -1215,6 +1218,31 @@ export function AdminCommandCenter() {
     if (!window.confirm(`Clear all ${auditLog.length} admin activity log entries?`)) return
     const next = saveAuditLog([])
     setAuditLog(next)
+  }
+
+  const handleReviewPayment = async (attendeeId: string, approve: boolean): Promise<Attendee> => {
+    if (!supabaseReady) {
+      throw new Error('Payment verification requires the connected Supabase database.')
+    }
+
+    await reviewEventUpiPayment(attendeeId, approve)
+    const catalog = await loadAllPublicFromSupabase()
+    if (!catalog) {
+      throw new Error('Payment was reviewed, but the attendee list could not be refreshed. Reload the Check-In desk.')
+    }
+
+    setAttendees(catalog.attendees)
+    const updated = catalog.attendees.find((attendee) => attendee.id === attendeeId)
+    if (!updated) {
+      throw new Error('Payment was reviewed, but the updated attendee could not be found.')
+    }
+
+    notify(
+      approve ? `Payment verified for ${updated.name}` : `Payment rejected for ${updated.name}`,
+      'Check-In',
+      `UPI payment ${approve ? 'approved' : 'rejected'} for ${updated.name} (${updated.ticketCode})`,
+    )
+    return updated
   }
 
   const handleCheckInByCode = async (code: string): Promise<Attendee> => {
@@ -2589,6 +2617,11 @@ export function AdminCommandCenter() {
                       Venue
                       <input value={evVenue} onChange={(e) => setEvVenue(e.target.value)} placeholder="Main Studio" />
                     </label>
+                    <label>
+                      Entry fee (₹)
+                      <input type="number" min="0" step="0.01" inputMode="decimal" value={evEntryFee} onChange={(e) => setEvEntryFee(e.target.value)} placeholder="0 = Free event" />
+                      <small>₹0 means free. Any amount above ₹0 requires UPI payment and admin verification.</small>
+                    </label>
                   </div>
                   <label className="studio-field">
                     Description
@@ -2970,18 +3003,7 @@ export function AdminCommandCenter() {
                               disabled={verifyingPaymentId === att.id}
                               onClick={() => {
                                 setVerifyingPaymentId(att.id)
-                                void verifyEventUpiPayment(att.id, 'approve', {
-                                  utr: att.paymentId,
-                                  amountPaise: att.amountPaise,
-                                })
-                                  .then(() => {
-                                    setAttendees((prev) =>
-                                      prev.map((item) =>
-                                        item.id === att.id ? { ...item, paymentStatus: 'paid' } : item,
-                                      ),
-                                    )
-                                    notify(`Approved payment for ${att.name}`, 'Check-In', `Verified UPI UTR ${att.paymentId ?? ''}`)
-                                  })
+                                void handleReviewPayment(att.id, true)
                                   .catch((err) => setToast(err instanceof Error ? err.message : 'Payment approval failed.'))
                                   .finally(() => setVerifyingPaymentId(null))
                               }}
@@ -2994,15 +3016,7 @@ export function AdminCommandCenter() {
                               disabled={verifyingPaymentId === att.id}
                               onClick={() => {
                                 setVerifyingPaymentId(att.id)
-                                void verifyEventUpiPayment(att.id, 'reject')
-                                  .then(() => {
-                                    setAttendees((prev) =>
-                                      prev.map((item) =>
-                                        item.id === att.id ? { ...item, paymentStatus: 'failed' } : item,
-                                      ),
-                                    )
-                                    notify(`Rejected payment for ${att.name}`, 'Check-In', `Rejected UPI UTR ${att.paymentId ?? ''}`)
-                                  })
+                                void handleReviewPayment(att.id, false)
                                   .catch((err) => setToast(err instanceof Error ? err.message : 'Payment rejection failed.'))
                                   .finally(() => setVerifyingPaymentId(null))
                               }}
@@ -3058,6 +3072,7 @@ export function AdminCommandCenter() {
                 }))}
                 onToggleCheckIn={handleToggleCheckIn}
                 onCheckInByCode={handleCheckInByCode}
+                onReviewPayment={handleReviewPayment}
                 onAddAttendee={handleAddAttendee}
               />
             </>

@@ -22,6 +22,7 @@ interface CheckInDeskProps {
   onClose: () => void
   onCheckInByCode: (code: string) => Promise<Attendee>
   onToggleCheckIn: (id: string, checkedIn: boolean) => Promise<Attendee>
+  onReviewPayment: (id: string, approve: boolean) => Promise<Attendee>
   onAddAttendee: (payload: {
     eventId: string
     name: string
@@ -38,6 +39,7 @@ export function CheckInDesk({
   onCheckInByCode,
   onToggleCheckIn,
   onAddAttendee,
+  onReviewPayment,
 }: CheckInDeskProps) {
   const [selectedEventId, setSelectedEventId] = useState<string>('all')
   const [search, setSearch] = useState('')
@@ -526,6 +528,8 @@ export function CheckInDesk({
                         <div className="checkin-row-title">
                           <strong>{att.name}</strong>
                           <span className="ticket-pill">{att.ticketCode}</span>
+                          {att.paymentStatus === 'payment_pending' && <span className="status soon">Payment pending</span>}
+                          {att.paymentStatus === 'paid' && <span className="status open">Paid</span>}
                           <span
                             className={`status ${
                               att.status === 'CHECKED_IN' ? 'open' : 'soon'
@@ -535,11 +539,23 @@ export function CheckInDesk({
                           </span>
                         </div>
                         <small>
-                          {att.email} · {att.eventName}
+                          {att.email} · {att.eventName}{att.upiTransactionRef ? ` · UTR ${att.upiTransactionRef}` : ''}
                         </small>
                       </div>
 
                       <div className="checkin-row-actions">
+                        {att.paymentStatus === 'payment_pending' && att.upiTransactionRef && (
+                          <>
+                            <button type="button" className="solid-button" disabled={Boolean(busyAction)} onClick={() => {
+                              setBusyAction(att.id)
+                              void onReviewPayment(att.id, true).then(() => setScanFeedback({ ok: true, text: `Payment verified for ${att.name}. Pass is now valid.` })).catch((error: unknown) => setScanFeedback({ ok: false, text: error instanceof Error ? error.message : 'Payment review failed.' })).finally(() => setBusyAction(''))
+                            }}>Verify payment</button>
+                            <button type="button" className="outline-button" disabled={Boolean(busyAction)} onClick={() => {
+                              setBusyAction(att.id)
+                              void onReviewPayment(att.id, false).then(() => setScanFeedback({ ok: true, text: `Payment rejected for ${att.name}.` })).catch((error: unknown) => setScanFeedback({ ok: false, text: error instanceof Error ? error.message : 'Payment review failed.' })).finally(() => setBusyAction(''))
+                            }}>Reject</button>
+                          </>
+                        )}
                         {att.status === 'CHECKED_IN' && (
                           <button
                             type="button"
@@ -549,18 +565,18 @@ export function CheckInDesk({
                             <Award size={14} strokeWidth={1.5} /> Certificate
                           </button>
                         )}
-                        <button
+                        {att.paymentStatus !== 'payment_pending' && att.paymentStatus !== 'failed' && att.paymentStatus !== 'refunded' && <button
                           type="button"
                           className="outline-button"
                           onClick={() => setInspectPass(att)}
                         >
                           <Ticket size={14} strokeWidth={1.5} /> Pass
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
                           onClick={() => void toggleAttendee(att)}
-                          disabled={busyAction === att.id}
+                          disabled={busyAction === att.id || (att.status !== 'CHECKED_IN' && att.paymentStatus !== undefined && !['not_required', 'paid'].includes(att.paymentStatus))}
                         >
                           {att.status === 'CHECKED_IN' ? 'Undo' : 'Check in'}
                         </button>

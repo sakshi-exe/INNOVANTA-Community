@@ -74,6 +74,7 @@ function publicEvent(row: Tables<'events'>) {
     venue: row.venue,
     description: row.description,
     registrationDeadline: row.registration_deadline ?? undefined,
+    entryFeePaise: row.entry_fee_paise ?? 0,
     registrationUrl: row.registration_url ?? undefined,
     registrationPlatform: row.registration_platform ?? undefined,
     media: readMedia(row.media),
@@ -312,6 +313,33 @@ export async function createAdminEventRegistration(input: {
     throw new Error('Supabase did not return the saved attendee record.')
   }
 
+  return data
+}
+
+// SUBMIT MANUAL UPI TRANSACTION REFERENCE
+export async function submitEventUpiReference(input: {
+  registrationId: string
+  email: string
+  transactionRef: string
+}) {
+  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_reference', {
+    p_registration_id: input.registrationId,
+    p_email: input.email,
+    p_transaction_ref: input.transactionRef,
+  })
+  throwAttendeeOperationError(error, 'UPI payment submission is unavailable until the latest Supabase migration is applied.')
+  if (!data) throw new Error('The server did not confirm your UPI reference.')
+  return data
+}
+
+// ADMIN REVIEW OF MANUAL UPI PAYMENT
+export async function reviewEventUpiPayment(registrationId: string, approve: boolean) {
+  const { data, error } = await getSupabaseClient().rpc('review_event_upi_payment', {
+    p_registration_id: registrationId,
+    p_approve: approve,
+  })
+  throwAttendeeOperationError(error, 'Payment review is unavailable until the latest Supabase migration is applied.')
+  if (!data) throw new Error('The server did not confirm the payment review.')
   return data
 }
 

@@ -455,6 +455,7 @@ function EditorDialog({
 
 function EditorInput({ field, value }: { field: AdminField; value: string | number | boolean | null | undefined }) {
   const textValue = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)
+  const inputValue = field.key === 'entry_fee_paise' && typeof value === 'number' ? String(value / 100) : textValue
   if (IMAGE_URL_FIELD_KEYS.has(field.key)) {
     return <ImageFieldInput field={field} initialValue={textValue} />
   }
@@ -484,7 +485,14 @@ function EditorInput({ field, value }: { field: AdminField; value: string | numb
     </label>
   }
   return <label className="admin-editor-field">{field.label}
-    <input name={field.key} type={field.kind} defaultValue={textValue} required={field.required} />
+    <input
+      name={field.key}
+      type={field.kind}
+      min={field.kind === 'number' ? '0' : undefined}
+      step={field.key === 'entry_fee_paise' ? '0.01' : undefined}
+      defaultValue={inputValue}
+      required={field.required}
+    />
   </label>
 }
 

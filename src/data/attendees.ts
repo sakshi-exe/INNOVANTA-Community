@@ -19,6 +19,7 @@ export interface Attendee {
   paymentStatus?: EventPaymentStatus
   paymentId?: string
   amountPaise?: number
+  upiTransactionRef?: string
 }
 
 export interface AttendeeEvent {
@@ -51,6 +52,8 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
     email: row.attendee_email,
     ...(row.interest ? { interest: row.interest } : {}),
     registeredAt: row.registered_at,
+    paymentStatus: row.payment_status,
+    ...(row.upi_transaction_ref ? { upiTransactionRef: row.upi_transaction_ref } : {}),
     status:
       row.status === 'checked_in'
         ? 'CHECKED_IN'

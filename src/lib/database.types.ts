@@ -80,6 +80,10 @@ export type EventRegistrationRecord = {
   payment_provider: string | null
   payment_order_id: string | null
   payment_id: string | null
+  upi_transaction_ref: string | null
+  payment_submitted_at: string | null
+  payment_reviewed_at: string | null
+  payment_reviewed_by: string | null
   amount_paise: number | null
   currency: string
   paid_at: string | null
@@ -145,6 +149,7 @@ export interface Database {
           registration_url: string | null
           registration_platform: string | null
           registration_fields: Json
+          entry_fee_paise: number
           poster_tag: string | null
           poster_image: string | null
           media: Json
@@ -173,6 +178,7 @@ export interface Database {
           registration_url?: string | null
           registration_platform?: string | null
           registration_fields?: Json
+          entry_fee_paise?: number
           poster_tag?: string | null
           poster_image?: string | null
           media?: Json
@@ -199,6 +205,7 @@ export interface Database {
           registration_deadline?: string | null
           registration_url?: string | null
           registration_platform?: string | null
+          entry_fee_paise?: number
           poster_tag?: string | null
           poster_image?: string | null
           media?: Json
@@ -231,6 +238,10 @@ export interface Database {
           payment_provider?: string | null
           payment_order_id?: string | null
           payment_id?: string | null
+          upi_transaction_ref?: string | null
+          payment_submitted_at?: string | null
+          payment_reviewed_at?: string | null
+          payment_reviewed_by?: string | null
           amount_paise?: number | null
           currency?: string
           paid_at?: string | null
@@ -254,6 +265,10 @@ export interface Database {
           payment_provider?: string | null
           payment_order_id?: string | null
           payment_id?: string | null
+          upi_transaction_ref?: string | null
+          payment_submitted_at?: string | null
+          payment_reviewed_at?: string | null
+          payment_reviewed_by?: string | null
           amount_paise?: number | null
           currency?: string
           paid_at?: string | null
@@ -658,6 +673,14 @@ export interface Database {
       }
       check_in_event_attendee: {
         Args: { p_ticket_code: string }
+        Returns: EventRegistrationRecord
+      }
+      submit_event_upi_reference: {
+        Args: { p_registration_id: string; p_email: string; p_transaction_ref: string }
+        Returns: EventRegistrationRecord
+      }
+      review_event_upi_payment: {
+        Args: { p_registration_id: string; p_approve: boolean }
         Returns: EventRegistrationRecord
       }
       set_event_attendee_check_in: {
