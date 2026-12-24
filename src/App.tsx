@@ -590,9 +590,9 @@ function Events({
   )
 }
 
-function PageTitle({ eyebrow, script, title, intro, children }: { eyebrow: string; script?: string; title: string; intro: string; children?: React.ReactNode }) {
+function PageTitle({ eyebrow, script, title, intro, className, children }: { eyebrow: string; script?: string; title: string; intro: string; className?: string; children?: React.ReactNode }) {
   return (
-    <Blueprint className="page-title">
+    <Blueprint className={className ? `page-title ${className}` : 'page-title'}>
       <motion.div
         className="page-title-inner"
         initial={{ opacity: 0, y: 12 }}

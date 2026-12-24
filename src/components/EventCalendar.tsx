@@ -12,6 +12,7 @@ import {
   MapPin,
 } from 'lucide-react'
 import type { PastEventHighlight, RegistrationStatus, UpcomingEvent } from '../data/events'
+import { getDriveSizedImageUrl } from '../lib/driveGallery'
 import type { GalleryTarget } from './EventGalleryModal'
 
 type CalendarEntry =
@@ -283,6 +284,11 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
 
   const selectedEntries = entriesByDate.get(selectedKey) ?? []
   const selectedParsed = parseDateKey(selectedKey)
+  const seasonHighlights = useMemo(() => {
+    const up = entries.filter((e) => e.kind === 'upcoming')
+    const pa = [...entries.filter((e) => e.kind === 'past')].reverse()
+    return [...up, ...pa].slice(0, 3)
+  }, [entries])
 
   const getBadgeTone = (entry: CalendarEntry): RegistrationStatus | 'COMPLETED' =>
     entry.kind === 'upcoming' ? entry.event.status : 'COMPLETED'
@@ -555,8 +561,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                                 })
                               }
                             >
-                              <Camera size={15} strokeWidth={1.5} /> View pictures (
-                              {ev.media?.length ?? 0})
+                              <Camera size={15} strokeWidth={1.5} /> View photos
                             </button>
                           ) : (
                             <button type="button" className="spotlight-cta disabled" disabled>
@@ -604,10 +609,15 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                                   initialIndex: index,
                                 })
                               }
-                              title={media.title}
+                              title={`${pe.name} photo`}
                             >
                               {media.url ? (
-                                <img src={media.url} alt={media.title} />
+                                <img
+                                  src={getDriveSizedImageUrl(media.url, 320)}
+                                  alt={`${pe.name} photograph`}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                />
                               ) : (
                                 <Camera size={14} strokeWidth={1.5} />
                               )}
@@ -627,8 +637,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                             })
                           }
                         >
-                          <Camera size={15} strokeWidth={1.5} /> View pictures (
-                          {pe.media.length})
+                          <Camera size={15} strokeWidth={1.5} /> View photos
                         </button>
                       </div>
                     </div>
@@ -644,22 +653,45 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18 }}
               >
-                <div className="spotlight-empty-icon">
-                  <CalendarDays size={22} strokeWidth={1.5} />
+                <div className="spotlight-empty-head">
+                  <div className="spotlight-empty-icon">
+                    <CalendarDays size={20} strokeWidth={1.5} />
+                  </div>
+                  <div>
+                    <h4>{isSelectedToday ? 'Nothing scheduled today' : 'No gathering on this date'}</h4>
+                    <p>
+                      Select a marked date on the calendar or jump straight to a gathering below.
+                    </p>
+                  </div>
                 </div>
-                <h4>{isSelectedToday ? 'No event scheduled today' : 'No event scheduled'}</h4>
-                <p>
-                  Select a highlighted date on the calendar or pick an event from the season bar
-                  above to view details and register.
-                </p>
-                {defaultEntry && (
-                  <button
-                    type="button"
-                    className="spotlight-jump-link"
-                    onClick={() => jumpToEntry(defaultEntry)}
-                  >
-                    Jump to {defaultEntry.event.name} <ArrowRight size={14} strokeWidth={1.5} />
-                  </button>
+
+                {seasonHighlights.length > 0 && (
+                  <div className="spotlight-season-list" aria-label="Season gatherings">
+                    <span className="spotlight-season-label">Highlighted dates</span>
+                    {seasonHighlights.map((entry) => {
+                      const tone = getBadgeTone(entry).toLowerCase().replace(/\s+/g, '-')
+                      return (
+                        <button
+                          key={`${entry.kind}-${entry.event.id}`}
+                          type="button"
+                          className="spotlight-season-row"
+                          onClick={() => jumpToEntry(entry)}
+                        >
+                          <span className="spotlight-season-main">
+                            <i className={`chip-dot tone-${tone}`} aria-hidden="true" />
+                            <span>
+                              <strong>{entry.event.name}</strong>
+                              <small>{entry.event.date}</small>
+                            </span>
+                          </span>
+                          <span className="spotlight-season-action">
+                            <span>{formatStatusLabel(getBadgeTone(entry))}</span>
+                            <ArrowRight size={13} strokeWidth={1.6} />
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
                 )}
               </motion.div>
             )}

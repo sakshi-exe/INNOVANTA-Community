@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -8,14 +8,10 @@ import {
   Award,
   CalendarDays,
   Camera,
-  Clock,
   Copy,
-  ExternalLink,
-  Globe,
   ImageOff,
   ImagePlus,
   Loader2,
-  MapPin,
   Plus,
   QrCode,
   RotateCcw,
@@ -65,15 +61,17 @@ import { fetchSiteSetting } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
+import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
 import { DigitalPassCard } from './DigitalPassCard'
 import { EventAdminDrawer } from './EventAdminDrawer'
 import { EventCalendar } from './EventCalendar'
 import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
-import { EventPosterVisual } from './EventPosterVisual'
 import { FeatureBoundary } from './FeatureBoundary'
 import { PastEventSlideshow } from './PastEventSlideshow'
 import { TurnstileChallenge } from './TurnstileChallenge'
+import { UpcomingEventShowcase } from './UpcomingEventShowcase'
 import { resolveAdminAccess } from '../auth/identity'
+import './EventsPage.css'
 
 const STORAGE_KEY = 'innovanta-events-v1'
 const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
@@ -91,6 +89,7 @@ export function EventsPage({
     script?: string
     title: string
     intro: string
+    className?: string
     children?: React.ReactNode
   }>
   isAuthenticated?: boolean
@@ -552,7 +551,60 @@ export function EventsPage({
     return mergeEventMedia(item.media, driveMatched)
   }
 
+  const photoWallEntries = useMemo<PhotoWallEntry[]>(() => {
+    const entries: PhotoWallEntry[] = []
+    const seen = new Set<string>()
+
+    const appendFrom = (
+      eventId: string,
+      eventName: string,
+      eventDate: string,
+      items: EventMediaItem[],
+    ) => {
+      for (const item of items) {
+        const resolvedUrl = resolveEventMediaThumb(item)
+        if (!resolvedUrl) continue
+        const dedupKey = `${resolvedUrl}::${item.id}`
+        if (seen.has(dedupKey)) continue
+        seen.add(dedupKey)
+        entries.push({
+          ...item,
+          eventId,
+          eventName,
+          eventDate,
+          wallIndex: entries.length,
+          resolvedUrl,
+        })
+      }
+    }
+
+    past.forEach((item, idx) => {
+      const merged = mergeEventMedia(
+        item.media,
+        matchDriveItemsToEvent(driveItems, item.id, item.name, idx === 0),
+      )
+      appendFrom(item.id, item.name, item.date, merged)
+    })
+
+    upcoming.forEach((event) => {
+      if (event.media?.length) {
+        appendFrom(event.id, event.name, event.date, event.media)
+      }
+    })
+
+    return entries
+  }, [past, upcoming, driveItems])
+
   const getMediaForEvent = (eventId: string): EventMediaItem[] => {
+    if (eventId === '__photo-wall__') {
+      return photoWallEntries.map((entry) => ({
+        id: entry.id,
+        type: entry.type,
+        title: entry.eventName,
+        caption: entry.eventDate,
+        url: entry.resolvedUrl ?? entry.url,
+      }))
+    }
     const pastIdx = past.findIndex((p) => p.id === eventId)
     if (pastIdx >= 0) return getMergedPastMedia(past[pastIdx], pastIdx)
     const upMatch = upcoming.find((u) => u.id === eventId)
@@ -751,7 +803,9 @@ export function EventsPage({
       script="Moments and memories"
       title="Gatherings that move ideas forward"
       intro="Centralized event details, official registrations, and highlights from across the INNOVANTA ecosystem."
+      className="page-title--events"
     >
+      <div className="events-page-shell">
       <div className="events-toolbar">
         <div className="filter-row">
           {(['All', 'Upcoming', 'Past'] as TimelineFilter[]).map((tab) => (
@@ -786,7 +840,7 @@ export function EventsPage({
               }, 60)
             }}
           >
-            <Camera size={15} strokeWidth={1.5} /> Past events &amp; photos ({past.length})
+            <Camera size={15} strokeWidth={1.5} /> Past events &amp; photos
           </button>
           {isAdmin && (
             <>
@@ -882,140 +936,66 @@ export function EventsPage({
                   Show all events
                 </button>
               </div>
-            ) : filteredUpcoming.map((event, i) => {
-              const existingPass = attendees.find(
-                (a) =>
-                  a.eventId === event.id &&
-                  !defaultAttendees.some((d) => d.id === a.id),
-              )
-              return (
-              <article className="event-row" key={event.id}>
-                <EventPosterVisual
-                  name={event.name}
-                  category={event.category}
-                  format={event.format}
-                  posterTag={event.posterTag}
-                  posterImage={event.posterImage}
-                  variantIndex={i}
-                  onClick={
-                    (event.media?.length ?? 0) > 0 || isAdmin
-                      ? () =>
-                          setGalleryTarget({
-                            eventId: event.id,
-                            eventName: event.name,
-                            eventDate: event.date,
-                          })
-                      : undefined
-                  }
-                />
-
-                <div className="event-row-info">
-                  <div className="event-badges">
-                    <span className={`status ${statusClass(event.status)}`}>
-                      {formatStatusLabel(event.status)}
-                    </span>
-                    <span className="format-chip">
-                      <Globe size={14} strokeWidth={1.5} /> {event.format}
-                    </span>
-                  </div>
-
-                  <h2>{event.name}</h2>
-                  <p className="event-desc">{event.description}</p>
-
-                  <div className="event-meta-grid">
-                    <p>
-                      <CalendarDays size={16} strokeWidth={1.5} /> {event.date} · {event.time}
-                    </p>
-                    <p>
-                      <MapPin size={16} strokeWidth={1.5} /> {event.venue}
-                    </p>
-                    {event.registrationDeadline && (
-                      <p className="deadline-row">
-                        <Clock size={16} strokeWidth={1.5} /> Deadline: {event.registrationDeadline}
-                      </p>
-                    )}
-                  </div>
-
-                  {((event.media?.length ?? 0) > 0 || isAdmin) && (
-                    <div className="event-below-actions">
-                      <button
-                        type="button"
-                        className="outline-button"
-                        onClick={() =>
-                          setGalleryTarget({
-                            eventId: event.id,
-                            eventName: event.name,
-                            eventDate: event.date,
-                          })
-                        }
-                      >
-                        <Camera size={15} strokeWidth={1.5} />{' '}
-                        {isAdmin ? 'Manage event photos' : 'View event photos'} (
-                        {event.media?.length ?? 0})
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="event-cta-col">
-                  {event.status === 'OPEN' ? (
-                    !canRegister ? (
-                      <button
-                        type="button"
-                        className="solid-button"
-                        onClick={() => onRequireLogin?.()}
-                      >
-                        Log in to register <ArrowRight size={15} strokeWidth={1.5} />
-                      </button>
-                    ) : event.registrationUrl && event.registrationUrl !== 'https://forms.gle/' ? (
-                      <a
-                        className="solid-button"
-                        href={event.registrationUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Register now <ExternalLink size={15} strokeWidth={1.5} />
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        className="solid-button"
-                        onClick={() => {
-                          setIssuedPass(null)
-                          setRegistrationError('')
-                          setTurnstileError('')
-                          setSelectedEvent(event)
-                        }}
-                      >
-                        Register now <ArrowRight size={15} strokeWidth={1.5} />
-                      </button>
-                    )
-                  ) : (
-                    <button type="button" className="outline-button" disabled>
-                      {event.status === 'CLOSED' ? 'Registration closed' : 'Coming soon'}
-                    </button>
-                  )}
-                  {existingPass && (
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => {
-                        setIssuedPass(existingPass)
-                        setSelectedEvent(event)
+            ) : (
+              <div className="ev-showcase-list">
+                {filteredUpcoming.map((event, i) => {
+                  const existingPass = attendees.find(
+                    (a) =>
+                      a.eventId === event.id &&
+                      !defaultAttendees.some((d) => d.id === a.id),
+                  )
+                  return (
+                    <UpcomingEventShowcase
+                      key={event.id}
+                      event={event}
+                      index={i}
+                      isAdmin={isAdmin}
+                      canRegister={canRegister}
+                      hasExistingPass={Boolean(existingPass)}
+                      onRequireLogin={onRequireLogin}
+                      onRegisterModal={(targetEvent) => {
+                        setIssuedPass(null)
+                        setRegistrationError('')
+                        setTurnstileError('')
+                        setSelectedEvent(targetEvent)
                       }}
-                    >
-                      <QrCode size={14} strokeWidth={1.5} /> View my pass
-                    </button>
-                  )}
-                  {event.registrationPlatform && (
-                    <span className="platform-note">via {event.registrationPlatform}</span>
-                  )}
-                </div>
-              </article>
-              )
-            })}
+                      onViewPass={(targetEvent) => {
+                        if (!existingPass) return
+                        setIssuedPass(existingPass)
+                        setSelectedEvent(targetEvent)
+                      }}
+                      onOpenGallery={(targetEvent) =>
+                        setGalleryTarget({
+                          eventId: targetEvent.id,
+                          eventName: targetEvent.name,
+                          eventDate: targetEvent.date,
+                        })
+                      }
+                    />
+                  )
+                })}
+              </div>
+            )}
           </div>
         </section>
+      )}
+
+      {/* Section 4.2b — Continuous Event Photo Wall */}
+      {(timeline === 'All' || timeline === 'Past') && (
+        <FeatureBoundary feature="eventGallery" silent>
+          <ContinuousPhotoWall
+            photos={photoWallEntries}
+            isAdmin={isAdmin}
+            onOpenPhoto={(wallIndex) =>
+              setGalleryTarget({
+                eventId: '__photo-wall__',
+                eventName: 'INNOVANTA Event Photo Wall',
+                eventDate: 'Community Archive',
+                initialIndex: wallIndex,
+              })
+            }
+          />
+        </FeatureBoundary>
       )}
 
       {/* Section 4.3 — Past Events & Photo Archive */}
@@ -1031,98 +1011,117 @@ export function EventsPage({
           <div className="past-events-list">
             {past.map((item, idx) => {
               const mergedMedia = getMergedPastMedia(item, idx)
+              const peopleTags = [...item.speakers, ...item.collaborators, ...item.communities]
+              const hasColumns =
+                item.highlights.length > 0 || peopleTags.length > 0 || item.outcomes.length > 0
               return (
               <motion.article
                 key={item.id}
-                className="past-event-card"
-                initial={{ opacity: 0, y: 18 }}
+                className="ev-past-card"
+                initial={{ opacity: 0, y: 16 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.1 }}
-                transition={{ duration: 0.48, delay: Math.min(idx * 0.06, 0.24), ease: [0.16, 1, 0.3, 1] }}
+                viewport={{ once: true, amount: 0.08 }}
+                transition={{ duration: 0.42, delay: Math.min(idx * 0.05, 0.2), ease: [0.16, 1, 0.3, 1] }}
               >
-                <div className="past-header">
+                <div className="ev-past-head">
                   <div>
                     <span className="eyebrow">
                       {item.date} · {item.venue}
                     </span>
                     <h3>{item.name}</h3>
                   </div>
-                  <span className="status closed">Completed</span>
+                  <div className="ev-past-head-meta">
+                    <span className="status completed">Completed</span>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="outline-button ev-past-manage-btn"
+                        onClick={() =>
+                          setGalleryTarget({
+                            eventId: item.id,
+                            eventName: item.name,
+                            eventDate: item.date,
+                          })
+                        }
+                      >
+                        <Camera size={14} strokeWidth={1.6} /> Manage photos ({mergedMedia.length})
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <p className="past-description">{item.description}</p>
+                <p className="ev-past-desc">{item.description}</p>
 
-                {mergedMedia.length > 0 && (
+                {mergedMedia.length > 0 ? (
                   <PastEventSlideshow
                     eventName={item.name}
                     media={mergedMedia}
-                    onOpenGallery={() =>
+                    isAdmin={isAdmin}
+                    onOpenGallery={(initialIndex = 0) =>
                       setGalleryTarget({
                         eventId: item.id,
                         eventName: item.name,
                         eventDate: item.date,
+                        initialIndex,
                       })
                     }
                   />
+                ) : isAdmin ? (
+                  <div className="ev-gallery-empty-note">
+                    <Camera size={15} strokeWidth={1.5} />
+                    <span>No photos uploaded yet for this gathering.</span>
+                  </div>
+                ) : null}
+
+                {hasColumns && (
+                  <div className="ev-past-cols">
+                    {item.highlights.length > 0 && (
+                      <div className="past-col">
+                        <h4>Key highlights</h4>
+                        <ul>
+                          {item.highlights.map((h) => (
+                            <li key={h}>{h}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {peopleTags.length > 0 && (
+                      <div className="past-col">
+                        <h4>
+                          <Users size={15} strokeWidth={1.5} /> Speakers and communities
+                        </h4>
+                        <div className="tag-group">
+                          {peopleTags.map((tag) => (
+                            <span key={tag} className="meta-tag">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {item.outcomes.length > 0 && (
+                      <div className="past-col">
+                        <h4>
+                          <Award size={15} strokeWidth={1.5} /> Achievements and outcomes
+                        </h4>
+                        <ul>
+                          {item.outcomes.map((o) => (
+                            <li key={o}>{o}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
                 )}
-
-                <div className="past-photo-cta-row">
-                  <button
-                    type="button"
-                    className="outline-button"
-                    onClick={() =>
-                      setGalleryTarget({
-                        eventId: item.id,
-                        eventName: item.name,
-                        eventDate: item.date,
-                      })
-                    }
-                  >
-                    <Camera size={15} strokeWidth={1.5} />{' '}
-                    {isAdmin ? 'Manage event photos' : 'View event photos'} ({mergedMedia.length})
-                  </button>
-                </div>
-
-                <div className="past-columns">
-                  <div className="past-col">
-                    <h4>Key highlights</h4>
-                    <ul>
-                      {item.highlights.map((h) => (
-                        <li key={h}>{h}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="past-col">
-                    <h4>
-                      <Users size={15} strokeWidth={1.5} /> Speakers and communities
-                    </h4>
-                    <div className="tag-group">
-                      {[...item.speakers, ...item.collaborators, ...item.communities].map((tag) => (
-                        <span key={tag} className="meta-tag">
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="past-col">
-                    <h4>
-                      <Award size={15} strokeWidth={1.5} /> Achievements and outcomes
-                    </h4>
-                    <ul>
-                      {item.outcomes.map((o) => (
-                        <li key={o}>{o}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
               </motion.article>
               )
             })}
           </div>
         </section>
       )}
+      </div>
     </PageTitle>
 
       {/* Registration Modal */}
@@ -1309,7 +1308,7 @@ export function EventsPage({
         <EventGalleryModal
           target={galleryTarget}
           media={galleryTarget ? getMediaForEvent(galleryTarget.eventId) : []}
-          isAdmin={isAdmin}
+          isAdmin={isAdmin && galleryTarget?.eventId !== '__photo-wall__'}
           onClose={() => setGalleryTarget(null)}
           onAddMedia={handleAddMedia}
           onRemoveMedia={handleRemoveMedia}

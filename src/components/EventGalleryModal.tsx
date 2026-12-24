@@ -337,6 +337,16 @@ export function EventGalleryModal({
 
   const currentIsBroken = Boolean(currentKey && brokenKeys[currentKey])
   const showCurrentImage = Boolean(current?.url) && !currentIsBroken
+  const displayTitle = isAdmin
+    ? current?.title ?? target.eventName
+    : target.eventId === '__photo-wall__'
+      ? current?.title ?? target.eventName
+      : target.eventName
+  const displayCaption = isAdmin
+    ? current?.caption ?? ''
+    : target.eventId === '__photo-wall__'
+      ? current?.caption ?? target.eventDate
+      : target.eventDate
 
   return (
     <AnimatePresence>
@@ -364,7 +374,9 @@ export function EventGalleryModal({
           <div className="gallery-modal-head">
             <div className="gallery-head-title">
               <span className="eyebrow">
-                {target.eventDate} · {media.length} {media.length === 1 ? 'item' : 'items'}
+                {isAdmin
+                  ? `${target.eventDate} · ${media.length} ${media.length === 1 ? 'item' : 'items'}`
+                  : target.eventDate}
               </span>
               <h3>{target.eventName}</h3>
             </div>
@@ -575,7 +587,7 @@ export function EventGalleryModal({
                     <img
                       key={currentKey}
                       src={fallbackUrls[currentKey] ?? (current.url ? getDriveSizedImageUrl(current.url, 1600) : '')}
-                      alt={current.title}
+                      alt={isAdmin ? current.title : `${displayTitle} photograph`}
                       referrerPolicy="no-referrer"
                       className={`gallery-stage-img ${stageImgLoaded ? 'is-loaded' : 'is-loading'}`}
                       onLoad={() => setStageLoadedKey(currentKey)}
@@ -600,13 +612,13 @@ export function EventGalleryModal({
                         <Camera size={24} strokeWidth={1.5} />
                       )}
                     </div>
-                    <strong>{current.title}</strong>
+                    <strong>{displayTitle}</strong>
                     <span>
                       {currentIsBroken
-                        ? 'This image URL failed to load or is no longer available.'
+                        ? 'This photograph could not be loaded.'
                         : isAdmin
                           ? 'No image file attached to this entry yet — click “Add pictures” to upload.'
-                          : current.caption || 'Media highlights for this moment will be posted soon.'}
+                          : 'Media highlights for this moment will be posted soon.'}
                     </span>
                   </div>
                 )}
@@ -635,13 +647,35 @@ export function EventGalleryModal({
 
               <div className="gallery-caption-row">
                 <div className="gallery-caption-text">
-                  <strong>{current.title}</strong>
-                  <p>{current.caption}</p>
+                  <strong>{displayTitle}</strong>
+                  {displayCaption && <p>{displayCaption}</p>}
                 </div>
                 <div className="gallery-caption-actions">
-                  <span className="gallery-counter">
-                    {index + 1} / {media.length}
-                  </span>
+                  {media.length > 1 && (
+                    <div className="gallery-mobile-nav">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => setIndex((i) => (i - 1 + media.length) % media.length)}
+                        aria-label="Previous picture"
+                      >
+                        <ChevronLeft size={15} strokeWidth={1.6} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => setIndex((i) => (i + 1) % media.length)}
+                        aria-label="Next picture"
+                      >
+                        <ChevronRight size={15} strokeWidth={1.6} />
+                      </button>
+                    </div>
+                  )}
+                  {isAdmin && (
+                    <span className="gallery-counter">
+                      {index + 1} / {media.length}
+                    </span>
+                  )}
                   {isAdmin && (
                     <button
                       type="button"
@@ -677,14 +711,14 @@ export function EventGalleryModal({
                         type="button"
                         role="tab"
                         aria-selected={idx === index}
-                        aria-label={`View ${m.title}`}
+                        aria-label={isAdmin ? `View ${m.title}` : `View ${target.eventName} photograph`}
                         className={`gallery-thumb ${idx === index ? 'active' : ''}`}
                         onClick={() => setIndex(idx)}
                       >
                         {thumbOk ? (
                           <img
                             src={thumbSrc}
-                            alt={m.title}
+                            alt={isAdmin ? m.title : `${target.eventName} photograph`}
                             loading="lazy"
                             referrerPolicy="no-referrer"
                             onError={() => {
