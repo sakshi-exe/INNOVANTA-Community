@@ -355,10 +355,11 @@ export async function submitEventUpiUtr(input: {
     error,
     'UPI payment submission is unavailable because the payment migration has not been applied.',
   )
-  if (!data || !data.upi_transaction_ref || data.payment_status !== 'payment_pending') {
+  const receipt = Array.isArray(data) ? data[0] : data
+  if (!receipt || !receipt.upi_transaction_ref || receipt.payment_status !== 'payment_pending') {
     throw new Error('The server did not confirm your UPI reference submission.')
   }
-  return data
+  return receipt
 }
 
 // ADMIN REVIEW OF UPI PAYMENT
@@ -374,8 +375,9 @@ export async function reviewEventUpiPayment(registrationId: string, approve: boo
     error,
     'Payment review is unavailable. Apply the latest UPI payment migration before reviewing payments.',
   )
-  if (!data) throw new Error('The server did not confirm the payment review.')
-  return data
+  const record = Array.isArray(data) ? data[0] : data
+  if (!record) throw new Error('The server did not confirm the payment review.')
+  return record
 }
 
 // CHECK IN EVENT ATTENDEE

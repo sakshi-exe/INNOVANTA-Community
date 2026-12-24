@@ -153,7 +153,7 @@ describe('UPI payment RPC flows (publicData)', () => {
     ).rejects.toThrow(/does not match the official event fee/i)
   })
 
-  it('surfaces duplicate UTR rejection from the database RPC', async () => {
+  it('surfaces duplicate UTR and cross-column duplicate UTR rejections from the database RPC', async () => {
     mockRpc(async () => ({
       data: null,
       error: {
@@ -170,6 +170,68 @@ describe('UPI payment RPC flows (publicData)', () => {
         expectedAmountPaise: 19900,
       }),
     ).rejects.toThrow(/already been submitted/i)
+
+    // Cross-column collision (same UTR stored previously in payment_id) raises same 23505 guard
+    await expect(
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 'builder@example.com',
+        utr: '435912345678',
+        expectedAmountPaise: 19900,
+      }),
+    ).rejects.toThrow(/already been submitted/i)
+  })
+
+  it('rejects cancelled or already-paid registrations and guards against server status escalation', async () => {
+    mockRpc(async () => ({
+      data: null,
+      error: { message: 'Cancelled registrations cannot accept payments.' },
+    }))
+    await expect(
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 'builder@example.com',
+        utr: '435912345678',
+        expectedAmountPaise: 19900,
+      }),
+    ).rejects.toThrow(/Cancelled registrations/i)
+
+    mockRpc(async () => ({
+      data: null,
+      error: { message: 'Payment has already been verified for this registration.' },
+    }))
+    await expect(
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 'builder@example.com',
+        utr: '435912345678',
+        expectedAmountPaise: 19900,
+      }),
+    ).rejects.toThrow(/already been verified/i)
+
+    // Never accept a response that attempts to report payment_status='paid' during UTR submission
+    mockRpc(async () => ({
+      data: {
+        id: sampleRegId,
+        event_id: '22222222-3333-4444-8555-666666666666',
+        ticket_code: sampleTicket,
+        payment_status: 'paid',
+        payment_provider: 'upi_qr',
+        upi_transaction_ref: '435912345678',
+        amount_paise: 19900,
+        currency: 'INR',
+        payment_submitted_at: '2026-12-25T00:00:00Z',
+      },
+      error: null,
+    }))
+    await expect(
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 'builder@example.com',
+        utr: '435912345678',
+        expectedAmountPaise: 19900,
+      }),
+    ).rejects.toThrow(/did not confirm/i)
   })
 
   it('allows authorized admins to approve or reject pending payments', async () => {
@@ -211,6 +273,8 @@ describe('UPI payment RPC flows (publicData)', () => {
       p_action: 'approve',
     })
     expect(approved.payment_status).toBe('paid')
+    expect(approved.payment_reviewed_at).toBe('2026-12-25T00:05:00Z')
+    expect(approved.payment_reviewed_by).toBe('99999999-9999-4999-8999-999999999999')
     const attendeeApproved = toAttendee(approved, {
       id: baseRecord.event_id,
       name: 'Brew & Build',

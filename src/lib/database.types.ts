@@ -687,10 +687,6 @@ export interface Database {
         Args: { p_ticket_code: string }
         Returns: EventRegistrationRecord
       }
-      submit_event_upi_reference: {
-        Args: { p_registration_id: string; p_email: string; p_transaction_ref: string }
-        Returns: EventRegistrationRecord
-      }
       review_event_upi_payment: {
         Args: { p_registration_id: string; p_approve: boolean }
         Returns: EventRegistrationRecord
