@@ -92,6 +92,18 @@ export type EventRegistrationRecord = {
   checked_in_by: string | null
 }
 
+export type UpiPaymentReceipt = {
+  id: string
+  event_id: string
+  ticket_code: string
+  payment_status: EventPaymentStatus
+  payment_provider: string | null
+  upi_transaction_ref: string | null
+  amount_paise: number | null
+  currency: string
+  payment_submitted_at: string | null
+}
+
 type Table<Row, Insert, Update> = {
   Row: Row
   Insert: Insert
@@ -688,8 +700,13 @@ export interface Database {
         Returns: EventRegistrationRecord
       }
       submit_event_upi_utr: {
-        Args: { p_ticket_code: string; p_utr: string; p_amount_paise: number }
-        Returns: EventRegistrationRecord
+        Args: {
+          p_ticket_code: string
+          p_email: string
+          p_utr: string
+          p_expected_amount_paise?: number
+        }
+        Returns: UpiPaymentReceipt
       }
       verify_event_upi_payment: {
         Args: { p_registration_id: string; p_action: string }

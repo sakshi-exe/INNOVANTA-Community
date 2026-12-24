@@ -33,6 +33,7 @@ import {
 import { Link } from 'react-router-dom'
 import {
   generateTicketCode,
+  toAttendee,
   type Attendee,
 } from '../../data/attendees'
 import { communityDepartments, type OpenRole } from '../../data/communityDepartments'
@@ -137,7 +138,12 @@ import {
   updateProjectStatusInSupabase,
 } from '../../lib/adminSync'
 import type { EnquiryStatus, Tables } from '../../lib/database.types'
-import { reviewEventUpiPayment, saveEventMedia } from '../../lib/publicData'
+import {
+  checkInEventAttendee,
+  reviewEventUpiPayment,
+  saveEventMedia,
+  setEventAttendeeCheckIn,
+} from '../../lib/publicData'
 import {
   defaultUpiPaymentConfig,
   formatInrFromPaise,
@@ -1220,22 +1226,19 @@ export function AdminCommandCenter() {
     setAuditLog(next)
   }
 
+  const resolveEventMeta = (eventId: string) => {
+    const ev = [...upcoming, ...past].find((e) => e.id === eventId)
+    return ev ? { id: ev.id, name: ev.name, date: ev.date, venue: 'venue' in ev ? ev.venue : '' } : undefined
+  }
+
   const handleReviewPayment = async (attendeeId: string, approve: boolean): Promise<Attendee> => {
     if (!supabaseReady) {
       throw new Error('Payment verification requires the connected Supabase database.')
     }
 
-    await reviewEventUpiPayment(attendeeId, approve)
-    const catalog = await loadAllPublicFromSupabase()
-    if (!catalog) {
-      throw new Error('Payment was reviewed, but the attendee list could not be refreshed. Reload the Check-In desk.')
-    }
-
-    setAttendees(catalog.attendees)
-    const updated = catalog.attendees.find((attendee) => attendee.id === attendeeId)
-    if (!updated) {
-      throw new Error('Payment was reviewed, but the updated attendee could not be found.')
-    }
+    const record = await reviewEventUpiPayment(attendeeId, approve)
+    const updated = toAttendee(record, resolveEventMeta(record.event_id))
+    setAttendees((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
 
     notify(
       approve ? `Payment verified for ${updated.name}` : `Payment rejected for ${updated.name}`,
@@ -1246,9 +1249,19 @@ export function AdminCommandCenter() {
   }
 
   const handleCheckInByCode = async (code: string): Promise<Attendee> => {
+    if (supabaseReady) {
+      const record = await checkInEventAttendee(code.trim())
+      const updated = toAttendee(record, resolveEventMeta(record.event_id))
+      setAttendees((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+      notify(`Checked in ${updated.name}`, 'Check-In', `QR check-in: ${updated.name} (${updated.ticketCode})`)
+      return updated
+    }
     const clean = code.trim().toUpperCase()
     const match = attendees.find((a) => a.ticketCode.toUpperCase() === clean)
     if (!match) throw new Error(`No pass found for ${clean}`)
+    if (match.paymentStatus && !['not_required', 'paid'].includes(match.paymentStatus)) {
+      throw new Error('Payment is not verified. This attendee cannot be checked in.')
+    }
     if (match.status === 'CHECKED_IN') return match
     const updated = { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
     const next = attendees.map((a) =>
@@ -1261,8 +1274,22 @@ export function AdminCommandCenter() {
   }
 
   const handleToggleCheckIn = async (attendeeId: string, checkedIn: boolean): Promise<Attendee> => {
+    if (supabaseReady) {
+      const record = await setEventAttendeeCheckIn(attendeeId, checkedIn)
+      const updated = toAttendee(record, resolveEventMeta(record.event_id))
+      setAttendees((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+      notify(
+        `${updated.name}: ${updated.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'}`,
+        'Check-In',
+        `Toggled check-in for ${updated.name} (${updated.ticketCode})`,
+      )
+      return updated
+    }
     const currentAttendee = attendees.find((attendee) => attendee.id === attendeeId)
     if (!currentAttendee) throw new Error('Attendee record was not found.')
+    if (checkedIn && currentAttendee.paymentStatus && !['not_required', 'paid'].includes(currentAttendee.paymentStatus)) {
+      throw new Error('Payment is not verified. This attendee cannot be checked in.')
+    }
     const updated = {
       ...currentAttendee,
       status: (checkedIn ? 'CHECKED_IN' : 'CONFIRMED') as Attendee['status'],
@@ -2977,7 +3004,13 @@ export function AdminCommandCenter() {
               </div>
               <div className="studio-panel">
                 <div className="studio-item-list">
-                  {attendees.map((att) => (
+                  {attendees.map((att) => {
+                    const submittedUtr = att.upiTransactionRef ?? att.paymentId
+                    const isUnverifiedPayment =
+                      att.status !== 'CHECKED_IN' &&
+                      att.paymentStatus !== undefined &&
+                      !['not_required', 'paid'].includes(att.paymentStatus)
+                    return (
                     <div key={att.id} className="studio-item-row">
                       <div>
                         <strong>
@@ -2988,14 +3021,16 @@ export function AdminCommandCenter() {
                                 ? `Paid ${formatInrFromPaise(att.amountPaise)}`
                                 : att.paymentStatus === 'failed'
                                   ? 'Payment Rejected'
-                                  : `UTR: ${att.paymentId || 'Pending'}`}
+                                  : submittedUtr
+                                    ? `Pending (${formatInrFromPaise(att.amountPaise)}) · UTR ${submittedUtr}`
+                                    : `Awaiting UTR (${formatInrFromPaise(att.amountPaise)})`}
                             </span>
                           )}
                         </strong>
                         <small>{att.email} · {att.eventName}</small>
                       </div>
                       <div className="studio-item-actions">
-                        {att.paymentStatus === 'payment_pending' && (
+                        {att.paymentStatus === 'payment_pending' && submittedUtr && (
                           <>
                             <button
                               type="button"
@@ -3043,7 +3078,12 @@ export function AdminCommandCenter() {
                         <button
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                          onClick={() => void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN')}
+                          disabled={isUnverifiedPayment}
+                          onClick={() =>
+                            void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN').catch((err) =>
+                              setToast(err instanceof Error ? err.message : 'Check-in update failed.'),
+                            )
+                          }
                         >
                           {att.status === 'CHECKED_IN' ? 'Checked in (Undo)' : 'Check in'}
                         </button>
@@ -3057,7 +3097,7 @@ export function AdminCommandCenter() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                  )})}
                 </div>
               </div>
               <CheckInDesk

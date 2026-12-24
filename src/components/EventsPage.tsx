@@ -46,7 +46,7 @@ import {
   saveEventMedia,
   saveEventPoster,
   setEventAttendeeCheckIn,
-  submitEventUpiReference,
+  submitEventUpiUtr,
   reviewEventUpiPayment,
 } from '../lib/publicData'
 import { fetchAdminEvents } from '../lib/adminData'
@@ -59,6 +59,12 @@ import {
 } from '../lib/driveGallery'
 import { fetchSiteSetting } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
+import {
+  buildUpiPaymentUri,
+  OFFICIAL_EVENT_PAYEE_NAME,
+  OFFICIAL_EVENT_UPI_ID,
+  validateUpiUtr,
+} from '../lib/upiPayments'
 import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
 import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
@@ -137,10 +143,18 @@ export function EventsPage({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
   const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
-  const [pendingPayment, setPendingPayment] = useState<{ id: string; email: string; amountPaise: number; eventName: string } | null>(null)
+  const [pendingPayment, setPendingPayment] = useState<{
+    id: string
+    ticketCode: string
+    email: string
+    amountPaise: number
+    eventName: string
+    submittedUtr?: string
+  } | null>(null)
   const [upiTransactionRef, setUpiTransactionRef] = useState('')
   const [upiSubmitted, setUpiSubmitted] = useState(false)
   const [upiSubmitting, setUpiSubmitting] = useState(false)
+  const [upiCopied, setUpiCopied] = useState(false)
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regInterest, setRegInterest] = useState('')
@@ -344,6 +358,7 @@ export function EventsPage({
     setPendingPayment(null)
     setUpiTransactionRef('')
     setUpiSubmitted(false)
+    setUpiCopied(false)
     setRegistrationError('')
     setTurnstileToken('')
     setTurnstileError('')
@@ -352,7 +367,13 @@ export function EventsPage({
 
   const handleRegistration = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!selectedEvent) return
+    if (!selectedEvent || registering) return
+
+    const trimmedPhone = regPhone.trim()
+    if (trimmedPhone && trimmedPhone.replace(/\D/g, '').length < 10) {
+      setRegistrationError('Please enter a valid 10+ digit phone / WhatsApp number.')
+      return
+    }
 
     if (supabaseEnabled && !turnstileToken) {
       setTurnstileError('Complete the security verification before registering.')
@@ -364,19 +385,33 @@ export function EventsPage({
     setTurnstileError('')
     try {
       if (supabaseEnabled) {
+        const cleanEmail = regEmail.trim().toLowerCase()
         const record = await registerEventAttendee({
           eventId: selectedEvent.id,
           name: regName.trim(),
-          email: regEmail.trim(),
+          email: cleanEmail,
           interest: regInterest.trim(),
-          details: { phone: regPhone, college: regCollege, city: regCity, course: regCourse, academic_year: regYear, linkedin_url: regLinkedIn, referral_source: regReferral },
+          details: {
+            phone: trimmedPhone,
+            college: regCollege.trim(),
+            city: regCity.trim(),
+            course: regCourse.trim(),
+            academic_year: regYear.trim(),
+            linkedin_url: regLinkedIn.trim(),
+            referral_source: regReferral.trim(),
+          },
           turnstileToken,
         })
         if (record.payment_status === 'payment_pending') {
+          const authoritativeAmountPaise = record.amount_paise ?? 0
+          if (authoritativeAmountPaise <= 0) {
+            throw new Error('The payable event fee could not be verified by the server.')
+          }
           setPendingPayment({
             id: record.id,
-            email: regEmail.trim(),
-            amountPaise: record.amount_paise ?? selectedEvent.entryFeePaise ?? 0,
+            ticketCode: record.ticket_code,
+            email: record.attendee_email || cleanEmail,
+            amountPaise: authoritativeAmountPaise,
             eventName: selectedEvent.name,
           })
         } else {
@@ -798,331 +833,331 @@ export function EventsPage({
 
   return (
     <>
-    <PageTitle
-      eyebrow="Events"
-      script="Moments and memories"
-      title="Gatherings that move ideas forward"
-      intro="Centralized event details, official registrations, and highlights from across the INNOVANTA ecosystem."
-      className="page-title--events"
-    >
-      <div className="events-page-shell">
-      <div className="events-toolbar">
-        <div className="filter-row">
-          {(['All', 'Upcoming', 'Past'] as TimelineFilter[]).map((tab) => (
-            <button
-              className={timeline === tab ? 'active' : ''}
-              onClick={() => setTimeline(tab)}
-              key={tab}
-              type="button"
-            >
-              {timeline === tab && (
-                <motion.span
-                  layoutId="events-timeline-pill"
-                  className="filter-pill-bg"
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                />
-              )}
-              <span className="filter-label">{tab === 'All' ? 'All events' : `${tab} events`}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="events-toolbar-actions">
-          <button
-            type="button"
-            className="outline-button"
-            onClick={() => {
-              setTimeline('Past')
-              window.setTimeout(() => {
-                document
-                  .getElementById('past-events')
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-              }, 60)
-            }}
-          >
-            <Camera size={15} strokeWidth={1.5} /> Past events &amp; photos
-          </button>
-          {isAdmin && (
-            <>
-              <button
-                type="button"
-                className="outline-button admin-trigger"
-                onClick={() => void openCheckInDesk()}
-              >
-                <QrCode size={16} strokeWidth={1.5} /> Check-in desk (
-                {attendees.filter((a) => a.status === 'CHECKED_IN').length}/{attendees.length})
-              </button>
-              <button
-                type="button"
-                className="outline-button admin-trigger"
-                onClick={() => void openAdminManager()}
-              >
-                <Settings2 size={16} strokeWidth={1.5} /> Manage events
-              </button>
-              <Link className="outline-button admin-trigger" to="/admin">
-                <Settings2 size={16} strokeWidth={1.5} /> Admin Studio
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
-
-      {dataError && <p className="registration-error" role="status">{dataError}</p>}
-
-      {/* Interactive Event Calendar */}
-      <FeatureBoundary feature="events">
-        <EventCalendar
-          upcoming={upcoming}
-          past={past}
-          onRegister={(ev) => {
-            if (!canRegister) {
-              onRequireLogin?.()
-              return
-            }
-            setIssuedPass(null)
-            setRegistrationError('')
-            setTurnstileError('')
-            setSelectedEvent(ev)
-          }}
-          onOpenGallery={(target) => setGalleryTarget(target)}
-        />
-      </FeatureBoundary>
-
-      {/* Section 4.1 & 4.2 — Upcoming Events & Registration Links */}
-      {(timeline === 'All' || timeline === 'Upcoming') && (
-        <section className="events-section-block">
-          <div className="events-subhead">
-            <div>
-              <span className="eyebrow">Upcoming and registrations</span>
-              <h2 className="events-block-title">Upcoming events</h2>
-            </div>
-
-            <div className="status-filter-row">
-              {(['All', 'OPEN', 'COMING SOON', 'CLOSED'] as StatusFilter[]).map((s) => (
+      <PageTitle
+        eyebrow="Events"
+        script="Moments and memories"
+        title="Gatherings that move ideas forward"
+        intro="Centralized event details, official registrations, and highlights from across the INNOVANTA ecosystem."
+        className="page-title--events"
+      >
+        <div className="events-page-shell">
+          <div className="events-toolbar">
+            <div className="filter-row">
+              {(['All', 'Upcoming', 'Past'] as TimelineFilter[]).map((tab) => (
                 <button
-                  key={s}
+                  className={timeline === tab ? 'active' : ''}
+                  onClick={() => setTimeline(tab)}
+                  key={tab}
                   type="button"
-                  className={statusFilter === s ? 'active' : ''}
-                  onClick={() => setStatusFilter(s)}
                 >
-                  {s === 'All' ? 'All' : formatStatusLabel(s)}
+                  {timeline === tab && (
+                    <motion.span
+                      layoutId="events-timeline-pill"
+                      className="filter-pill-bg"
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  )}
+                  <span className="filter-label">{tab === 'All' ? 'All events' : `${tab} events`}</span>
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="event-list">
-            {eventsLoading && filteredUpcoming.length === 0 ? (
-              <div className="skeleton-grid" role="status" aria-label="Loading upcoming events">
-                {[0, 1].map((idx) => (
-                  <div key={idx} className="skeleton-card" aria-hidden="true">
-                    <div className="skeleton-line is-tall" />
-                    <div className="skeleton-line is-short" />
-                    <div className="skeleton-line is-title" />
-                    <div className="skeleton-line" />
-                  </div>
-                ))}
-              </div>
-            ) : filteredUpcoming.length === 0 ? (
-              <div className="empty-state">
-                <CalendarDays size={32} strokeWidth={1.5} />
-                <h2>No events match this filter</h2>
-                <p>No upcoming gatherings currently have status “{formatStatusLabel(statusFilter as RegistrationStatus)}”.</p>
-                <button
-                  type="button"
-                  className="outline-button"
-                  onClick={() => setStatusFilter('All')}
-                >
-                  Show all events
-                </button>
-              </div>
-            ) : (
-              <div className="ev-showcase-list">
-                {filteredUpcoming.map((event, i) => {
-                  const existingPass = attendees.find(
-                    (a) =>
-                      a.eventId === event.id &&
-                      !defaultAttendees.some((d) => d.id === a.id),
-                  )
-                  return (
-                    <UpcomingEventShowcase
-                      key={event.id}
-                      event={event}
-                      index={i}
-                      isAdmin={isAdmin}
-                      canRegister={canRegister}
-                      hasExistingPass={Boolean(existingPass)}
-                      onRequireLogin={onRequireLogin}
-                      onRegisterModal={(targetEvent) => {
-                        setIssuedPass(null)
-                        setRegistrationError('')
-                        setTurnstileError('')
-                        setSelectedEvent(targetEvent)
-                      }}
-                      onViewPass={(targetEvent) => {
-                        if (!existingPass) return
-                        setIssuedPass(existingPass)
-                        setSelectedEvent(targetEvent)
-                      }}
-                      onOpenGallery={(targetEvent) =>
-                        setGalleryTarget({
-                          eventId: targetEvent.id,
-                          eventName: targetEvent.name,
-                          eventDate: targetEvent.date,
-                        })
-                      }
-                    />
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Section 4.2b — Continuous Event Photo Wall */}
-      {(timeline === 'All' || timeline === 'Past') && (
-        <FeatureBoundary feature="eventGallery" silent>
-          <ContinuousPhotoWall
-            photos={photoWallEntries}
-            isAdmin={isAdmin}
-            onOpenPhoto={(wallIndex) =>
-              setGalleryTarget({
-                eventId: '__photo-wall__',
-                eventName: 'INNOVANTA Event Photo Wall',
-                eventDate: 'Community Archive',
-                initialIndex: wallIndex,
-              })
-            }
-          />
-        </FeatureBoundary>
-      )}
-
-      {/* Section 4.3 — Past Events & Photo Archive */}
-      {(timeline === 'All' || timeline === 'Past') && (
-        <section id="past-events" className="events-section-block past-events-block">
-          <div className="events-subhead">
-            <div>
-              <span className="eyebrow">Past Events &amp; Photo Archive</span>
-              <h2 className="events-block-title">Past events and photos</h2>
+            <div className="events-toolbar-actions">
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => {
+                  setTimeline('Past')
+                  window.setTimeout(() => {
+                    document
+                      .getElementById('past-events')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }, 60)
+                }}
+              >
+                <Camera size={15} strokeWidth={1.5} /> Past events &amp; photos
+              </button>
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    className="outline-button admin-trigger"
+                    onClick={() => void openCheckInDesk()}
+                  >
+                    <QrCode size={16} strokeWidth={1.5} /> Check-in desk (
+                    {attendees.filter((a) => a.status === 'CHECKED_IN').length}/{attendees.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="outline-button admin-trigger"
+                    onClick={() => void openAdminManager()}
+                  >
+                    <Settings2 size={16} strokeWidth={1.5} /> Manage events
+                  </button>
+                  <Link className="outline-button admin-trigger" to="/admin">
+                    <Settings2 size={16} strokeWidth={1.5} /> Admin Studio
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 
-          <div className="past-events-list">
-            {past.map((item, idx) => {
-              const mergedMedia = getMergedPastMedia(item, idx)
-              const peopleTags = [...item.speakers, ...item.collaborators, ...item.communities]
-              const hasColumns =
-                item.highlights.length > 0 || peopleTags.length > 0 || item.outcomes.length > 0
-              return (
-              <motion.article
-                key={item.id}
-                className="ev-past-card"
-                initial={{ opacity: 0, y: 16 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.08 }}
-                transition={{ duration: 0.42, delay: Math.min(idx * 0.05, 0.2), ease: [0.16, 1, 0.3, 1] }}
-              >
-                <div className="ev-past-head">
-                  <div>
-                    <span className="eyebrow">
-                      {item.date} · {item.venue}
-                    </span>
-                    <h3>{item.name}</h3>
-                  </div>
-                  <div className="ev-past-head-meta">
-                    <span className="status completed">Completed</span>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        className="outline-button ev-past-manage-btn"
-                        onClick={() =>
-                          setGalleryTarget({
-                            eventId: item.id,
-                            eventName: item.name,
-                            eventDate: item.date,
-                          })
-                        }
-                      >
-                        <Camera size={14} strokeWidth={1.6} /> Manage photos ({mergedMedia.length})
-                      </button>
-                    )}
-                  </div>
+          {dataError && <p className="registration-error" role="status">{dataError}</p>}
+
+          {/* Interactive Event Calendar */}
+          <FeatureBoundary feature="events">
+            <EventCalendar
+              upcoming={upcoming}
+              past={past}
+              onRegister={(ev) => {
+                if (!canRegister) {
+                  onRequireLogin?.()
+                  return
+                }
+                setIssuedPass(null)
+                setRegistrationError('')
+                setTurnstileError('')
+                setSelectedEvent(ev)
+              }}
+              onOpenGallery={(target) => setGalleryTarget(target)}
+            />
+          </FeatureBoundary>
+
+          {/* Section 4.1 & 4.2 — Upcoming Events & Registration Links */}
+          {(timeline === 'All' || timeline === 'Upcoming') && (
+            <section className="events-section-block">
+              <div className="events-subhead">
+                <div>
+                  <span className="eyebrow">Upcoming and registrations</span>
+                  <h2 className="events-block-title">Upcoming events</h2>
                 </div>
 
-                <p className="ev-past-desc">{item.description}</p>
+                <div className="status-filter-row">
+                  {(['All', 'OPEN', 'COMING SOON', 'CLOSED'] as StatusFilter[]).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className={statusFilter === s ? 'active' : ''}
+                      onClick={() => setStatusFilter(s)}
+                    >
+                      {s === 'All' ? 'All' : formatStatusLabel(s)}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-                {mergedMedia.length > 0 ? (
-                  <PastEventSlideshow
-                    eventName={item.name}
-                    media={mergedMedia}
-                    isAdmin={isAdmin}
-                    onOpenGallery={(initialIndex = 0) =>
-                      setGalleryTarget({
-                        eventId: item.id,
-                        eventName: item.name,
-                        eventDate: item.date,
-                        initialIndex,
-                      })
-                    }
-                  />
-                ) : isAdmin ? (
-                  <div className="ev-gallery-empty-note">
-                    <Camera size={15} strokeWidth={1.5} />
-                    <span>No photos uploaded yet for this gathering.</span>
+              <div className="event-list">
+                {eventsLoading && filteredUpcoming.length === 0 ? (
+                  <div className="skeleton-grid" role="status" aria-label="Loading upcoming events">
+                    {[0, 1].map((idx) => (
+                      <div key={idx} className="skeleton-card" aria-hidden="true">
+                        <div className="skeleton-line is-tall" />
+                        <div className="skeleton-line is-short" />
+                        <div className="skeleton-line is-title" />
+                        <div className="skeleton-line" />
+                      </div>
+                    ))}
                   </div>
-                ) : null}
-
-                {hasColumns && (
-                  <div className="ev-past-cols">
-                    {item.highlights.length > 0 && (
-                      <div className="past-col">
-                        <h4>Key highlights</h4>
-                        <ul>
-                          {item.highlights.map((h) => (
-                            <li key={h}>{h}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {peopleTags.length > 0 && (
-                      <div className="past-col">
-                        <h4>
-                          <Users size={15} strokeWidth={1.5} /> Speakers and communities
-                        </h4>
-                        <div className="tag-group">
-                          {peopleTags.map((tag) => (
-                            <span key={tag} className="meta-tag">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {item.outcomes.length > 0 && (
-                      <div className="past-col">
-                        <h4>
-                          <Award size={15} strokeWidth={1.5} /> Achievements and outcomes
-                        </h4>
-                        <ul>
-                          {item.outcomes.map((o) => (
-                            <li key={o}>{o}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
+                ) : filteredUpcoming.length === 0 ? (
+                  <div className="empty-state">
+                    <CalendarDays size={32} strokeWidth={1.5} />
+                    <h2>No events match this filter</h2>
+                    <p>No upcoming gatherings currently have status “{formatStatusLabel(statusFilter as RegistrationStatus)}”.</p>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => setStatusFilter('All')}
+                    >
+                      Show all events
+                    </button>
+                  </div>
+                ) : (
+                  <div className="ev-showcase-list">
+                    {filteredUpcoming.map((event, i) => {
+                      const existingPass = attendees.find(
+                        (a) =>
+                          a.eventId === event.id &&
+                          !defaultAttendees.some((d) => d.id === a.id),
+                      )
+                      return (
+                        <UpcomingEventShowcase
+                          key={event.id}
+                          event={event}
+                          index={i}
+                          isAdmin={isAdmin}
+                          canRegister={canRegister}
+                          hasExistingPass={Boolean(existingPass)}
+                          onRequireLogin={onRequireLogin}
+                          onRegisterModal={(targetEvent) => {
+                            setIssuedPass(null)
+                            setRegistrationError('')
+                            setTurnstileError('')
+                            setSelectedEvent(targetEvent)
+                          }}
+                          onViewPass={(targetEvent) => {
+                            if (!existingPass) return
+                            setIssuedPass(existingPass)
+                            setSelectedEvent(targetEvent)
+                          }}
+                          onOpenGallery={(targetEvent) =>
+                            setGalleryTarget({
+                              eventId: targetEvent.id,
+                              eventName: targetEvent.name,
+                              eventDate: targetEvent.date,
+                            })
+                          }
+                        />
+                      )
+                    })}
                   </div>
                 )}
-              </motion.article>
-              )
-            })}
-          </div>
-        </section>
-      )}
-      </div>
-    </PageTitle>
+              </div>
+            </section>
+          )}
+
+          {/* Section 4.2b — Continuous Event Photo Wall */}
+          {(timeline === 'All' || timeline === 'Past') && (
+            <FeatureBoundary feature="eventGallery" silent>
+              <ContinuousPhotoWall
+                photos={photoWallEntries}
+                isAdmin={isAdmin}
+                onOpenPhoto={(wallIndex) =>
+                  setGalleryTarget({
+                    eventId: '__photo-wall__',
+                    eventName: 'INNOVANTA Event Photo Wall',
+                    eventDate: 'Community Archive',
+                    initialIndex: wallIndex,
+                  })
+                }
+              />
+            </FeatureBoundary>
+          )}
+
+          {/* Section 4.3 — Past Events & Photo Archive */}
+          {(timeline === 'All' || timeline === 'Past') && (
+            <section id="past-events" className="events-section-block past-events-block">
+              <div className="events-subhead">
+                <div>
+                  <span className="eyebrow">Past Events &amp; Photo Archive</span>
+                  <h2 className="events-block-title">Past events and photos</h2>
+                </div>
+              </div>
+
+              <div className="past-events-list">
+                {past.map((item, idx) => {
+                  const mergedMedia = getMergedPastMedia(item, idx)
+                  const peopleTags = [...item.speakers, ...item.collaborators, ...item.communities]
+                  const hasColumns =
+                    item.highlights.length > 0 || peopleTags.length > 0 || item.outcomes.length > 0
+                  return (
+                    <motion.article
+                      key={item.id}
+                      className="ev-past-card"
+                      initial={{ opacity: 0, y: 16 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, amount: 0.08 }}
+                      transition={{ duration: 0.42, delay: Math.min(idx * 0.05, 0.2), ease: [0.16, 1, 0.3, 1] }}
+                    >
+                      <div className="ev-past-head">
+                        <div>
+                          <span className="eyebrow">
+                            {item.date} · {item.venue}
+                          </span>
+                          <h3>{item.name}</h3>
+                        </div>
+                        <div className="ev-past-head-meta">
+                          <span className="status completed">Completed</span>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="outline-button ev-past-manage-btn"
+                              onClick={() =>
+                                setGalleryTarget({
+                                  eventId: item.id,
+                                  eventName: item.name,
+                                  eventDate: item.date,
+                                })
+                              }
+                            >
+                              <Camera size={14} strokeWidth={1.6} /> Manage photos ({mergedMedia.length})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="ev-past-desc">{item.description}</p>
+
+                      {mergedMedia.length > 0 ? (
+                        <PastEventSlideshow
+                          eventName={item.name}
+                          media={mergedMedia}
+                          isAdmin={isAdmin}
+                          onOpenGallery={(initialIndex = 0) =>
+                            setGalleryTarget({
+                              eventId: item.id,
+                              eventName: item.name,
+                              eventDate: item.date,
+                              initialIndex,
+                            })
+                          }
+                        />
+                      ) : isAdmin ? (
+                        <div className="ev-gallery-empty-note">
+                          <Camera size={15} strokeWidth={1.5} />
+                          <span>No photos uploaded yet for this gathering.</span>
+                        </div>
+                      ) : null}
+
+                      {hasColumns && (
+                        <div className="ev-past-cols">
+                          {item.highlights.length > 0 && (
+                            <div className="past-col">
+                              <h4>Key highlights</h4>
+                              <ul>
+                                {item.highlights.map((h) => (
+                                  <li key={h}>{h}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {peopleTags.length > 0 && (
+                            <div className="past-col">
+                              <h4>
+                                <Users size={15} strokeWidth={1.5} /> Speakers and communities
+                              </h4>
+                              <div className="tag-group">
+                                {peopleTags.map((tag) => (
+                                  <span key={tag} className="meta-tag">
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {item.outcomes.length > 0 && (
+                            <div className="past-col">
+                              <h4>
+                                <Award size={15} strokeWidth={1.5} /> Achievements and outcomes
+                              </h4>
+                              <ul>
+                                {item.outcomes.map((o) => (
+                                  <li key={o}>{o}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </motion.article>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      </PageTitle>
 
       {/* Registration Modal */}
       <AnimatePresence>
@@ -1159,33 +1194,96 @@ export function EventsPage({
                   <span className="eyebrow">UPI payment · manual verification</span>
                   <h3>Complete your payment</h3>
                   <p className="modal-meta">{pendingPayment.eventName} · ₹{(pendingPayment.amountPaise / 100).toFixed(2)}</p>
-                  <p>Scan this QR using any UPI app, or pay to the UPI ID below. Enter the UPI transaction reference after completing payment.</p>
-                  <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--line, #ddd)', borderRadius: 14 }}>
+                  <p>Scan this QR using any UPI app, or pay to the official UPI ID below. Enter your 8–35 character UPI UTR / transaction reference after completing payment.</p>
+                  <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--border, #d9c7ad)', borderRadius: 14 }}>
                     <QRCodeSVG
-                      value={`upi://pay?pa=9226084811@ptyes&pn=INNOVANTA&am=${(pendingPayment.amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(pendingPayment.eventName)}&tr=${pendingPayment.id}`}
+                      value={buildUpiPaymentUri({
+                        upiId: OFFICIAL_EVENT_UPI_ID,
+                        payeeName: OFFICIAL_EVENT_PAYEE_NAME,
+                        amountInr: pendingPayment.amountPaise / 100,
+                        transactionNote: pendingPayment.eventName,
+                        transactionRef: pendingPayment.ticketCode,
+                      })}
                       size={220}
                       level="M"
                       includeMargin
                     />
-                    <strong>9226084811@ptyes</strong>
-                    <button type="button" className="outline-button" onClick={() => void navigator.clipboard.writeText('9226084811@ptyes')}>
-                      <Copy size={14} /> Copy UPI ID
+                    <strong>{OFFICIAL_EVENT_UPI_ID}</strong>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        void navigator.clipboard
+                          .writeText(OFFICIAL_EVENT_UPI_ID)
+                          .then(() => {
+                            setUpiCopied(true)
+                            window.setTimeout(() => setUpiCopied(false), 1800)
+                          })
+                          .catch(() => setRegistrationError(`Copy the UPI ID manually: ${OFFICIAL_EVENT_UPI_ID}`))
+                      }}
+                    >
+                      <Copy size={14} /> {upiCopied ? 'Copied UPI ID' : 'Copy UPI ID'}
                     </button>
                   </div>
                   {upiSubmitted ? (
-                    <p className="admin-request-notice" role="status">UPI reference submitted. Your registration is pending admin verification. Your entry pass will be valid only after payment is verified.</p>
+                    <div className="modal-pass-success">
+                      <p className="admin-request-notice" role="status">
+                        UPI reference <strong>{pendingPayment.submittedUtr}</strong> recorded for ticket{' '}
+                        <strong>{pendingPayment.ticketCode}</strong>. Status: <strong>Pending Admin Verification</strong>. Your entry pass becomes valid only after an organizer confirms the payment.
+                      </p>
+                      <button type="button" className="solid-button" onClick={closeRegistration}>
+                        Done
+                      </button>
+                    </div>
                   ) : (
                     <form onSubmit={(event) => {
                       event.preventDefault()
+                      if (upiSubmitting) return
+                      const validationError = validateUpiUtr(upiTransactionRef)
+                      if (validationError) {
+                        setRegistrationError(validationError)
+                        return
+                      }
                       setUpiSubmitting(true)
                       setRegistrationError('')
-                      void submitEventUpiReference({ registrationId: pendingPayment.id, email: pendingPayment.email, transactionRef: upiTransactionRef })
-                        .then(() => setUpiSubmitted(true))
-                        .catch((error: unknown) => setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.'))
+                      void submitEventUpiUtr({
+                        ticketCode: pendingPayment.ticketCode,
+                        email: pendingPayment.email,
+                        utr: upiTransactionRef,
+                        expectedAmountPaise: pendingPayment.amountPaise,
+                      })
+                        .then((receipt) => {
+                          setPendingPayment((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  amountPaise: receipt.amount_paise ?? prev.amountPaise,
+                                  submittedUtr: receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase(),
+                                }
+                              : prev,
+                          )
+                          setUpiSubmitted(true)
+                        })
+                        .catch((error: unknown) => {
+                          setUpiSubmitted(false)
+                          setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.')
+                        })
                         .finally(() => setUpiSubmitting(false))
                     }}>
                       <label>UPI transaction reference / UTR
-                        <input required minLength={8} maxLength={80} value={upiTransactionRef} onChange={(event) => setUpiTransactionRef(event.target.value)} placeholder="Enter transaction reference" />
+                        <input
+                          required
+                          minLength={8}
+                          maxLength={35}
+                          pattern="[A-Za-z0-9]{8,35}"
+                          value={upiTransactionRef}
+                          onChange={(event) => {
+                            setRegistrationError('')
+                            setUpiTransactionRef(event.target.value)
+                          }}
+                          placeholder="Enter 12-digit UTR or transaction reference"
+                          disabled={upiSubmitting}
+                        />
                       </label>
                       {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
                       <button type="submit" className="solid-button" disabled={upiSubmitting || !upiTransactionRef.trim()}>
@@ -1329,11 +1427,11 @@ export function EventsPage({
                 venue: event.venue,
               }))
             : upcoming.map((event) => ({
-                id: event.id,
-                name: event.name,
-                date: event.date,
-                venue: event.venue,
-              }))}
+              id: event.id,
+              name: event.name,
+              date: event.date,
+              venue: event.venue,
+            }))}
           attendees={attendees}
           loadError={attendeesError}
           onClose={() => setCheckInOpen(false)}

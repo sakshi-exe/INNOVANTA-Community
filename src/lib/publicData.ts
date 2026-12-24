@@ -12,6 +12,7 @@ import type {
   TablesInsert,
 } from './database.types'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
+import { validateUpiUtr } from './upiPayments'
 
 export interface EventCatalog {
   upcoming: UpcomingEvent[]
@@ -316,29 +317,63 @@ export async function createAdminEventRegistration(input: {
   return data
 }
 
-// SUBMIT MANUAL UPI TRANSACTION REFERENCE
-export async function submitEventUpiReference(input: {
-  registrationId: string
+// SUBMIT UPI UTR FOR MANUAL ADMIN VERIFICATION
+export async function submitEventUpiUtr(input: {
+  ticketCode: string
   email: string
-  transactionRef: string
+  utr: string
+  expectedAmountPaise?: number
 }) {
-  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_reference', {
-    p_registration_id: input.registrationId,
-    p_email: input.email,
-    p_transaction_ref: input.transactionRef,
+  const cleanEmail = input.email.trim().toLowerCase()
+  const cleanUtr = input.utr.trim().toUpperCase()
+  if (!input.ticketCode.trim()) {
+    throw new Error('Ticket reference is missing.')
+  }
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Registration email is required to verify ownership.')
+  }
+  const utrError = validateUpiUtr(cleanUtr)
+  if (utrError) {
+    throw new Error(utrError)
+  }
+  if (
+    input.expectedAmountPaise !== undefined &&
+    (!Number.isInteger(input.expectedAmountPaise) || input.expectedAmountPaise <= 0)
+  ) {
+    throw new Error('The event payment amount is invalid.')
+  }
+
+  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_utr', {
+    p_ticket_code: input.ticketCode.trim(),
+    p_email: cleanEmail,
+    p_utr: cleanUtr,
+    ...(input.expectedAmountPaise !== undefined
+      ? { p_expected_amount_paise: input.expectedAmountPaise }
+      : {}),
   })
-  throwAttendeeOperationError(error, 'UPI payment submission is unavailable until the latest Supabase migration is applied.')
-  if (!data) throw new Error('The server did not confirm your UPI reference.')
+  throwAttendeeOperationError(
+    error,
+    'UPI payment submission is unavailable because the payment migration has not been applied.',
+  )
+  if (!data || !data.upi_transaction_ref || data.payment_status !== 'payment_pending') {
+    throw new Error('The server did not confirm your UPI reference submission.')
+  }
   return data
 }
 
-// ADMIN REVIEW OF MANUAL UPI PAYMENT
+// ADMIN REVIEW OF UPI PAYMENT
 export async function reviewEventUpiPayment(registrationId: string, approve: boolean) {
-  const { data, error } = await getSupabaseClient().rpc('review_event_upi_payment', {
-    p_registration_id: registrationId,
-    p_approve: approve,
+  if (!registrationId.trim()) {
+    throw new Error('Registration ID is required for payment review.')
+  }
+  const { data, error } = await getSupabaseClient().rpc('verify_event_upi_payment', {
+    p_registration_id: registrationId.trim(),
+    p_action: approve ? 'approve' : 'reject',
   })
-  throwAttendeeOperationError(error, 'Payment review is unavailable until the latest Supabase migration is applied.')
+  throwAttendeeOperationError(
+    error,
+    'Payment review is unavailable. Apply the latest UPI payment migration before reviewing payments.',
+  )
   if (!data) throw new Error('The server did not confirm the payment review.')
   return data
 }
@@ -362,68 +397,6 @@ export async function checkInEventAttendee(ticketCode: string) {
   }
 
   return data
-}
-
-export async function submitEventUpiUtr(
-  ticketCode: string,
-  utr: string,
-  amountPaise: number,
-) {
-  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_utr', {
-    p_ticket_code: ticketCode,
-    p_utr: utr.trim(),
-    p_amount_paise: amountPaise,
-  })
-
-  if (error) {
-    // Non-fatal if RPC migration hasn't been applied yet; UTR is also stored on interest fallback
-    return null
-  }
-  return data
-}
-
-export async function verifyEventUpiPayment(
-  registrationId: string,
-  action: 'approve' | 'reject',
-  fallbackDetails?: { utr?: string; amountPaise?: number },
-) {
-  const supabase = getSupabaseClient()
-  const { data, error } = await supabase.rpc('verify_event_upi_payment', {
-    p_registration_id: registrationId,
-    p_action: action,
-  })
-
-  if (!error && data) {
-    return data
-  }
-
-  // Fallback to direct admin update on event_registrations if RPC isn't applied yet
-  const patch =
-    action === 'approve'
-      ? {
-          payment_status: 'paid' as const,
-          payment_provider: 'upi_qr',
-          paid_at: new Date().toISOString(),
-          ...(fallbackDetails?.utr ? { payment_id: fallbackDetails.utr } : {}),
-          ...(fallbackDetails?.amountPaise ? { amount_paise: fallbackDetails.amountPaise } : {}),
-        }
-      : {
-          payment_status: 'failed' as const,
-          paid_at: null,
-        }
-
-  const { data: updated, error: updateError } = await supabase
-    .from('event_registrations')
-    .update(patch)
-    .eq('id', registrationId)
-    .select('*')
-    .single()
-
-  if (updateError || !updated) {
-    throw new Error(updateError?.message || error?.message || 'Could not update payment status.')
-  }
-
-  return updated
 }
 
 // UPDATE ATTENDEE CHECK-IN STATUS
