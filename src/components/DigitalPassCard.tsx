@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CalendarDays, Check, Copy, MapPin, Printer } from 'lucide-react'
 import type { Attendee } from '../data/attendees'
+import { formatInrFromPaise } from '../lib/upiPayments'
 import { QrCodeSvg } from './QrCodeSvg'
 
 interface DigitalPassCardProps {
@@ -51,6 +52,19 @@ export function DigitalPassCard({ attendee, onDone }: DigitalPassCardProps) {
               <span className="pass-label">Ticket ID</span>
               <strong className="pass-ticket-code">{attendee.ticketCode}</strong>
             </div>
+            {attendee.paymentStatus && attendee.paymentStatus !== 'not_required' && (
+              <div>
+                <span className="pass-label">Payment</span>
+                <strong>
+                  {attendee.paymentStatus === 'paid'
+                    ? `Paid (${formatInrFromPaise(attendee.amountPaise)})`
+                    : attendee.paymentStatus === 'failed'
+                      ? 'Payment Rejected — Contact Organizer'
+                      : `Verification Pending (${formatInrFromPaise(attendee.amountPaise)})`}
+                </strong>
+                {attendee.paymentId && <small>UTR: {attendee.paymentId}</small>}
+              </div>
+            )}
             <div className="pass-event-meta">
               <span>
                 <CalendarDays size={13} strokeWidth={1.5} /> {attendee.eventDate}
