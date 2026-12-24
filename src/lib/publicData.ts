@@ -372,66 +372,19 @@ export async function checkInEventAttendee(ticketCode: string) {
   return data
 }
 
-export async function submitEventUpiUtr(
-  ticketCode: string,
-  utr: string,
-  amountPaise: number,
-) {
-  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_utr', {
-    p_ticket_code: ticketCode,
-    p_utr: utr.trim(),
-    p_amount_paise: amountPaise,
-  })
-
-  if (error) {
-    // Non-fatal if RPC migration hasn't been applied yet; UTR is also stored on interest fallback
-    return null
-  }
-  return data
-}
-
 export async function verifyEventUpiPayment(
   registrationId: string,
   action: 'approve' | 'reject',
-  fallbackDetails?: { utr?: string; amountPaise?: number },
+  _fallbackDetails?: { utr?: string; amountPaise?: number },
 ) {
-  const supabase = getSupabaseClient()
-  const { data, error } = await supabase.rpc('verify_event_upi_payment', {
+  const { data, error } = await getSupabaseClient().rpc('verify_event_upi_payment', {
     p_registration_id: registrationId,
     p_action: action,
   })
 
-  if (!error && data) {
-    return data
-  }
-
-  // Fallback to direct admin update on event_registrations if RPC isn't applied yet
-  const patch =
-    action === 'approve'
-      ? {
-          payment_status: 'paid' as const,
-          payment_provider: 'upi_qr',
-          paid_at: new Date().toISOString(),
-          ...(fallbackDetails?.utr ? { payment_id: fallbackDetails.utr } : {}),
-          ...(fallbackDetails?.amountPaise ? { amount_paise: fallbackDetails.amountPaise } : {}),
-        }
-      : {
-          payment_status: 'failed' as const,
-          paid_at: null,
-        }
-
-  const { data: updated, error: updateError } = await supabase
-    .from('event_registrations')
-    .update(patch)
-    .eq('id', registrationId)
-    .select('*')
-    .single()
-
-  if (updateError || !updated) {
-    throw new Error(updateError?.message || error?.message || 'Could not update payment status.')
-  }
-
-  return updated
+  throwAttendeeOperationError(error, 'Payment verification is unavailable. Apply the UPI payment migration before reviewing payments.')
+  if (!data) throw new Error('The server did not confirm the payment review.')
+  return data
 }
 
 // UPDATE ATTENDEE CHECK-IN STATUS
