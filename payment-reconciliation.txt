@@ -1,0 +1,765 @@
+===== PUBLIC DATA PAYMENT FUNCTIONS =====
+312-  if (!data) {
+313-    throw new Error('Supabase did not return the saved attendee record.')
+314-  }
+315-
+316-  return data
+317-}
+318-
+319-// SUBMIT MANUAL UPI TRANSACTION REFERENCE
+320:export async function submitEventUpiReference(input: {
+321-  registrationId: string
+322-  email: string
+323-  transactionRef: string
+324-}) {
+325-  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_reference', {
+326-    p_registration_id: input.registrationId,
+327-    p_email: input.email,
+328-    p_transaction_ref: input.transactionRef,
+329-  })
+330-  throwAttendeeOperationError(error, 'UPI payment submission is unavailable until the latest Supabase migration is applied.')
+331-  if (!data) throw new Error('The server did not confirm your UPI reference.')
+332-  return data
+333-}
+334-
+335-// ADMIN REVIEW OF MANUAL UPI PAYMENT
+336:export async function reviewEventUpiPayment(registrationId: string, approve: boolean) {
+337-  const { data, error } = await getSupabaseClient().rpc('review_event_upi_payment', {
+338-    p_registration_id: registrationId,
+339-    p_approve: approve,
+340-  })
+341-  throwAttendeeOperationError(error, 'Payment review is unavailable until the latest Supabase migration is applied.')
+342-  if (!data) throw new Error('The server did not confirm the payment review.')
+343-  return data
+344-}
+345-
+346-// CHECK IN EVENT ATTENDEE
+347-export async function checkInEventAttendee(ticketCode: string) {
+348-  const { data, error } = await getSupabaseClient().rpc(
+349-    'check_in_event_attendee',
+350-    {
+351-      p_ticket_code: ticketCode,
+352-    },
+353-  )
+354-
+355-  throwAttendeeOperationError(
+356-    error,
+357-    'Event check-in is unavailable because attendee storage has not been enabled in Supabase.',
+358-  )
+359-
+360-  if (!data) {
+361-    throw new Error('The server did not confirm attendee check-in.')
+362-  }
+363-
+364-  return data
+365-}
+366-
+367:export async function submitEventUpiUtr(
+368-  ticketCode: string,
+369-  utr: string,
+370-  amountPaise: number,
+371-) {
+372-  const { data, error } = await getSupabaseClient().rpc('submit_event_upi_utr', {
+373-    p_ticket_code: ticketCode,
+374-    p_utr: utr.trim(),
+375-    p_amount_paise: amountPaise,
+376-  })
+377-
+378-  if (error) {
+379-    // Non-fatal if RPC migration hasn't been applied yet; UTR is also stored on interest fallback
+380-    return null
+381-  }
+382-  return data
+383-}
+384-
+385:export async function verifyEventUpiPayment(
+386-  registrationId: string,
+387-  action: 'approve' | 'reject',
+388-  fallbackDetails?: { utr?: string; amountPaise?: number },
+389-) {
+390-  const supabase = getSupabaseClient()
+391-  const { data, error } = await supabase.rpc('verify_event_upi_payment', {
+392-    p_registration_id: registrationId,
+393-    p_action: action,
+394-  })
+395-
+396-  if (!error && data) {
+397-    return data
+398-  }
+399-
+400-  // Fallback to direct admin update on event_registrations if RPC isn't applied yet
+401-  const patch =
+402-    action === 'approve'
+403-      ? {
+404-          payment_status: 'paid' as const,
+405-          payment_provider: 'upi_qr',
+406-          paid_at: new Date().toISOString(),
+407-          ...(fallbackDetails?.utr ? { payment_id: fallbackDetails.utr } : {}),
+408-          ...(fallbackDetails?.amountPaise ? { amount_paise: fallbackDetails.amountPaise } : {}),
+409-        }
+410-      : {
+411-          payment_status: 'failed' as const,
+412-          paid_at: null,
+413-        }
+414-
+415-  const { data: updated, error: updateError } = await supabase
+416-    .from('event_registrations')
+417-    .update(patch)
+418-    .eq('id', registrationId)
+419-    .select('*')
+420-    .single()
+421-
+422-  if (updateError || !updated) {
+423-    throw new Error(updateError?.message || error?.message || 'Could not update payment status.')
+424-  }
+425-
+426-  return updated
+427-}
+428-
+429-// UPDATE ATTENDEE CHECK-IN STATUS
+430-export async function setEventAttendeeCheckIn(
+===== EVENTS PAGE PAYMENT FLOW =====
+35-  type PastEventHighlight,
+36-  type RegistrationStatus,
+37-  type UpcomingEvent,
+38-} from '../data/events'
+39-import { isValidImageUrl, probeImageLoad, uploadEventImage } from '../lib/imageUpload'
+40-import {
+41-  checkInEventAttendee,
+42-  createAdminEventRegistration,
+43-  fetchEventRegistrations,
+44-  fetchPublicEvents,
+45-  registerEventAttendee,
+46-  saveEventMedia,
+47-  saveEventPoster,
+48-  setEventAttendeeCheckIn,
+49-<<<<<<< HEAD
+50:  submitEventUpiReference,
+51-  reviewEventUpiPayment,
+52-=======
+53-  submitEventUpiUtr,
+54->>>>>>> origin/main
+55-} from '../lib/publicData'
+56-import { fetchAdminEvents } from '../lib/adminData'
+57-import {
+58-  fetchDriveGalleryItems,
+59-  getConfiguredDriveGalleryUrl,
+60-  matchDriveItemsToEvent,
+61-  mergeEventMedia,
+62-  type DriveGalleryItem,
+63-} from '../lib/driveGallery'
+64-import { fetchSiteSetting, SITE_SETTINGS_UPDATED_EVENT } from '../lib/siteSettings'
+65-import {
+66-  buildUpiPaymentUri,
+67-  defaultUpiPaymentConfig,
+68-  validateUpiUtr,
+69-  type EventFeesMap,
+70-  type UpiPaymentConfig,
+71-} from '../lib/upiPayments'
+72-import { isSupabaseConfigured } from '../lib/supabase'
+73-import { useAuth } from '../auth/AuthProvider'
+74-import { CheckInDesk } from './CheckInDesk'
+75-import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
+76-import { DigitalPassCard } from './DigitalPassCard'
+77-import { EventAdminDrawer } from './EventAdminDrawer'
+78-import { EventCalendar } from './EventCalendar'
+79-import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
+80-import { FeatureBoundary } from './FeatureBoundary'
+81-import { PastEventSlideshow } from './PastEventSlideshow'
+82-import { QrCodeSvg } from './QrCodeSvg'
+83-import { TurnstileChallenge } from './TurnstileChallenge'
+84-import { UpcomingEventShowcase } from './UpcomingEventShowcase'
+85-import { resolveAdminAccess } from '../auth/identity'
+--
+137-    try {
+138-      const saved = localStorage.getItem(PAST_STORAGE_KEY)
+139-      if (saved) {
+140-        const parsed = JSON.parse(saved) as PastEventHighlight[]
+141-        if (Array.isArray(parsed)) return parsed
+142-      }
+143-    } catch {
+144-      // ignore storage errors
+145-    }
+146-    return defaultPastEvents
+147-  })
+148-  const [timeline, setTimeline] = useState<TimelineFilter>('All')
+149-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
+150-  const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
+151-  const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
+152:  const [pendingPayment, setPendingPayment] = useState<{ id: string; email: string; amountPaise: number; eventName: string } | null>(null)
+153:  const [upiTransactionRef, setUpiTransactionRef] = useState('')
+154:  const [upiSubmitted, setUpiSubmitted] = useState(false)
+155-  const [upiSubmitting, setUpiSubmitting] = useState(false)
+156-  const [regName, setRegName] = useState('')
+157-  const [regEmail, setRegEmail] = useState('')
+158-  const [regInterest, setRegInterest] = useState('')
+159-  const [regPhone, setRegPhone] = useState('')
+160-  const [regCollege, setRegCollege] = useState('')
+161-  const [regCity, setRegCity] = useState('')
+162-  const [regCourse, setRegCourse] = useState('')
+163-  const [regYear, setRegYear] = useState('')
+164-  const [regLinkedIn, setRegLinkedIn] = useState('')
+165-  const [regReferral, setRegReferral] = useState('')
+166-  const [registrationError, setRegistrationError] = useState('')
+167-  const [registering, setRegistering] = useState(false)
+168-  const [turnstileToken, setTurnstileToken] = useState('')
+169-  const [turnstileError, setTurnstileError] = useState('')
+170-  const [turnstileResetKey, setTurnstileResetKey] = useState(0)
+171-  const [dataError, setDataError] = useState('')
+172-  const [attendees, setAttendees] = useState<Attendee[]>(() => {
+173-    if (supabaseEnabled) return []
+174-    try {
+175-      const saved = localStorage.getItem(ATTENDEES_STORAGE_KEY)
+176-      if (saved) {
+177-        const parsed = JSON.parse(saved) as Attendee[]
+178-        if (Array.isArray(parsed)) return parsed
+179-      }
+180-    } catch {
+181-      // ignore storage errors
+182-    }
+183-    return defaultAttendees
+184-  })
+185-  const [checkInOpen, setCheckInOpen] = useState(false)
+186-  const [attendeesError, setAttendeesError] = useState('')
+187-  const [adminEvents, setAdminEvents] = useState<Awaited<ReturnType<typeof fetchAdminEvents>>>([])
+188-  const [adminEventsError, setAdminEventsError] = useState('')
+189-  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
+--
+383-        ? buildUpiPaymentUri({
+384-            upiId,
+385-            payeeName,
+386-            amountInr: feeInr,
+387-            transactionNote: eventItem.name,
+388-          })
+389-        : ''
+390-    return { feeInr, upiId, payeeName, upiUri }
+391-  }
+392-
+393-  const closeRegistration = () => {
+394-    setSelectedEvent(null)
+395-    setIssuedPass(null)
+396-    setPendingPayment(null)
+397-    setUpiTransactionRef('')
+398:    setUpiSubmitted(false)
+399-    setRegistrationError('')
+400-    setRegUtr('')
+401-    setTurnstileToken('')
+402-    setTurnstileError('')
+403-    setTurnstileResetKey((current) => current + 1)
+404-  }
+405-
+406-  const handleRegistration = async (event: React.FormEvent<HTMLFormElement>) => {
+407-    event.preventDefault()
+408-    if (!selectedEvent) return
+409-
+410-    const paymentInfo = getEventPaymentInfo(selectedEvent)
+411-    const requiresUpiPayment = paymentInfo.feeInr > 0 && Boolean(paymentInfo.upiId)
+412-    if (requiresUpiPayment) {
+413-      const utrError = validateUpiUtr(regUtr)
+414-      if (utrError) {
+415-        setRegistrationError(utrError)
+416-        return
+417-      }
+418-    }
+419-
+420-    if (supabaseEnabled && !turnstileToken) {
+421-      setTurnstileError('Complete the security verification before registering.')
+422-      return
+423-    }
+424-
+425-    setRegistering(true)
+426-    setRegistrationError('')
+427-    setTurnstileError('')
+428-    try {
+429-      const cleanUtr = regUtr.trim()
+430-      const utrTag = requiresUpiPayment ? `[UPI UTR: ${cleanUtr} | ₹${paymentInfo.feeInr}]` : ''
+431-      const combinedInterest = utrTag
+432-        ? [regInterest.trim(), utrTag].filter(Boolean).join(' ').slice(0, 500)
+433-        : regInterest.trim()
+--
+1369-              aria-label={`Register for ${selectedEvent.name}`}
+1370-              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+1371-              animate={{ opacity: 1, y: 0, scale: 1 }}
+1372-              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+1373-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+1374-              onClick={(e) => e.stopPropagation()}
+1375-            >
+1376-              <button
+1377-                className="modal-close"
+1378-                type="button"
+1379-                onClick={closeRegistration}
+1380-                aria-label="Close modal"
+1381-              >
+1382-                <X size={16} strokeWidth={1.5} />
+1383-              </button>
+1384:              {pendingPayment ? (
+1385-                <div className="modal-form">
+1386-                  <span className="eyebrow">UPI payment · manual verification</span>
+1387-                  <h3>Complete your payment</h3>
+1388:                  <p className="modal-meta">{pendingPayment.eventName} · ₹{(pendingPayment.amountPaise / 100).toFixed(2)}</p>
+1389-                  <p>Scan this QR using any UPI app, or pay to the UPI ID below. Enter the UPI transaction reference after completing payment.</p>
+1390-                  <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--line, #ddd)', borderRadius: 14 }}>
+1391-                    <QRCodeSVG
+1392:                      value={`upi://pay?pa=9226084811@ptyes&pn=INNOVANTA&am=${(pendingPayment.amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(pendingPayment.eventName)}&tr=${pendingPayment.id}`}
+1393-                      size={220}
+1394-                      level="M"
+1395-                      includeMargin
+1396-                    />
+1397-                    <strong>9226084811@ptyes</strong>
+1398-                    <button type="button" className="outline-button" onClick={() => void navigator.clipboard.writeText('9226084811@ptyes')}>
+1399-                      <Copy size={14} /> Copy UPI ID
+1400-                    </button>
+1401-                  </div>
+1402-                  {upiSubmitted ? (
+1403-                    <p className="admin-request-notice" role="status">UPI reference submitted. Your registration is pending admin verification. Your entry pass will be valid only after payment is verified.</p>
+1404-                  ) : (
+1405-                    <form onSubmit={(event) => {
+1406-                      event.preventDefault()
+1407-                      setUpiSubmitting(true)
+1408-                      setRegistrationError('')
+1409:                      void submitEventUpiReference({ registrationId: pendingPayment.id, email: pendingPayment.email, transactionRef: upiTransactionRef })
+1410:                        .then(() => setUpiSubmitted(true))
+1411-                        .catch((error: unknown) => setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.'))
+1412-                        .finally(() => setUpiSubmitting(false))
+1413-                    }}>
+1414-                      <label>UPI transaction reference / UTR
+1415:                        <input required minLength={8} maxLength={80} value={upiTransactionRef} onChange={(event) => setUpiTransactionRef(event.target.value)} placeholder="Enter transaction reference" />
+1416-                      </label>
+1417-                      {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
+1418:                      <button type="submit" className="solid-button" disabled={upiSubmitting || !upiTransactionRef.trim()}>
+1419-                        {upiSubmitting ? 'Submitting…' : 'Submit payment reference'}
+1420-                      </button>
+1421-                    </form>
+1422-                  )}
+1423-                </div>
+1424-              ) : issuedPass ? (
+1425-                <DigitalPassCard
+1426-                  attendee={issuedPass}
+1427-                  onDone={() => {
+1428-                    closeRegistration()
+1429-                  }}
+1430-                />
+1431-              ) : (
+1432-                <form className="modal-form" onSubmit={(event) => void handleRegistration(event)}>
+1433-                  <span className="eyebrow">
+1434-                    Official registration · {selectedEvent.format}
+1435-                  </span>
+1436-                  <h3>{selectedEvent.name}</h3>
+1437-                  <p className="modal-meta">
+1438-                    {selectedEvent.date} · {selectedEvent.time}
+1439-                  </p>
+1440-                  {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
+1441-                  <label>
+1442-                    Full name
+1443-                    <input
+1444-                      required
+1445-                      maxLength={120}
+1446-                      autoComplete="name"
+1447-                      placeholder="Your name"
+1448-                      value={regName}
+1449-                      onChange={(e) => setRegName(e.target.value)}
+1450-                    />
+1451-                  </label>
+1452-                  <label>
+1453-                    Email address
+===== ADMIN PAYMENT HANDLER =====
+    if (supabaseReady && target?.id) {
+      void deleteNewsletterSubscriberFromSupabase(target.id).catch(() => {})
+    }
+    notify(`Removed subscriber ${email}`, 'Club', `Deleted subscriber: ${email}`)
+  }
+
+  const removeAuditEntry = (id: string) => {
+    const next = saveAuditLog(auditLog.filter((entry) => entry.id !== id))
+    setAuditLog(next)
+  }
+
+  const clearAuditHistory = () => {
+    if (!window.confirm(`Clear all ${auditLog.length} admin activity log entries?`)) return
+    const next = saveAuditLog([])
+    setAuditLog(next)
+  }
+
+  const handleReviewPayment = async (attendeeId: string, approve: boolean): Promise<Attendee> => {
+    if (!supabaseReady) {
+      throw new Error('Payment verification requires the connected Supabase database.')
+    }
+
+    await reviewEventUpiPayment(attendeeId, approve)
+    const catalog = await loadAllPublicFromSupabase()
+    if (!catalog) {
+      throw new Error('Payment was reviewed, but the attendee list could not be refreshed. Reload the Check-In desk.')
+    }
+
+    setAttendees(catalog.attendees)
+    const updated = catalog.attendees.find((attendee) => attendee.id === attendeeId)
+    if (!updated) {
+      throw new Error('Payment was reviewed, but the updated attendee could not be found.')
+    }
+
+    notify(
+      approve ? `Payment verified for ${updated.name}` : `Payment rejected for ${updated.name}`,
+      'Check-In',
+      `UPI payment ${approve ? 'approved' : 'rejected'} for ${updated.name} (${updated.ticketCode})`,
+    )
+    return updated
+  }
+
+  const handleCheckInByCode = async (code: string): Promise<Attendee> => {
+    const clean = code.trim().toUpperCase()
+    const match = attendees.find((a) => a.ticketCode.toUpperCase() === clean)
+    if (!match) throw new Error(`No pass found for ${clean}`)
+    if (match.status === 'CHECKED_IN') return match
+    const updated = { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
+    const next = attendees.map((a) =>
+      a.id === match.id ? updated : a,
+    )
+===== ADMIN PAYMENT UI =====
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CollapsiblePanel>
+                  </div>
+                )
+              })()}
+            </>
+          )}
+
+          {tab === 'checkin' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">DOOR OPERATIONS</span>
+                  <h1>Live Check-In Desk &amp; Passes</h1>
+                </div>
+                <button type="button" className="solid-button" onClick={() => setCheckInModalOpen(true)}>
+                  <QrCode size={15} /> Open full Check-In Desk
+                </button>
+              </div>
+              <div className="studio-panel">
+                <div className="studio-item-list">
+                  {attendees.map((att) => (
+                    <div key={att.id} className="studio-item-row">
+                      <div>
+                        <strong>
+                          {att.name} <span className="ticket-pill">{att.ticketCode}</span>
+                          {att.paymentStatus && att.paymentStatus !== 'not_required' && (
+                            <span className="ticket-pill">
+                              {att.paymentStatus === 'paid'
+                                ? `Paid ${formatInrFromPaise(att.amountPaise)}`
+                                : att.paymentStatus === 'failed'
+                                  ? 'Payment Rejected'
+                                  : `UTR: ${att.paymentId || 'Pending'}`}
+                            </span>
+                          )}
+                        </strong>
+                        <small>{att.email} · {att.eventName}</small>
+                      </div>
+                      <div className="studio-item-actions">
+                        {att.paymentStatus === 'payment_pending' && (
+                          <>
+                            <button
+                              type="button"
+                              className="solid-button"
+                              disabled={verifyingPaymentId === att.id}
+                              onClick={() => {
+                                setVerifyingPaymentId(att.id)
+                                void verifyEventUpiPayment(att.id, 'approve', {
+                                  utr: att.paymentId,
+                                  amountPaise: att.amountPaise,
+                                })
+                                  .then(() => {
+                                    setAttendees((prev) =>
+                                      prev.map((item) =>
+                                        item.id === att.id ? { ...item, paymentStatus: 'paid' } : item,
+                                      ),
+                                    )
+                                    notify(`Approved payment for ${att.name}`, 'Check-In', `Verified UPI UTR ${att.paymentId ?? ''}`)
+                                  })
+                                  .catch((err) => setToast(err instanceof Error ? err.message : 'Payment approval failed.'))
+                                  .finally(() => setVerifyingPaymentId(null))
+                              }}
+                            >
+                              Approve Paid
+                            </button>
+                            <button
+                              type="button"
+                              className="outline-button"
+                              disabled={verifyingPaymentId === att.id}
+                              onClick={() => {
+                                setVerifyingPaymentId(att.id)
+                                void verifyEventUpiPayment(att.id, 'reject')
+                                  .then(() => {
+                                    setAttendees((prev) =>
+                                      prev.map((item) =>
+                                        item.id === att.id ? { ...item, paymentStatus: 'failed' } : item,
+                                      ),
+                                    )
+                                    notify(`Rejected payment for ${att.name}`, 'Check-In', `Rejected UPI UTR ${att.paymentId ?? ''}`)
+                                  })
+                                  .catch((err) => setToast(err instanceof Error ? err.message : 'Payment rejection failed.'))
+                                  .finally(() => setVerifyingPaymentId(null))
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {att.status === 'CHECKED_IN' && (
+                          <button
+                            type="button"
+                            className="outline-button"
+                            onClick={() => {
+                              const url = `${window.location.origin}/verify?uid=${encodeURIComponent(att.ticketCode)}`
+                              void navigator.clipboard
+                                .writeText(url)
+                                .then(() => notify(`Copied certificate link for ${att.name}`, 'Check-In', `Issued certificate link: ${att.name}`))
+                                .catch(() => setToast(url))
+                            }}
+                          >
+                            <Award size={14} /> Cert Link
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
+                          onClick={() => void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN')}
+                        >
+                          {att.status === 'CHECKED_IN' ? 'Checked in (Undo)' : 'Check in'}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Delete attendee ${att.name}`}
+                          onClick={() => removeAttendee(att.id, att.name)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+===== DATABASE PAYMENT TYPES =====
+5-  | null
+6-  | { [key: string]: Json | undefined }
+7-  | Json[]
+8-
+9-export type AppRole = 'member' | 'admin'
+10-export type ContentStatus = 'draft' | 'published' | 'archived'
+11-export type EventRegistrationStatus = 'open' | 'closed' | 'coming_soon' | 'completed'
+12-export type EventAttendeeStatus = 'confirmed' | 'checked_in' | 'cancelled'
+13:export type EventPaymentStatus = 'not_required' | 'payment_pending' | 'paid' | 'failed' | 'refunded'
+14-export type ApplicationStatus =
+15-  | 'submitted'
+16-  | 'under_review'
+17-  | 'accepted'
+18-  | 'rejected'
+19-  | 'withdrawn'
+20-export type EnquiryStatus = 'new' | 'in_progress' | 'resolved' | 'archived'
+21-export type CommunityMemberStatus = 'Active' | 'Onboarding' | 'Alumni'
+22-
+23-export type CommunityTeamRecord = {
+24-  id: string
+25-  title: string
+26-  description: string
+27-  sort_order: number
+28-  created_at: string
+29-  updated_at: string
+30-}
+31-
+32-export type CommunityMemberRecord = {
+33-  id: string
+34-  name: string
+35-  email: string
+36-  department: string
+37-  designation: string
+38-  is_leader: boolean
+--
+56-  department: string
+57-  designation: string
+58-  is_leader: boolean
+59-  leadership_role: string | null
+60-  status: CommunityMemberStatus
+61-  photo_url: string | null
+62-}
+63-
+64:export type EventRegistrationRecord = {
+65-  id: string
+66-  event_id: string
+67-  attendee_name: string
+68-  attendee_email: string
+69-  interest: string | null
+70-  attendee_phone: string | null
+71-  college: string | null
+72-  city: string | null
+73-  course: string | null
+74-  academic_year: string | null
+75-  linkedin_url: string | null
+76-  referral_source: string | null
+77-  ticket_code: string
+78-  status: EventAttendeeStatus
+79:  payment_status: EventPaymentStatus
+80-  payment_provider: string | null
+81-  payment_order_id: string | null
+82-  payment_id: string | null
+83:  upi_transaction_ref: string | null
+84-  payment_submitted_at: string | null
+85-  payment_reviewed_at: string | null
+86-  payment_reviewed_by: string | null
+87-  amount_paise: number | null
+88-  currency: string
+89-  paid_at: string | null
+90-  registered_at: string
+91-  checked_in_at: string | null
+92-  checked_in_by: string | null
+93-}
+94-
+95-type Table<Row, Insert, Update> = {
+96-  Row: Row
+97-  Insert: Insert
+98-  Update: Update
+99-  Relationships: []
+100-}
+101-
+102-export interface Database {
+103-  public: {
+104-    Tables: {
+105-      profiles: Table<
+106-        {
+107-          id: string
+108-          email: string
+--
+213-          speakers?: string[]
+214-          collaborators?: string[]
+215-          communities?: string[]
+216-          outcomes?: string[]
+217-          updated_at?: string
+218-        }
+219-      >
+220-      event_registrations: Table<
+221:        EventRegistrationRecord,
+222-        {
+223-          id?: string
+224-          event_id: string
+225-          attendee_name: string
+226-          attendee_email: string
+227-          attendee_phone?: string | null
+228-          college?: string | null
+229-          city?: string | null
+230-          course?: string | null
+231-          academic_year?: string | null
+232-          linkedin_url?: string | null
+233-          interest?: string | null
+234-          referral_source?: string | null
+235-          ticket_code?: string
+236-          status?: EventAttendeeStatus
+237:          payment_status?: EventPaymentStatus
+238-          payment_provider?: string | null
+239-          payment_order_id?: string | null
+240-          payment_id?: string | null
+241:          upi_transaction_ref?: string | null
+242-          payment_submitted_at?: string | null
+243-          payment_reviewed_at?: string | null
+244-          payment_reviewed_by?: string | null
+245-          amount_paise?: number | null
+246-          currency?: string
+247-          paid_at?: string | null
+248-          registered_at?: string
+249-          checked_in_at?: string | null
+250-          checked_in_by?: string | null
+251-        },
+252-        {
+253-          attendee_name?: string
+254-          attendee_email?: string
+255-          attendee_phone?: string | null
+256-          college?: string | null
+257-          city?: string | null
+258-          course?: string | null
+259-          academic_year?: string | null
+260-          linkedin_url?: string | null
+261-          interest?: string | null
+262-          referral_source?: string | null
+263-          status?: EventAttendeeStatus
+264:          payment_status?: EventPaymentStatus
+265-          payment_provider?: string | null
+266-          payment_order_id?: string | null
+267-          payment_id?: string | null
+268:          upi_transaction_ref?: string | null
+269-          payment_submitted_at?: string | null
+270-          payment_reviewed_at?: string | null
+271-          payment_reviewed_by?: string | null
+272-          amount_paise?: number | null
+273-          currency?: string
+274-          paid_at?: string | null
+275-          checked_in_at?: string | null
+276-          checked_in_by?: string | null
+277-        }
+278-      >
+279-      projects: Table<
+280-        {
+281-          id: string
+282-          title: string
+283-          description: string
+284-          category: string
+285-          technologies: string
+286-          project_url: string | null
+287-          visual_url: string | null
+288-          featured: boolean
+289-          status: ContentStatus
+290-          created_by: string | null
+291-          created_at: string
+292-          updated_at: string
+293-        },
+--
+664-        Returns: undefined
+665-      }
+666-      delete_community_team: {
+667-        Args: { p_team_id: string; p_reassign_to?: string | null }
+668-        Returns: undefined
+669-      }
+670-      register_for_event: {
+671-        Args: { p_event_id: string; p_name: string; p_email: string; p_interest?: string | null }
+672:        Returns: EventRegistrationRecord
+673-      }
+674-      check_in_event_attendee: {
+675-        Args: { p_ticket_code: string }
+676:        Returns: EventRegistrationRecord
+677-      }
+678-      submit_event_upi_reference: {
+679-        Args: { p_registration_id: string; p_email: string; p_transaction_ref: string }
+680:        Returns: EventRegistrationRecord
+681-      }
+682-      review_event_upi_payment: {
+683-        Args: { p_registration_id: string; p_approve: boolean }
+684:        Returns: EventRegistrationRecord
+685-      }
+686-      set_event_attendee_check_in: {
+687-        Args: { p_registration_id: string; p_checked_in: boolean }
+688:        Returns: EventRegistrationRecord
+689-      }
+690-      submit_event_upi_utr: {
+691-        Args: { p_ticket_code: string; p_utr: string; p_amount_paise: number }
+692:        Returns: EventRegistrationRecord
+693-      }
+694-      verify_event_upi_payment: {
+695-        Args: { p_registration_id: string; p_action: string }
+696:        Returns: EventRegistrationRecord
+697-      }
+698-    }
+699-    Enums: {
+700-      app_role: AppRole
+701-      content_status: ContentStatus
+702-      event_registration_status: EventRegistrationStatus
+703-      event_attendee_status: EventAttendeeStatus
+704-      application_status: ApplicationStatus
+705-      enquiry_status: EnquiryStatus
+706-    }
+707-    CompositeTypes: Record<string, never>
+708-  }
+709-}
+710-
+711-export type Tables<T extends keyof Database['public']['Tables']> =
+712-  Database['public']['Tables'][T]['Row']
+713-
+714-export type TablesInsert<T extends keyof Database['public']['Tables']> =
+715-  Database['public']['Tables'][T]['Insert']
+716-
+717-export type TablesUpdate<T extends keyof Database['public']['Tables']> =
+718-  Database['public']['Tables'][T]['Update']

@@ -1,0 +1,205 @@
+===== ADMIN PAYMENT UI REFERENCES =====
+133-  updateCollaborationEnquiryStatusInSupabase,
+134-  updateContactEnquiryStatusInSupabase,
+135-  updateEventStatusInSupabase,
+136-  updateOpportunityStatusInSupabase,
+137-  updateProjectStatusInSupabase,
+138-} from '../../lib/adminSync'
+139-import type { EnquiryStatus, Tables } from '../../lib/database.types'
+140-<<<<<<< HEAD
+141:import { reviewEventUpiPayment, saveEventMedia } from '../../lib/publicData'
+142-=======
+143:import { saveEventMedia, verifyEventUpiPayment } from '../../lib/publicData'
+144-import {
+145-  defaultUpiPaymentConfig,
+146-  formatInrFromPaise,
+147-  type EventFeesMap,
+148-  type UpiPaymentConfig,
+149-} from '../../lib/upiPayments'
+150->>>>>>> origin/main
+151-import {
+--
+1219-  }
+1220-
+1221-  const clearAuditHistory = () => {
+1222-    if (!window.confirm(`Clear all ${auditLog.length} admin activity log entries?`)) return
+1223-    const next = saveAuditLog([])
+1224-    setAuditLog(next)
+1225-  }
+1226-
+1227:  const handleReviewPayment = async (attendeeId: string, approve: boolean): Promise<Attendee> => {
+1228-    if (!supabaseReady) {
+1229-      throw new Error('Payment verification requires the connected Supabase database.')
+1230-    }
+1231-
+1232:    await reviewEventUpiPayment(attendeeId, approve)
+1233-    const catalog = await loadAllPublicFromSupabase()
+1234-    if (!catalog) {
+1235-      throw new Error('Payment was reviewed, but the attendee list could not be refreshed. Reload the Check-In desk.')
+1236-    }
+1237-
+1238-    setAttendees(catalog.attendees)
+1239-    const updated = catalog.attendees.find((attendee) => attendee.id === attendeeId)
+1240-    if (!updated) {
+--
+3002-                        {att.paymentStatus === 'payment_pending' && (
+3003-                          <>
+3004-                            <button
+3005-                              type="button"
+3006-                              className="solid-button"
+3007-                              disabled={verifyingPaymentId === att.id}
+3008-                              onClick={() => {
+3009-                                setVerifyingPaymentId(att.id)
+3010:                                void verifyEventUpiPayment(att.id, 'approve', {
+3011-                                  utr: att.paymentId,
+3012-                                  amountPaise: att.amountPaise,
+3013-                                })
+3014-                                  .then(() => {
+3015-                                    setAttendees((prev) =>
+3016-                                      prev.map((item) =>
+3017-                                        item.id === att.id ? { ...item, paymentStatus: 'paid' } : item,
+3018-                                      ),
+--
+3026-                              Approve Paid
+3027-                            </button>
+3028-                            <button
+3029-                              type="button"
+3030-                              className="outline-button"
+3031-                              disabled={verifyingPaymentId === att.id}
+3032-                              onClick={() => {
+3033-                                setVerifyingPaymentId(att.id)
+3034:                                void verifyEventUpiPayment(att.id, 'reject')
+3035-                                  .then(() => {
+3036-                                    setAttendees((prev) =>
+3037-                                      prev.map((item) =>
+3038-                                        item.id === att.id ? { ...item, paymentStatus: 'failed' } : item,
+3039-                                      ),
+3040-                                    )
+3041-                                    notify(`Rejected payment for ${att.name}`, 'Check-In', `Rejected UPI UTR ${att.paymentId ?? ''}`)
+3042-                                  })
+--
+3090-                events={upcoming.map((event) => ({
+3091-                  id: event.id,
+3092-                  name: event.name,
+3093-                  date: event.date,
+3094-                  venue: event.venue,
+3095-                }))}
+3096-                onToggleCheckIn={handleToggleCheckIn}
+3097-                onCheckInByCode={handleCheckInByCode}
+3098:                onReviewPayment={handleReviewPayment}
+3099-                onAddAttendee={handleAddAttendee}
+3100-              />
+3101-            </>
+3102-          )}
+3103-
+3104-          {tab === 'projects' && (
+3105-            <>
+3106-              <div className="admin-page-heading">
+===== CHECK-IN DESK PROPS =====
+176-  clearSiteErrors,
+177-  formatDiagnosticsReport,
+178-  runSiteHealthChecks,
+179-  useSiteErrors,
+180-  type HealthCheckResult,
+181-} from '../../lib/siteDiagnostics'
+182-import { sanitizeHttpUrl } from '../../lib/formSecurity'
+183-import { useAuth } from '../../auth/AuthProvider'
+184-import { resolveAdminAccess } from '../../auth/identity'
+185-import { BrandLogo } from '../BrandLogo'
+186:import { CheckInDesk } from '../CheckInDesk'
+187-import './admin.css'
+188-
+189-type StudioTab =
+190-  | 'overview'
+191-  | 'notices'
+192-  | 'events'
+193-  | 'checkin'
+194-  | 'projects'
+195-  | 'teams'
+196-  | 'opportunities'
+197-  | 'enquiries'
+198-  | 'controls'
+199-
+200-const STUDIO_TABS: { id: StudioTab; label: string; group: 'ops' | 'system'; icon: typeof LayoutDashboard }[] = [
+201-  { id: 'overview', label: 'Overview', group: 'ops', icon: LayoutDashboard },
+202-  { id: 'notices', label: 'Notices', group: 'ops', icon: Megaphone },
+203-  { id: 'events', label: 'Events', group: 'ops', icon: CalendarDays },
+204-  { id: 'checkin', label: 'Check-In', group: 'ops', icon: QrCode },
+205-  { id: 'projects', label: 'Projects', group: 'ops', icon: FolderGit2 },
+206-  { id: 'teams', label: 'Teams', group: 'ops', icon: Users },
+207-  { id: 'opportunities', label: 'Opportunities', group: 'ops', icon: Briefcase },
+208-  { id: 'enquiries', label: 'Enquiries', group: 'ops', icon: Mail },
+209-  { id: 'controls', label: 'Site Controls', group: 'system', icon: Settings2 },
+210-]
+211-
+212-const NEXT_EVENT_STATUS: Record<RegistrationStatus, RegistrationStatus> = {
+213-  OPEN: 'COMING SOON',
+214-  'COMING SOON': 'CLOSED',
+215-  CLOSED: 'OPEN',
+216-}
+217-
+218-const NEXT_PROJECT_STATUS: Record<ProjectStatus, ProjectStatus> = {
+219-  'In progress': 'Prototype',
+220-  Prototype: 'Shipped',
+221-  Shipped: 'In progress',
+--
+3076-                          aria-label={`Delete attendee ${att.name}`}
+3077-                          onClick={() => removeAttendee(att.id, att.name)}
+3078-                        >
+3079-                          <Trash2 size={15} />
+3080-                        </button>
+3081-                      </div>
+3082-                    </div>
+3083-                  ))}
+3084-                </div>
+3085-              </div>
+3086:              <CheckInDesk
+3087-                open={checkInModalOpen}
+3088-                onClose={() => setCheckInModalOpen(false)}
+3089-                attendees={attendees}
+3090-                events={upcoming.map((event) => ({
+3091-                  id: event.id,
+3092-                  name: event.name,
+3093-                  date: event.date,
+3094-                  venue: event.venue,
+3095-                }))}
+3096-                onToggleCheckIn={handleToggleCheckIn}
+3097-                onCheckInByCode={handleCheckInByCode}
+3098-                onReviewPayment={handleReviewPayment}
+3099-                onAddAttendee={handleAddAttendee}
+3100-              />
+3101-            </>
+3102-          )}
+3103-
+3104-          {tab === 'projects' && (
+3105-            <>
+3106-              <div className="admin-page-heading">
+3107-                <div>
+3108-                  <span className="eyebrow">BUILDERS &amp; SUBMISSIONS</span>
+3109-                  <h1>Projects &amp; Proposal Triage</h1>
+3110-                </div>
+3111-              </div>
+3112-              <div className="studio-two-col">
+3113-                <div className="studio-panel">
+3114-                  <div className="studio-panel-head">
+3115-                    <div>
+3116-                      <span className="eyebrow">INCOMING QUEUE ({pendingProposals} pending)</span>
+3117-                      <h2>Community Proposals</h2>
+3118-                    </div>
+3119-                  </div>
+3120-                  <div className="studio-item-list">
+3121-                    {scopedSubmissions.map((sub) => (
+===== MERGE STATUS =====
+M  src/App.css
+M  src/components/DigitalPassCard.tsx
+UU src/components/EventsPage.tsx
+UU src/components/admin/AdminCommandCenter.tsx
+UU src/data/attendees.ts
+M  src/lib/database.types.ts
+M  src/lib/publicData.ts
+M  src/lib/siteSettings.ts
+A  src/lib/upiPayments.ts
+A  supabase/migrations/20261216120000_upi_qr_payments.sql
+?? conflict-source.txt
+?? final-payment-check.txt
+?? payment-reconciliation.txt

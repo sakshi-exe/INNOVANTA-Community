@@ -1,0 +1,796 @@
+===== EVENTS PAGE: IMPORTS =====
+import { useEffect, useMemo, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
+import { Link } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  AlertCircle,
+  ArrowRight,
+  Award,
+  CalendarDays,
+  Camera,
+  Copy,
+  ImageOff,
+  ImagePlus,
+  Loader2,
+  Plus,
+  QrCode,
+  RotateCcw,
+  Settings2,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react'
+import {
+  ATTENDEES_STORAGE_KEY,
+  defaultAttendees,
+  generateTicketCode,
+  toAttendee,
+  type AttendeeEvent,
+  type Attendee,
+} from '../data/attendees'
+import {
+  defaultPastEvents,
+  defaultUpcomingEvents,
+  type EventMediaItem,
+  type PastEventHighlight,
+  type RegistrationStatus,
+  type UpcomingEvent,
+} from '../data/events'
+import { isValidImageUrl, probeImageLoad, uploadEventImage } from '../lib/imageUpload'
+import {
+  checkInEventAttendee,
+  createAdminEventRegistration,
+  fetchEventRegistrations,
+  fetchPublicEvents,
+  registerEventAttendee,
+  saveEventMedia,
+  saveEventPoster,
+  setEventAttendeeCheckIn,
+<<<<<<< HEAD
+  submitEventUpiReference,
+  reviewEventUpiPayment,
+=======
+  submitEventUpiUtr,
+>>>>>>> origin/main
+} from '../lib/publicData'
+import { fetchAdminEvents } from '../lib/adminData'
+import {
+  fetchDriveGalleryItems,
+  getConfiguredDriveGalleryUrl,
+  matchDriveItemsToEvent,
+  mergeEventMedia,
+  type DriveGalleryItem,
+} from '../lib/driveGallery'
+import { fetchSiteSetting, SITE_SETTINGS_UPDATED_EVENT } from '../lib/siteSettings'
+import {
+  buildUpiPaymentUri,
+  defaultUpiPaymentConfig,
+  validateUpiUtr,
+  type EventFeesMap,
+  type UpiPaymentConfig,
+} from '../lib/upiPayments'
+import { isSupabaseConfigured } from '../lib/supabase'
+import { useAuth } from '../auth/AuthProvider'
+import { CheckInDesk } from './CheckInDesk'
+import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
+import { DigitalPassCard } from './DigitalPassCard'
+import { EventAdminDrawer } from './EventAdminDrawer'
+import { EventCalendar } from './EventCalendar'
+import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
+import { FeatureBoundary } from './FeatureBoundary'
+import { PastEventSlideshow } from './PastEventSlideshow'
+import { QrCodeSvg } from './QrCodeSvg'
+import { TurnstileChallenge } from './TurnstileChallenge'
+import { UpcomingEventShowcase } from './UpcomingEventShowcase'
+import { resolveAdminAccess } from '../auth/identity'
+import './EventsPage.css'
+
+const STORAGE_KEY = 'innovanta-events-v1'
+const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
+
+type TimelineFilter = 'All' | 'Upcoming' | 'Past'
+type StatusFilter = 'All' | RegistrationStatus
+
+export function EventsPage({
+  PageTitle,
+  isAuthenticated,
+  onRequireLogin,
+}: {
+  PageTitle: React.ComponentType<{
+    eyebrow: string
+===== EVENTS PAGE: REGISTRATION =====
+    const payeeName = (entry?.payeeName ?? upiConfig.payeeName ?? 'INNOVANTA').trim() || 'INNOVANTA'
+    const upiUri =
+      feeInr > 0 && upiId
+        ? buildUpiPaymentUri({
+            upiId,
+            payeeName,
+            amountInr: feeInr,
+            transactionNote: eventItem.name,
+          })
+        : ''
+    return { feeInr, upiId, payeeName, upiUri }
+  }
+
+  const closeRegistration = () => {
+    setSelectedEvent(null)
+    setIssuedPass(null)
+    setPendingPayment(null)
+    setUpiTransactionRef('')
+    setUpiSubmitted(false)
+    setRegistrationError('')
+    setRegUtr('')
+    setTurnstileToken('')
+    setTurnstileError('')
+    setTurnstileResetKey((current) => current + 1)
+  }
+
+  const handleRegistration = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedEvent) return
+
+    const paymentInfo = getEventPaymentInfo(selectedEvent)
+    const requiresUpiPayment = paymentInfo.feeInr > 0 && Boolean(paymentInfo.upiId)
+    if (requiresUpiPayment) {
+      const utrError = validateUpiUtr(regUtr)
+      if (utrError) {
+        setRegistrationError(utrError)
+        return
+      }
+    }
+
+    if (supabaseEnabled && !turnstileToken) {
+      setTurnstileError('Complete the security verification before registering.')
+      return
+    }
+
+    setRegistering(true)
+    setRegistrationError('')
+    setTurnstileError('')
+    try {
+      const cleanUtr = regUtr.trim()
+      const utrTag = requiresUpiPayment ? `[UPI UTR: ${cleanUtr} | ₹${paymentInfo.feeInr}]` : ''
+      const combinedInterest = utrTag
+        ? [regInterest.trim(), utrTag].filter(Boolean).join(' ').slice(0, 500)
+        : regInterest.trim()
+
+      if (supabaseEnabled) {
+        let record = await registerEventAttendee({
+          eventId: selectedEvent.id,
+          name: regName.trim(),
+          email: regEmail.trim(),
+          interest: combinedInterest,
+          details: { phone: regPhone, college: regCollege, city: regCity, course: regCourse, academic_year: regYear, linkedin_url: regLinkedIn, referral_source: regReferral },
+          turnstileToken,
+        })
+<<<<<<< HEAD
+        if (record.payment_status === 'payment_pending') {
+          setPendingPayment({
+            id: record.id,
+            email: regEmail.trim(),
+            amountPaise: record.amount_paise ?? selectedEvent.entryFeePaise ?? 0,
+            eventName: selectedEvent.name,
+          })
+        } else {
+          setIssuedPass(toAttendee(record, {
+            id: selectedEvent.id,
+            name: selectedEvent.name,
+            date: selectedEvent.date,
+            venue: selectedEvent.venue,
+          }))
+        }
+=======
+        if (requiresUpiPayment) {
+          const updated = await submitEventUpiUtr(
+            record.ticket_code,
+            cleanUtr,
+            Math.round(paymentInfo.feeInr * 100),
+          )
+          if (updated) record = updated
+        }
+        setIssuedPass(toAttendee(record, {
+          id: selectedEvent.id,
+          name: selectedEvent.name,
+          date: selectedEvent.date,
+          venue: selectedEvent.venue,
+        }))
+>>>>>>> origin/main
+      } else {
+        const created = registerAttendee({
+          eventId: selectedEvent.id,
+          name: regName.trim(),
+          email: regEmail.trim(),
+          interest: combinedInterest || undefined,
+        })
+        if (requiresUpiPayment) {
+          created.paymentStatus = 'payment_pending'
+          created.paymentId = cleanUtr
+          created.amountPaise = Math.round(paymentInfo.feeInr * 100)
+        }
+        setIssuedPass(created)
+      }
+      setRegName('')
+      setRegEmail('')
+      setRegInterest('')
+      setRegUtr('')
+      setRegPhone('')
+      setRegCollege('')
+      setRegCity('')
+      setRegCourse('')
+      setRegYear('')
+      setRegLinkedIn('')
+      setRegReferral('')
+===== EVENTS PAGE: EVENT DISPLAY =====
+              <h2 className="events-block-title">Upcoming events</h2>
+            </div>
+
+            <div className="status-filter-row">
+              {(['All', 'OPEN', 'COMING SOON', 'CLOSED'] as StatusFilter[]).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={statusFilter === s ? 'active' : ''}
+                  onClick={() => setStatusFilter(s)}
+                >
+                  {s === 'All' ? 'All' : formatStatusLabel(s)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="event-list">
+            {eventsLoading && filteredUpcoming.length === 0 ? (
+              <div className="skeleton-grid" role="status" aria-label="Loading upcoming events">
+                {[0, 1].map((idx) => (
+                  <div key={idx} className="skeleton-card" aria-hidden="true">
+                    <div className="skeleton-line is-tall" />
+                    <div className="skeleton-line is-short" />
+                    <div className="skeleton-line is-title" />
+                    <div className="skeleton-line" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredUpcoming.length === 0 ? (
+              <div className="empty-state">
+                <CalendarDays size={32} strokeWidth={1.5} />
+                <h2>No events match this filter</h2>
+                <p>No upcoming gatherings currently have status “{formatStatusLabel(statusFilter as RegistrationStatus)}”.</p>
+                <button
+                  type="button"
+                  className="outline-button"
+                  onClick={() => setStatusFilter('All')}
+                >
+                  Show all events
+                </button>
+              </div>
+<<<<<<< HEAD
+            ) : (
+              <div className="ev-showcase-list">
+                {filteredUpcoming.map((event, i) => {
+                  const existingPass = attendees.find(
+                    (a) =>
+                      a.eventId === event.id &&
+                      !defaultAttendees.some((d) => d.id === a.id),
+                  )
+                  return (
+                    <UpcomingEventShowcase
+                      key={event.id}
+                      event={event}
+                      index={i}
+                      isAdmin={isAdmin}
+                      canRegister={canRegister}
+                      hasExistingPass={Boolean(existingPass)}
+                      onRequireLogin={onRequireLogin}
+                      onRegisterModal={(targetEvent) => {
+                        setIssuedPass(null)
+                        setRegistrationError('')
+                        setTurnstileError('')
+                        setSelectedEvent(targetEvent)
+=======
+            ) : filteredUpcoming.map((event, i) => {
+              const existingPass = attendees.find(
+                (a) =>
+                  a.eventId === event.id &&
+                  !defaultAttendees.some((d) => d.id === a.id),
+              )
+              return (
+              <article className="event-row" key={event.id}>
+                <EventPosterVisual
+                  name={event.name}
+                  category={event.category}
+                  format={event.format}
+                  posterTag={event.posterTag}
+                  posterImage={event.posterImage}
+                  variantIndex={i}
+                  onClick={
+                    (event.media?.length ?? 0) > 0 || isAdmin
+                      ? () =>
+                          setGalleryTarget({
+                            eventId: event.id,
+                            eventName: event.name,
+                            eventDate: event.date,
+                          })
+                      : undefined
+                  }
+                />
+
+                <div className="event-row-info">
+                  <div className="event-badges">
+                    <span className={`status ${statusClass(event.status)}`}>
+                      {formatStatusLabel(event.status)}
+                    </span>
+                    <span className="format-chip">
+                      <Globe size={14} strokeWidth={1.5} /> {event.format}
+                    </span>
+                    {(() => {
+                      const payInfo = getEventPaymentInfo(event)
+                      if (payInfo.feeInr > 0 && payInfo.upiId) {
+                        return (
+                          <span className="format-chip">
+                            ₹{payInfo.feeInr} · UPI QR
+                          </span>
+                        )
+                      }
+                      return null
+                    })()}
+                  </div>
+
+                  <h2>{event.name}</h2>
+                  <p className="event-desc">{event.description}</p>
+
+                  <div className="event-meta-grid">
+                    <p>
+                      <CalendarDays size={16} strokeWidth={1.5} /> {event.date} · {event.time}
+                    </p>
+                    <p>
+                      <MapPin size={16} strokeWidth={1.5} /> {event.venue}
+                    </p>
+                    {event.registrationDeadline && (
+                      <p className="deadline-row">
+                        <Clock size={16} strokeWidth={1.5} /> Deadline: {event.registrationDeadline}
+                      </p>
+                    )}
+                  </div>
+
+                  {((event.media?.length ?? 0) > 0 || isAdmin) && (
+                    <div className="event-below-actions">
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={() =>
+                          setGalleryTarget({
+                            eventId: event.id,
+                            eventName: event.name,
+                            eventDate: event.date,
+                          })
+                        }
+                      >
+                        <Camera size={15} strokeWidth={1.5} />{' '}
+                        {isAdmin ? 'Manage event photos' : 'View event photos'} (
+                        {event.media?.length ?? 0})
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="event-cta-col">
+                  {event.status === 'OPEN' ? (
+                    !canRegister ? (
+                      <button
+                        type="button"
+                        className="solid-button"
+                        onClick={() => onRequireLogin?.()}
+                      >
+                        Log in to register <ArrowRight size={15} strokeWidth={1.5} />
+                      </button>
+                    ) : event.registrationUrl && event.registrationUrl !== 'https://forms.gle/' ? (
+                      <a
+                        className="solid-button"
+                        href={event.registrationUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Register now <ExternalLink size={15} strokeWidth={1.5} />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="solid-button"
+                        onClick={() => {
+                          setIssuedPass(null)
+                          setRegistrationError('')
+                          setTurnstileError('')
+                          setSelectedEvent(event)
+                        }}
+                      >
+                        Register now <ArrowRight size={15} strokeWidth={1.5} />
+                      </button>
+                    )
+                  ) : (
+                    <button type="button" className="outline-button" disabled>
+                      {event.status === 'CLOSED' ? 'Registration closed' : 'Coming soon'}
+                    </button>
+                  )}
+                  {existingPass && (
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        setIssuedPass(existingPass)
+                        setSelectedEvent(event)
+>>>>>>> origin/main
+                      }}
+                      onViewPass={(targetEvent) => {
+                        if (!existingPass) return
+                        setIssuedPass(existingPass)
+                        setSelectedEvent(targetEvent)
+                      }}
+                      onOpenGallery={(targetEvent) =>
+                        setGalleryTarget({
+                          eventId: targetEvent.id,
+                          eventName: targetEvent.name,
+                          eventDate: targetEvent.date,
+                        })
+                      }
+                    />
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Section 4.2b — Continuous Event Photo Wall */}
+      {(timeline === 'All' || timeline === 'Past') && (
+        <FeatureBoundary feature="eventGallery" silent>
+          <ContinuousPhotoWall
+            photos={photoWallEntries}
+            isAdmin={isAdmin}
+            onOpenPhoto={(wallIndex) =>
+              setGalleryTarget({
+                eventId: '__photo-wall__',
+                eventName: 'INNOVANTA Event Photo Wall',
+                eventDate: 'Community Archive',
+===== ADMIN IMPORTS =====
+  deleteOutdatedCommunityMembers,
+  ensureCommunityTeamsExist,
+  fetchAdminCommunityMembers,
+  fetchCommunityTeams,
+  mergeImportedCommunityMembers,
+  replaceAllCommunityMembers,
+  updateCommunityMember,
+  updateCommunityTeam,
+} from '../../lib/communityMembers'
+import { isSupabaseConfigured } from '../../lib/supabase'
+import {
+  createEventInSupabase,
+  createOpportunityInSupabase,
+  createProjectInSupabase,
+  deleteAttendeeInSupabase,
+  deleteCollaborationEnquiryInSupabase,
+  deleteContactEnquiryInSupabase,
+  deleteEventInSupabase,
+  deleteOpportunityInSupabase,
+  deleteProjectInSupabase,
+  fetchCollaborationEnquiriesFromSupabase,
+  fetchContactEnquiriesFromSupabase,
+  loadAllPublicFromSupabase,
+  updateCollaborationEnquiryStatusInSupabase,
+  updateContactEnquiryStatusInSupabase,
+  updateEventStatusInSupabase,
+  updateOpportunityStatusInSupabase,
+  updateProjectStatusInSupabase,
+} from '../../lib/adminSync'
+import type { EnquiryStatus, Tables } from '../../lib/database.types'
+<<<<<<< HEAD
+import { reviewEventUpiPayment, saveEventMedia } from '../../lib/publicData'
+=======
+import { saveEventMedia, verifyEventUpiPayment } from '../../lib/publicData'
+import {
+  defaultUpiPaymentConfig,
+  formatInrFromPaise,
+  type EventFeesMap,
+  type UpiPaymentConfig,
+} from '../../lib/upiPayments'
+>>>>>>> origin/main
+import {
+  fetchNotices,
+  loadLocalNotices,
+  saveNotices,
+  type NoticeCategory,
+  type NoticeItem,
+} from '../../lib/noticeBoard'
+import {
+  deleteNewsletterSubscriberFromSupabase,
+  deleteProjectSubmissionFromSupabase,
+  fetchAllSiteSettings,
+  fetchNewsletterSubscribersFromSupabase,
+  fetchProjectSubmissionsFromSupabase,
+  saveSiteSetting,
+  updateProjectSubmissionStatusInSupabase,
+} from '../../lib/siteSettings'
+import {
+  resetAllSiteFeatureFlags,
+  setSiteFeatureFlag,
+  SITE_FEATURE_CATALOG,
+  useSiteControl,
+  type SiteFeatureKey,
+  type SiteFeatureSource,
+} from '../../lib/siteControl'
+import {
+  clearSiteErrors,
+  formatDiagnosticsReport,
+  runSiteHealthChecks,
+  useSiteErrors,
+  type HealthCheckResult,
+===== ADMIN PAYMENT STATE AND HANDLERS =====
+131-  fetchContactEnquiriesFromSupabase,
+132-  loadAllPublicFromSupabase,
+133-  updateCollaborationEnquiryStatusInSupabase,
+134-  updateContactEnquiryStatusInSupabase,
+135-  updateEventStatusInSupabase,
+136-  updateOpportunityStatusInSupabase,
+137-  updateProjectStatusInSupabase,
+138-} from '../../lib/adminSync'
+139-import type { EnquiryStatus, Tables } from '../../lib/database.types'
+140-<<<<<<< HEAD
+141:import { reviewEventUpiPayment, saveEventMedia } from '../../lib/publicData'
+142-=======
+143:import { saveEventMedia, verifyEventUpiPayment } from '../../lib/publicData'
+144-import {
+145-  defaultUpiPaymentConfig,
+146-  formatInrFromPaise,
+147-  type EventFeesMap,
+148-  type UpiPaymentConfig,
+149-} from '../../lib/upiPayments'
+150->>>>>>> origin/main
+151-import {
+152-  fetchNotices,
+153-  loadLocalNotices,
+--
+367-  const [budgetPanelOpen, setBudgetPanelOpen] = useState(false)
+368-  const budgetPanelRef = useRef<HTMLDivElement>(null)
+369-  const [budgetLabel, setBudgetLabel] = useState('')
+370-  const [budgetCategory, setBudgetCategory] = useState<EventBudgetItem['category']>('Venue')
+371-  const [budgetEstimated, setBudgetEstimated] = useState('')
+372-  const [budgetActual, setBudgetActual] = useState('')
+373-  const [budgetSponsor, setBudgetSponsor] = useState('')
+374-  const [notices, setNotices] = useState<NoticeItem[]>(loadLocalNotices)
+375-  const [upiConfig, setUpiConfig] = useState<UpiPaymentConfig>(defaultUpiPaymentConfig)
+376-  const [eventFees, setEventFees] = useState<EventFeesMap>({})
+377:  const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null)
+378-  const [noticeTitle, setNoticeTitle] = useState('')
+379-  const [noticeCategory, setNoticeCategory] = useState<NoticeCategory>('Announcement')
+380-  const [noticeBody, setNoticeBody] = useState('')
+381-  const [noticePinned, setNoticePinned] = useState(false)
+382-  const [noticeExpiresAt, setNoticeExpiresAt] = useState('')
+383-  const [noticeCtaLabel, setNoticeCtaLabel] = useState('')
+384-  const [noticeCtaPath, setNoticeCtaPath] = useState('')
+385-  const [contactEnquiries, setContactEnquiries] = useState<Tables<'contact_enquiries'>[]>([])
+386-  const [collabEnquiries, setCollabEnquiries] = useState<Tables<'collaboration_enquiries'>[]>([])
+387-
+--
+1222-    if (!window.confirm(`Clear all ${auditLog.length} admin activity log entries?`)) return
+1223-    const next = saveAuditLog([])
+1224-    setAuditLog(next)
+1225-  }
+1226-
+1227-  const handleReviewPayment = async (attendeeId: string, approve: boolean): Promise<Attendee> => {
+1228-    if (!supabaseReady) {
+1229-      throw new Error('Payment verification requires the connected Supabase database.')
+1230-    }
+1231-
+1232:    await reviewEventUpiPayment(attendeeId, approve)
+1233-    const catalog = await loadAllPublicFromSupabase()
+1234-    if (!catalog) {
+1235-      throw new Error('Payment was reviewed, but the attendee list could not be refreshed. Reload the Check-In desk.')
+1236-    }
+1237-
+1238-    setAttendees(catalog.attendees)
+1239-    const updated = catalog.attendees.find((attendee) => attendee.id === attendeeId)
+1240-    if (!updated) {
+1241-      throw new Error('Payment was reviewed, but the updated attendee could not be found.')
+1242-    }
+--
+2979-                  <QrCode size={15} /> Open full Check-In Desk
+2980-                </button>
+2981-              </div>
+2982-              <div className="studio-panel">
+2983-                <div className="studio-item-list">
+2984-                  {attendees.map((att) => (
+2985-                    <div key={att.id} className="studio-item-row">
+2986-                      <div>
+2987-                        <strong>
+2988-                          {att.name} <span className="ticket-pill">{att.ticketCode}</span>
+2989:                          {att.paymentStatus && att.paymentStatus !== 'not_required' && (
+2990-                            <span className="ticket-pill">
+2991:                              {att.paymentStatus === 'paid'
+2992-                                ? `Paid ${formatInrFromPaise(att.amountPaise)}`
+2993:                                : att.paymentStatus === 'failed'
+2994-                                  ? 'Payment Rejected'
+2995-                                  : `UTR: ${att.paymentId || 'Pending'}`}
+2996-                            </span>
+2997-                          )}
+2998-                        </strong>
+2999-                        <small>{att.email} · {att.eventName}</small>
+3000-                      </div>
+3001-                      <div className="studio-item-actions">
+3002:                        {att.paymentStatus === 'payment_pending' && (
+3003-                          <>
+3004-                            <button
+3005-                              type="button"
+3006-                              className="solid-button"
+3007:                              disabled={verifyingPaymentId === att.id}
+3008-                              onClick={() => {
+3009-                                setVerifyingPaymentId(att.id)
+3010:                                void verifyEventUpiPayment(att.id, 'approve', {
+3011-                                  utr: att.paymentId,
+3012-                                  amountPaise: att.amountPaise,
+3013-                                })
+3014-                                  .then(() => {
+3015-                                    setAttendees((prev) =>
+3016-                                      prev.map((item) =>
+3017:                                        item.id === att.id ? { ...item, paymentStatus: 'paid' } : item,
+3018-                                      ),
+3019-                                    )
+3020-                                    notify(`Approved payment for ${att.name}`, 'Check-In', `Verified UPI UTR ${att.paymentId ?? ''}`)
+3021-                                  })
+3022-                                  .catch((err) => setToast(err instanceof Error ? err.message : 'Payment approval failed.'))
+3023-                                  .finally(() => setVerifyingPaymentId(null))
+3024-                              }}
+3025-                            >
+3026-                              Approve Paid
+3027-                            </button>
+3028-                            <button
+3029-                              type="button"
+3030-                              className="outline-button"
+3031:                              disabled={verifyingPaymentId === att.id}
+3032-                              onClick={() => {
+3033-                                setVerifyingPaymentId(att.id)
+3034:                                void verifyEventUpiPayment(att.id, 'reject')
+3035-                                  .then(() => {
+3036-                                    setAttendees((prev) =>
+3037-                                      prev.map((item) =>
+3038:                                        item.id === att.id ? { ...item, paymentStatus: 'failed' } : item,
+3039-                                      ),
+3040-                                    )
+3041-                                    notify(`Rejected payment for ${att.name}`, 'Check-In', `Rejected UPI UTR ${att.paymentId ?? ''}`)
+3042-                                  })
+3043-                                  .catch((err) => setToast(err instanceof Error ? err.message : 'Payment rejection failed.'))
+3044-                                  .finally(() => setVerifyingPaymentId(null))
+3045-                              }}
+3046-                            >
+3047-                              Reject
+3048-                            </button>
+===== ATTENDEES =====
+import type { EventPaymentStatus, EventRegistrationRecord } from '../lib/database.types'
+import { parseUtrTag } from '../lib/upiPayments'
+
+export type AttendeeStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED'
+
+export interface Attendee {
+  id: string
+  ticketCode: string
+  eventId: string
+  eventName: string
+  eventDate: string
+  eventVenue: string
+  name: string
+  email: string
+  interest?: string
+  registeredAt: string
+  status: AttendeeStatus
+  checkedInAt?: string
+<<<<<<< HEAD
+  paymentStatus?: 'not_required' | 'payment_pending' | 'paid' | 'failed' | 'refunded'
+  upiTransactionRef?: string
+=======
+  paymentStatus?: EventPaymentStatus
+  paymentId?: string
+  amountPaise?: number
+>>>>>>> origin/main
+}
+
+export interface AttendeeEvent {
+  id: string
+  name: string
+  date: string
+  venue: string
+}
+
+export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent): Attendee {
+  const utrFallback = !row.payment_id ? parseUtrTag(row.interest) : null
+  const paymentId = row.payment_id ?? utrFallback?.utr
+  const amountPaise =
+    row.amount_paise ?? (utrFallback?.feeInr ? Math.round(utrFallback.feeInr * 100) : undefined)
+  const paymentStatus: EventPaymentStatus | undefined =
+    row.payment_status && row.payment_status !== 'not_required'
+      ? row.payment_status
+      : utrFallback
+        ? 'payment_pending'
+        : row.payment_status
+
+  return {
+    id: row.id,
+    ticketCode: row.ticket_code,
+    eventId: row.event_id,
+    eventName: event?.name ?? 'Event details unavailable',
+    eventDate: event?.date ?? '',
+    eventVenue: event?.venue ?? '',
+    name: row.attendee_name,
+    email: row.attendee_email,
+    ...(row.interest ? { interest: row.interest } : {}),
+    registeredAt: row.registered_at,
+    paymentStatus: row.payment_status,
+    ...(row.upi_transaction_ref ? { upiTransactionRef: row.upi_transaction_ref } : {}),
+    status:
+      row.status === 'checked_in'
+        ? 'CHECKED_IN'
+        : row.status === 'cancelled'
+          ? 'CANCELLED'
+          : 'CONFIRMED',
+    ...(row.checked_in_at ? { checkedInAt: row.checked_in_at } : {}),
+    ...(paymentStatus ? { paymentStatus } : {}),
+    ...(paymentId ? { paymentId } : {}),
+    ...(amountPaise !== undefined ? { amountPaise } : {}),
+  }
+}
+
+export const ATTENDEES_STORAGE_KEY = 'innovanta-attendees-v1'
+
+export function generateTicketCode(eventName: string): string {
+  const prefix = eventName
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? 'X')
+    .join('') || 'EV'
+  const num = Math.floor(1000 + Math.random() * 9000)
+  return `INV-${prefix}-${num}`
+}
+
+export const defaultAttendees: Attendee[] = [
+  {
+    id: 'att-1',
+    ticketCode: 'INV-BB-1042',
+    eventId: 'brew-and-build',
+    eventName: 'Brew & Build',
+    eventDate: '18 October 2026',
+    eventVenue: 'Venue to be announced',
+    name: 'Aarav Mehta',
+    email: 'aarav.mehta@example.com',
+    interest: 'AI agents & developer tools',
+    registeredAt: '2026-10-02T10:15:00Z',
+    status: 'CHECKED_IN',
+    checkedInAt: '2026-10-18T11:32:00Z',
+  },
+  {
+    id: 'att-2',
+    ticketCode: 'INV-BB-2089',
+    eventId: 'brew-and-build',
+    eventName: 'Brew & Build',
+    eventDate: '18 October 2026',
+    eventVenue: 'Venue to be announced',
+    name: 'Diya Kulkarni',
+    email: 'diya.k@example.com',
+    interest: 'Product design & systems',
+    registeredAt: '2026-10-03T14:20:00Z',
+    status: 'CONFIRMED',
+  },
+  {
+    id: 'att-3',
+    ticketCode: 'INV-BB-3154',
+    eventId: 'brew-and-build',
+    eventName: 'Brew & Build',
+    eventDate: '18 October 2026',
+    eventVenue: 'Venue to be announced',
+    name: 'Rohan Nair',
+    email: 'rohan.nair@example.com',
+    interest: 'Hardware & robotics',
+    registeredAt: '2026-10-04T09:05:00Z',
+    status: 'CONFIRMED',
+  },
+]
