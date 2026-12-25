@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { toAttendee } from '../data/attendees'
-import type { EventRegistrationRecord, UpiPaymentReceipt } from './database.types'
-import { reviewEventUpiPayment, submitEventUpiUtr } from './publicData'
+import { isAttendeeTicketActive, ticketStatusToAttendee, toAttendee } from '../data/attendees'
+import type { AttendeeTicketStatus, EventRegistrationRecord, UpiPaymentReceipt } from './database.types'
+import {
+  checkInEventAttendee,
+  fetchMyEventPasses,
+  lookupEventTicketStatus,
+  reviewEventUpiPayment,
+  submitEventUpiUtr,
+} from './publicData'
 import * as supabaseModule from './supabase'
+import { resolveRegistrationOutcome } from './registrationFlow'
 import {
   buildUpiPaymentUri,
   formatInrFromPaise,
@@ -249,6 +256,8 @@ describe('UPI payment RPC flows (publicData)', () => {
       interest: null,
       referral_source: null,
       ticket_code: sampleTicket,
+      ticket_active: true,
+      ticket_issued_at: '2026-12-25T00:05:00Z',
       status: 'confirmed',
       payment_status: 'paid',
       payment_provider: 'upi_qr',
@@ -285,7 +294,7 @@ describe('UPI payment RPC flows (publicData)', () => {
     expect(attendeeApproved.paymentStatus).toBe('paid')
 
     const rejectSpy = mockRpc(async () => ({
-      data: { ...baseRecord, payment_status: 'failed', paid_at: null },
+      data: { ...baseRecord, payment_status: 'failed', ticket_active: false, ticket_issued_at: null, paid_at: null },
       error: null,
     }))
     const rejected = await reviewEventUpiPayment(sampleRegId, false)
@@ -294,7 +303,117 @@ describe('UPI payment RPC flows (publicData)', () => {
       p_action: 'reject',
     })
     expect(rejected.payment_status).toBe('failed')
+    expect(rejected.ticket_active).toBe(false)
     expect(rejected.paid_at).toBeNull()
+  })
+
+  it('enforces active-ticket and paid gating for QR display, check-in, lookup, and free events', async () => {
+    const pendingTicketRow: EventRegistrationRecord = {
+      id: sampleRegId,
+      event_id: '22222222-3333-4444-8555-666666666666',
+      attendee_name: 'Aarav Mehta',
+      attendee_email: 'aarav@example.com',
+      attendee_phone: null,
+      college: null,
+      city: null,
+      course: null,
+      academic_year: null,
+      linkedin_url: null,
+      interest: null,
+      referral_source: null,
+      ticket_code: sampleTicket,
+      ticket_active: false,
+      ticket_issued_at: null,
+      status: 'confirmed',
+      payment_status: 'payment_pending',
+      payment_provider: 'upi_qr',
+      payment_order_id: null,
+      payment_id: '435912345678',
+      upi_transaction_ref: '435912345678',
+      payment_submitted_at: '2026-12-25T00:00:00Z',
+      payment_reviewed_at: null,
+      payment_reviewed_by: null,
+      amount_paise: 19900,
+      currency: 'INR',
+      paid_at: null,
+      registered_at: '2026-12-24T23:55:00Z',
+      checked_in_at: null,
+      checked_in_by: null,
+    }
+
+    const eventMeta = { id: pendingTicketRow.event_id, name: 'Brew & Build', date: '18 Oct 2026', venue: 'Nagpur' }
+    expect(isAttendeeTicketActive(toAttendee(pendingTicketRow, eventMeta))).toBe(false)
+    expect(
+      isAttendeeTicketActive(toAttendee({ ...pendingTicketRow, payment_status: 'failed', ticket_active: false }, eventMeta)),
+    ).toBe(false)
+    expect(
+      isAttendeeTicketActive(toAttendee({ ...pendingTicketRow, payment_status: 'refunded', ticket_active: false }, eventMeta)),
+    ).toBe(false)
+    expect(
+      isAttendeeTicketActive(toAttendee({ ...pendingTicketRow, payment_status: 'paid', status: 'cancelled', ticket_active: false }, eventMeta)),
+    ).toBe(false)
+    expect(
+      isAttendeeTicketActive(toAttendee({ ...pendingTicketRow, payment_status: 'paid', ticket_active: true }, eventMeta)),
+    ).toBe(true)
+    expect(
+      isAttendeeTicketActive(toAttendee({ ...pendingTicketRow, payment_status: 'not_required', amount_paise: 0, ticket_active: true }, eventMeta)),
+    ).toBe(true)
+
+    // Pending, duplicate, cancelled, and refunded check-in scans must all reject cleanly
+    for (const msg of [
+      'Payment verification is still pending. Entry ticket is inactive.',
+      'This ticket has already been checked in and cannot be reused.',
+      'A cancelled registration cannot be checked in.',
+      'Payment has been refunded. Ticket access has been revoked.',
+    ]) {
+      mockRpc(async () => ({ data: null, error: { message: msg } }))
+      await expect(checkInEventAttendee(sampleTicket)).rejects.toThrow(msg)
+    }
+
+    // Active approved scan succeeds and returns checked_in
+    const checkedInRow: EventRegistrationRecord = {
+      ...pendingTicketRow,
+      payment_status: 'paid',
+      ticket_active: true,
+      ticket_issued_at: '2026-12-25T00:05:00Z',
+      paid_at: '2026-12-25T00:05:00Z',
+      status: 'checked_in',
+      checked_in_at: '2026-12-25T01:00:00Z',
+    }
+    const checkInSpy = mockRpc(async () => ({ data: checkedInRow, error: null }))
+    const checkedIn = await checkInEventAttendee(sampleTicket)
+    expect(checkInSpy).toHaveBeenCalledWith('check_in_event_attendee', { p_ticket_code: sampleTicket })
+    expect(checkedIn.status).toBe('checked_in')
+
+    // Ownership-verified ticket lookup & member wallet lookup
+    const ticketStatus: AttendeeTicketStatus = {
+      registration_id: sampleRegId,
+      event_id: pendingTicketRow.event_id,
+      event_name: 'Brew & Build',
+      event_date: '18 Oct 2026',
+      event_venue: 'Nagpur',
+      attendee_name: 'Aarav Mehta',
+      attendee_email: 'aarav@example.com',
+      ticket_code: sampleTicket,
+      status: 'confirmed',
+      payment_status: 'paid',
+      ticket_active: true,
+      ticket_issued_at: '2026-12-25T00:05:00Z',
+      amount_paise: 19900,
+      upi_transaction_ref: '435912345678',
+      payment_submitted_at: '2026-12-25T00:00:00Z',
+      payment_reviewed_at: '2026-12-25T00:05:00Z',
+      registered_at: '2026-12-24T23:55:00Z',
+      checked_in_at: null,
+    }
+    mockRpc(async () => ({ data: ticketStatus, error: null }))
+    const lookedUp = await lookupEventTicketStatus(sampleTicket, ' AARAV@EXAMPLE.COM ')
+    expect(ticketStatusToAttendee(lookedUp).ticketActive).toBe(true)
+
+    mockRpc(async () => ({ data: [ticketStatus], error: null }))
+    const walletPasses = await fetchMyEventPasses()
+    expect(walletPasses).toHaveLength(1)
+    expect(walletPasses[0]?.payment_status).toBe('paid')
   })
 
   it('rejects unauthorized admin actions and RPC failures instead of faking success', async () => {
@@ -315,5 +434,84 @@ describe('UPI payment RPC flows (publicData)', () => {
         utr: '435912345678',
       }),
     ).rejects.toThrow(/No attendee data was changed/i)
+  })
+
+  it('routes paid registrations to UPI QR payment modal and protects against fee mismatches', () => {
+    const baseRecord: EventRegistrationRecord = {
+      id: sampleRegId,
+      event_id: '22222222-3333-4444-8555-666666666666',
+      attendee_name: 'Aarav Mehta',
+      attendee_email: 'aarav@example.com',
+      attendee_phone: null,
+      college: null,
+      city: null,
+      course: null,
+      academic_year: null,
+      linkedin_url: null,
+      interest: null,
+      referral_source: null,
+      ticket_code: sampleTicket,
+      ticket_active: false,
+      ticket_issued_at: null,
+      status: 'confirmed',
+      payment_status: 'payment_pending',
+      payment_provider: 'upi_qr',
+      payment_order_id: null,
+      payment_id: null,
+      upi_transaction_ref: null,
+      payment_submitted_at: null,
+      payment_reviewed_at: null,
+      payment_reviewed_by: null,
+      amount_paise: 19900,
+      currency: 'INR',
+      paid_at: null,
+      registered_at: '2026-12-25T00:00:00Z',
+      checked_in_at: null,
+      checked_in_by: null,
+    }
+
+    const paidOutcome = resolveRegistrationOutcome({
+      record: baseRecord,
+      eventId: baseRecord.event_id,
+      eventName: 'After Hours',
+      eventDate: 'TBA',
+      eventVenue: 'TBA',
+      fallbackEmail: 'aarav@example.com',
+      catalogFeePaise: 19900,
+    })
+    expect(paidOutcome.kind).toBe('upi_payment')
+    if (paidOutcome.kind === 'upi_payment') {
+      expect(paidOutcome.pendingPayment.amountPaise).toBe(19900)
+      expect(paidOutcome.pendingPayment.ticketCode).toBe(sampleTicket)
+      expect(paidOutcome.attendee.ticketActive).toBe(false)
+    }
+
+    // Mismatched free server record for a paid catalog event must fail loudly instead of issuing a free QR
+    expect(() =>
+      resolveRegistrationOutcome({
+        record: { ...baseRecord, payment_status: 'not_required', amount_paise: 0 },
+        eventId: baseRecord.event_id,
+        eventName: 'After Hours',
+        eventDate: 'TBA',
+        eventVenue: 'TBA',
+        fallbackEmail: 'aarav@example.com',
+        catalogFeePaise: 19900,
+      }),
+    ).toThrow(/missing its server fee configuration/i)
+
+    // True free event issues an active pass immediately
+    const freeOutcome = resolveRegistrationOutcome({
+      record: { ...baseRecord, payment_status: 'not_required', amount_paise: 0, ticket_active: true },
+      eventId: baseRecord.event_id,
+      eventName: 'Brew & Build',
+      eventDate: '18 Oct 2026',
+      eventVenue: 'Nagpur',
+      fallbackEmail: 'aarav@example.com',
+      catalogFeePaise: 0,
+    })
+    expect(freeOutcome.kind).toBe('free_pass')
+    if (freeOutcome.kind === 'free_pass') {
+      expect(freeOutcome.pass.ticketActive).toBe(true)
+    }
   })
 })

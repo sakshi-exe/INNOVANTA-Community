@@ -332,7 +332,12 @@ export function EventAdminDrawer({
                   {event.poster_image && <img src={event.poster_image} alt="" />}
                   <div>
                     <strong>{event.name}</strong>
-                    <small>{event.date_label} · {event.venue}</small>
+                    <small>
+                      {event.date_label} · {event.venue} ·{' '}
+                      {(event.entry_fee_paise ?? 0) > 0
+                        ? `₹${((event.entry_fee_paise ?? 0) / 100).toFixed((event.entry_fee_paise ?? 0) % 100 === 0 ? 0 : 2)} UPI`
+                        : 'Free'}
+                    </small>
                   </div>
                 </div>
                 <div className="admin-item-controls">

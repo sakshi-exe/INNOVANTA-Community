@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Camera,
   Copy,
+  ExternalLink,
   ImageOff,
   ImagePlus,
   Loader2,
@@ -16,6 +17,7 @@ import {
   QrCode,
   RotateCcw,
   Settings2,
+  Ticket,
   Trash2,
   Users,
   X,
@@ -24,6 +26,8 @@ import {
   ATTENDEES_STORAGE_KEY,
   defaultAttendees,
   generateTicketCode,
+  isAttendeeTicketActive,
+  ticketStatusToAttendee,
   toAttendee,
   type AttendeeEvent,
   type Attendee,
@@ -42,6 +46,7 @@ import {
   createAdminEventRegistration,
   fetchEventRegistrations,
   fetchPublicEvents,
+  lookupEventTicketStatus,
   registerEventAttendee,
   saveEventMedia,
   saveEventPoster,
@@ -61,10 +66,16 @@ import { fetchSiteSetting } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
 import {
   buildUpiPaymentUri,
+  formatInrFromPaise,
   OFFICIAL_EVENT_PAYEE_NAME,
   OFFICIAL_EVENT_UPI_ID,
+  OFFICIAL_EVENT_UPI_QR_ASSET,
   validateUpiUtr,
 } from '../lib/upiPayments'
+import {
+  resolveRegistrationOutcome,
+  type PendingUpiPaymentState,
+} from '../lib/registrationFlow'
 import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
 import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
@@ -143,14 +154,7 @@ export function EventsPage({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
   const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
-  const [pendingPayment, setPendingPayment] = useState<{
-    id: string
-    ticketCode: string
-    email: string
-    amountPaise: number
-    eventName: string
-    submittedUtr?: string
-  } | null>(null)
+  const [pendingPayment, setPendingPayment] = useState<PendingUpiPaymentState | null>(null)
   const [upiTransactionRef, setUpiTransactionRef] = useState('')
   const [upiSubmitted, setUpiSubmitted] = useState(false)
   const [upiSubmitting, setUpiSubmitting] = useState(false)
@@ -170,6 +174,12 @@ export function EventsPage({
   const [turnstileToken, setTurnstileToken] = useState('')
   const [turnstileError, setTurnstileError] = useState('')
   const [turnstileResetKey, setTurnstileResetKey] = useState(0)
+  const [statusLookupOpen, setStatusLookupOpen] = useState(false)
+  const [lookupTicketCode, setLookupTicketCode] = useState('')
+  const [lookupEmail, setLookupEmail] = useState('')
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [lookupError, setLookupError] = useState('')
+  const [lookupResult, setLookupResult] = useState<Attendee | null>(null)
   const [dataError, setDataError] = useState('')
   const [attendees, setAttendees] = useState<Attendee[]>(() => {
     if (supabaseEnabled) return []
@@ -204,13 +214,14 @@ export function EventsPage({
       if (e.key !== 'Escape') return
       if (galleryTarget) setGalleryTarget(null)
       else if (checkInOpen) setCheckInOpen(false)
-      else if (selectedEvent) setSelectedEvent(null)
+      else if (statusLookupOpen) setStatusLookupOpen(false)
+      else if (selectedEvent) closeRegistration()
       else if (adminDrawerOpen) setAdminDrawerOpen(false)
       else if (adminOpen) setAdminOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [galleryTarget, checkInOpen, selectedEvent, adminDrawerOpen, adminOpen])
+  }, [galleryTarget, checkInOpen, statusLookupOpen, selectedEvent, adminDrawerOpen, adminOpen])
 
   useEffect(() => {
     let cancelled = false
@@ -352,6 +363,17 @@ export function EventsPage({
 
   const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() ?? ''
 
+  const openRegistrationModal = (ev: UpcomingEvent) => {
+    setIssuedPass(null)
+    setPendingPayment(null)
+    setUpiTransactionRef('')
+    setUpiSubmitted(false)
+    setUpiCopied(false)
+    setRegistrationError('')
+    setTurnstileError('')
+    setSelectedEvent(ev)
+  }
+
   const closeRegistration = () => {
     setSelectedEvent(null)
     setIssuedPass(null)
@@ -402,33 +424,58 @@ export function EventsPage({
           },
           turnstileToken,
         })
-        if (record.payment_status === 'payment_pending') {
-          const authoritativeAmountPaise = record.amount_paise ?? 0
-          if (authoritativeAmountPaise <= 0) {
-            throw new Error('The payable event fee could not be verified by the server.')
-          }
-          setPendingPayment({
-            id: record.id,
-            ticketCode: record.ticket_code,
-            email: record.attendee_email || cleanEmail,
-            amountPaise: authoritativeAmountPaise,
-            eventName: selectedEvent.name,
-          })
+        const outcome = resolveRegistrationOutcome({
+          record,
+          eventId: selectedEvent.id,
+          eventName: selectedEvent.name,
+          eventDate: selectedEvent.date,
+          eventVenue: selectedEvent.venue,
+          fallbackEmail: cleanEmail,
+          catalogFeePaise: selectedEvent.entryFeePaise ?? 0,
+        })
+        const resolvedAttendee = outcome.kind === 'upi_payment' ? outcome.attendee : outcome.pass
+        setAttendees((prev) => [resolvedAttendee, ...prev.filter((item) => item.id !== resolvedAttendee.id)])
+        setUpiSubmitted(false)
+        setUpiTransactionRef('')
+        if (outcome.kind === 'upi_payment') {
+          setIssuedPass(null)
+          setPendingPayment(outcome.pendingPayment)
         } else {
-          setIssuedPass(toAttendee(record, {
-            id: selectedEvent.id,
-            name: selectedEvent.name,
-            date: selectedEvent.date,
-            venue: selectedEvent.venue,
-          }))
+          setPendingPayment(null)
+          setIssuedPass(outcome.pass)
         }
       } else {
-        setIssuedPass(registerAttendee({
+        const localFeePaise = selectedEvent.entryFeePaise ?? 0
+        const created = registerAttendee({
           eventId: selectedEvent.id,
           name: regName.trim(),
           email: regEmail.trim(),
           interest: regInterest.trim() || undefined,
-        }))
+        })
+        if (localFeePaise > 0) {
+          const pendingAttendee: Attendee = {
+            ...created,
+            paymentStatus: 'payment_pending',
+            ticketActive: false,
+            amountPaise: localFeePaise,
+          }
+          setAttendees((prev) =>
+            prev.map((item) => (item.id === pendingAttendee.id ? pendingAttendee : item)),
+          )
+          setIssuedPass(null)
+          setUpiSubmitted(false)
+          setUpiTransactionRef('')
+          setPendingPayment({
+            id: pendingAttendee.id,
+            ticketCode: pendingAttendee.ticketCode,
+            email: pendingAttendee.email,
+            amountPaise: localFeePaise,
+            eventName: selectedEvent.name,
+          })
+        } else {
+          setPendingPayment(null)
+          setIssuedPass(created)
+        }
       }
       setRegName('')
       setRegEmail('')
@@ -519,9 +566,12 @@ export function EventsPage({
     const normalized = code.trim().toUpperCase()
     const match = attendees.find((a) => a.ticketCode.toUpperCase() === normalized)
     if (!match) throw new Error(`No pass found for ticket ${normalized}.`)
-    const updated = match.status === 'CHECKED_IN'
-      ? match
-      : { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
+    if (match.status === 'CANCELLED') throw new Error('A cancelled registration cannot be checked in.')
+    if (match.status === 'CHECKED_IN') throw new Error('This ticket has already been checked in and cannot be reused.')
+    if (!isAttendeeTicketActive(match)) {
+      throw new Error('Payment is not verified. This ticket is inactive.')
+    }
+    const updated = { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
     setAttendees((prev) => prev.map((attendee) => attendee.id === match.id ? updated : attendee))
     return updated
   }
@@ -867,6 +917,17 @@ export function EventsPage({
                 type="button"
                 className="outline-button"
                 onClick={() => {
+                  setLookupError('')
+                  setLookupResult(null)
+                  setStatusLookupOpen(true)
+                }}
+              >
+                <Ticket size={15} strokeWidth={1.5} /> Check pass status
+              </button>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => {
                   setTimeline('Past')
                   window.setTimeout(() => {
                     document
@@ -914,10 +975,7 @@ export function EventsPage({
                   onRequireLogin?.()
                   return
                 }
-                setIssuedPass(null)
-                setRegistrationError('')
-                setTurnstileError('')
-                setSelectedEvent(ev)
+                openRegistrationModal(ev)
               }}
               onOpenGallery={(target) => setGalleryTarget(target)}
             />
@@ -989,13 +1047,26 @@ export function EventsPage({
                           hasExistingPass={Boolean(existingPass)}
                           onRequireLogin={onRequireLogin}
                           onRegisterModal={(targetEvent) => {
-                            setIssuedPass(null)
-                            setRegistrationError('')
-                            setTurnstileError('')
-                            setSelectedEvent(targetEvent)
+                            openRegistrationModal(targetEvent)
                           }}
                           onViewPass={(targetEvent) => {
                             if (!existingPass) return
+                            if (
+                              existingPass.paymentStatus === 'payment_pending' &&
+                              !existingPass.upiTransactionRef &&
+                              (existingPass.amountPaise ?? 0) > 0
+                            ) {
+                              openRegistrationModal(targetEvent)
+                              setPendingPayment({
+                                id: existingPass.id,
+                                ticketCode: existingPass.ticketCode,
+                                email: existingPass.email,
+                                amountPaise: existingPass.amountPaise ?? 0,
+                                eventName: targetEvent.name,
+                              })
+                              return
+                            }
+                            setPendingPayment(null)
                             setIssuedPass(existingPass)
                             setSelectedEvent(targetEvent)
                           }}
@@ -1191,46 +1262,84 @@ export function EventsPage({
               </button>
               {pendingPayment ? (
                 <div className="modal-form">
-                  <span className="eyebrow">UPI payment · manual verification</span>
-                  <h3>Complete your payment</h3>
-                  <p className="modal-meta">{pendingPayment.eventName} · ₹{(pendingPayment.amountPaise / 100).toFixed(2)}</p>
-                  <p>Scan this QR using any UPI app, or pay to the official UPI ID below. Enter your 8–35 character UPI UTR / transaction reference after completing payment.</p>
+                  <span className="eyebrow">Official UPI payment · manual verification</span>
+                  <h3>Complete your event payment</h3>
+                  <p className="modal-meta">
+                    {pendingPayment.eventName} · {formatInrFromPaise(pendingPayment.amountPaise)}
+                  </p>
+                  <p>
+                    Scan this official INNOVANTA UPI QR code using any UPI app (GPay, PhonePe, Paytm, BHIM) and pay{' '}
+                    <strong>{formatInrFromPaise(pendingPayment.amountPaise)}</strong>, then submit your 8–35 character
+                    UTR / transaction reference below.
+                  </p>
                   <div style={{ display: 'grid', justifyItems: 'center', gap: 12, padding: 18, border: '1px solid var(--border, #d9c7ad)', borderRadius: 14 }}>
-                    <QRCodeSVG
-                      value={buildUpiPaymentUri({
-                        upiId: OFFICIAL_EVENT_UPI_ID,
-                        payeeName: OFFICIAL_EVENT_PAYEE_NAME,
-                        amountInr: pendingPayment.amountPaise / 100,
-                        transactionNote: pendingPayment.eventName,
-                        transactionRef: pendingPayment.ticketCode,
-                      })}
-                      size={220}
-                      level="M"
-                      includeMargin
-                    />
+                    {OFFICIAL_EVENT_UPI_QR_ASSET ? (
+                      <img
+                        src={OFFICIAL_EVENT_UPI_QR_ASSET}
+                        alt={`Official INNOVANTA UPI QR for ${OFFICIAL_EVENT_UPI_ID}`}
+                        style={{ width: 220, height: 220, objectFit: 'contain', borderRadius: 10, background: '#fff', padding: 8 }}
+                      />
+                    ) : (
+                      <QRCodeSVG
+                        value={buildUpiPaymentUri({
+                          upiId: OFFICIAL_EVENT_UPI_ID,
+                          payeeName: OFFICIAL_EVENT_PAYEE_NAME,
+                          amountInr: pendingPayment.amountPaise / 100,
+                          transactionNote: pendingPayment.eventName,
+                          transactionRef: pendingPayment.ticketCode,
+                        })}
+                        size={220}
+                        level="M"
+                        includeMargin
+                      />
+                    )}
                     <strong>{OFFICIAL_EVENT_UPI_ID}</strong>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => {
-                        void navigator.clipboard
-                          .writeText(OFFICIAL_EVENT_UPI_ID)
-                          .then(() => {
-                            setUpiCopied(true)
-                            window.setTimeout(() => setUpiCopied(false), 1800)
-                          })
-                          .catch(() => setRegistrationError(`Copy the UPI ID manually: ${OFFICIAL_EVENT_UPI_ID}`))
-                      }}
-                    >
-                      <Copy size={14} /> {upiCopied ? 'Copied UPI ID' : 'Copy UPI ID'}
-                    </button>
+                    <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.55, color: 'var(--muted)', textAlign: 'left', width: '100%' }}>
+                      <li>Scan the QR above or tap <strong>Open UPI app</strong> to pay <strong>{formatInrFromPaise(pendingPayment.amountPaise)}</strong>.</li>
+                      <li>Copy your 8–35 character UPI UTR / transaction reference ID from your payment receipt.</li>
+                      <li>Submit the UTR below—our team verifies it before activating your entry QR.</li>
+                    </ol>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+                      <a
+                        className="outline-button"
+                        href={buildUpiPaymentUri({
+                          upiId: OFFICIAL_EVENT_UPI_ID,
+                          payeeName: OFFICIAL_EVENT_PAYEE_NAME,
+                          amountInr: pendingPayment.amountPaise / 100,
+                          transactionNote: pendingPayment.eventName,
+                          transactionRef: pendingPayment.ticketCode,
+                        })}
+                      >
+                        <ExternalLink size={14} /> Open UPI app
+                      </a>
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={() => {
+                          void navigator.clipboard
+                            .writeText(OFFICIAL_EVENT_UPI_ID)
+                            .then(() => {
+                              setUpiCopied(true)
+                              window.setTimeout(() => setUpiCopied(false), 1800)
+                            })
+                            .catch(() => setRegistrationError(`Copy the UPI ID manually: ${OFFICIAL_EVENT_UPI_ID}`))
+                        }}
+                      >
+                        <Copy size={14} /> {upiCopied ? 'Copied UPI ID' : 'Copy UPI ID'}
+                      </button>
+                    </div>
                   </div>
                   {upiSubmitted ? (
-                    <div className="modal-pass-success">
+                    <div className="modal-pass-success" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       <p className="admin-request-notice" role="status">
-                        UPI reference <strong>{pendingPayment.submittedUtr}</strong> recorded for ticket{' '}
-                        <strong>{pendingPayment.ticketCode}</strong>. Status: <strong>Pending Admin Verification</strong>. Your entry pass becomes valid only after an organizer confirms the payment.
+                        Your registration has been received and payment verification is pending. Your entry ticket
+                        will be issued after successful payment verification by the INNOVANTA team.
                       </p>
+                      <div style={{ fontSize: 12, fontFamily: 'var(--mono)', display: 'grid', gap: 6, padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+                        <span>Reference ID: <strong>{pendingPayment.ticketCode}</strong></span>
+                        <span>Submitted UTR: <strong>{pendingPayment.submittedUtr}</strong></span>
+                        <span>Status: <strong>Pending Verification (No active QR ticket yet)</strong></span>
+                      </div>
                       <button type="button" className="solid-button" onClick={closeRegistration}>
                         Done
                       </button>
@@ -1246,6 +1355,27 @@ export function EventsPage({
                       }
                       setUpiSubmitting(true)
                       setRegistrationError('')
+                      if (!supabaseEnabled) {
+                        const cleanUtr = upiTransactionRef.trim().toUpperCase()
+                        setAttendees((prev) =>
+                          prev.map((item) =>
+                            item.id === pendingPayment.id
+                              ? {
+                                  ...item,
+                                  paymentStatus: 'payment_pending',
+                                  ticketActive: false,
+                                  upiTransactionRef: cleanUtr,
+                                  paymentId: cleanUtr,
+                                  paymentSubmittedAt: new Date().toISOString(),
+                                }
+                              : item,
+                          ),
+                        )
+                        setPendingPayment((prev) => (prev ? { ...prev, submittedUtr: cleanUtr } : prev))
+                        setUpiSubmitted(true)
+                        setUpiSubmitting(false)
+                        return
+                      }
                       void submitEventUpiUtr({
                         ticketCode: pendingPayment.ticketCode,
                         email: pendingPayment.email,
@@ -1253,12 +1383,27 @@ export function EventsPage({
                         expectedAmountPaise: pendingPayment.amountPaise,
                       })
                         .then((receipt) => {
+                          const recordedUtr = receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase()
+                          setAttendees((prev) =>
+                            prev.map((item) =>
+                              item.id === pendingPayment.id
+                                ? {
+                                    ...item,
+                                    paymentStatus: 'payment_pending',
+                                    ticketActive: false,
+                                    upiTransactionRef: recordedUtr,
+                                    paymentId: recordedUtr,
+                                    paymentSubmittedAt: receipt.payment_submitted_at ?? new Date().toISOString(),
+                                  }
+                                : item,
+                            ),
+                          )
                           setPendingPayment((prev) =>
                             prev
                               ? {
                                   ...prev,
                                   amountPaise: receipt.amount_paise ?? prev.amountPaise,
-                                  submittedUtr: receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase(),
+                                  submittedUtr: recordedUtr,
                                 }
                               : prev,
                           )
@@ -1393,6 +1538,155 @@ export function EventsPage({
                   >
                     {registering ? 'Saving registration…' : supabaseEnabled ? 'Confirm registration' : 'Get digital event pass'}
                     {!registering && <ArrowRight size={15} strokeWidth={1.5} />}
+                  </button>
+                </form>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Secure Attendee Pass & Payment Verification Status Lookup */}
+      <AnimatePresence>
+        {statusLookupOpen && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setStatusLookupOpen(false)}
+          >
+            <motion.div
+              className="event-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Check event ticket and payment status"
+              initial={{ opacity: 0, scale: 0.97, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 10 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Close pass status lookup"
+                onClick={() => setStatusLookupOpen(false)}
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+
+              {lookupResult ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <DigitalPassCard
+                    attendee={lookupResult}
+                    onDone={() => setStatusLookupOpen(false)}
+                  />
+                  {supabaseEnabled &&
+                    lookupResult.paymentStatus === 'payment_pending' &&
+                    !lookupResult.upiTransactionRef &&
+                    (lookupResult.amountPaise ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        className="solid-button"
+                        onClick={() => {
+                          setStatusLookupOpen(false)
+                          const matchingEvent =
+                            upcoming.find((ev) => ev.id === lookupResult.eventId) ?? upcoming[0]
+                          if (matchingEvent) {
+                            setSelectedEvent(matchingEvent)
+                          }
+                          setPendingPayment({
+                            id: lookupResult.id,
+                            ticketCode: lookupResult.ticketCode,
+                            email: lookupResult.email,
+                            amountPaise: lookupResult.amountPaise ?? 0,
+                            eventName: lookupResult.eventName,
+                          })
+                          setUpiSubmitted(false)
+                          setUpiTransactionRef('')
+                        }}
+                      >
+                        Complete UPI Payment &amp; Submit UTR <ArrowRight size={15} strokeWidth={1.5} />
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() => {
+                      setLookupResult(null)
+                      setLookupError('')
+                    }}
+                  >
+                    Check another registration
+                  </button>
+                </div>
+              ) : (
+                <form
+                  className="modal-form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (lookupLoading) return
+                    setLookupLoading(true)
+                    setLookupError('')
+                    if (!supabaseEnabled) {
+                      const cleanCode = lookupTicketCode.trim().toLowerCase()
+                      const cleanEmail = lookupEmail.trim().toLowerCase()
+                      const localMatch = attendees.find(
+                        (a) =>
+                          a.ticketCode.toLowerCase() === cleanCode &&
+                          a.email.trim().toLowerCase() === cleanEmail,
+                      )
+                      if (localMatch) {
+                        setLookupResult(localMatch)
+                      } else {
+                        setLookupError('No matching registration was found for that ticket ID and email.')
+                      }
+                      setLookupLoading(false)
+                      return
+                    }
+                    void lookupEventTicketStatus(lookupTicketCode, lookupEmail)
+                      .then((row) => setLookupResult(ticketStatusToAttendee(row)))
+                      .catch((caught: unknown) =>
+                        setLookupError(
+                          caught instanceof Error
+                            ? caught.message
+                            : 'Registration status could not be checked right now.',
+                        ),
+                      )
+                      .finally(() => setLookupLoading(false))
+                  }}
+                >
+                  <span className="eyebrow">Pass &amp; payment verification</span>
+                  <h3>Check ticket status</h3>
+                  <p className="modal-meta">
+                    Enter your Registration Reference / Ticket ID and registered email to inspect your payment status or
+                    view your verified QR pass.
+                  </p>
+                  {lookupError && <p className="registration-error" role="alert">{lookupError}</p>}
+                  <label>
+                    Ticket ID / Reference ID
+                    <input
+                      required
+                      placeholder="e.g. 9b1deb4d-3b7d-4bad-..."
+                      value={lookupTicketCode}
+                      onChange={(e) => setLookupTicketCode(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Registered email
+                    <input
+                      required
+                      type="email"
+                      placeholder="you@domain.com"
+                      value={lookupEmail}
+                      onChange={(e) => setLookupEmail(e.target.value)}
+                    />
+                  </label>
+                  <button type="submit" className="solid-button" disabled={lookupLoading}>
+                    {lookupLoading ? 'Checking status…' : 'Verify registration status'}
+                    {!lookupLoading && <ArrowRight size={15} strokeWidth={1.5} />}
                   </button>
                 </form>
               )}

@@ -11,7 +11,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import type { Attendee, AttendeeEvent } from '../data/attendees'
+import { isAttendeeTicketActive, type Attendee, type AttendeeEvent } from '../data/attendees'
 import { formatInrFromPaise } from '../lib/upiPayments'
 import { DigitalPassCard } from './DigitalPassCard'
 
@@ -544,12 +544,23 @@ export function CheckInDesk({
                           {att.paymentStatus === 'failed' && (
                             <span className="status closed">Payment rejected</span>
                           )}
+                          {att.paymentStatus === 'refunded' && (
+                            <span className="status closed">Refunded · Revoked</span>
+                          )}
                           <span
                             className={`status ${
-                              att.status === 'CHECKED_IN' ? 'open' : 'soon'
+                              att.status === 'CHECKED_IN'
+                                ? 'open'
+                                : isAttendeeTicketActive(att)
+                                  ? 'open'
+                                  : 'soon'
                             }`}
                           >
-                            {att.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'}
+                            {att.status === 'CHECKED_IN'
+                              ? 'Checked in'
+                              : isAttendeeTicketActive(att)
+                                ? 'Ticket Active'
+                                : 'Inactive'}
                           </span>
                         </div>
                         <small>
@@ -579,7 +590,7 @@ export function CheckInDesk({
                             <Award size={14} strokeWidth={1.5} /> Certificate
                           </button>
                         )}
-                        {att.paymentStatus !== 'payment_pending' && att.paymentStatus !== 'failed' && att.paymentStatus !== 'refunded' && <button
+                        {isAttendeeTicketActive(att) && <button
                           type="button"
                           className="outline-button"
                           onClick={() => setInspectPass(att)}
@@ -590,7 +601,7 @@ export function CheckInDesk({
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
                           onClick={() => void toggleAttendee(att)}
-                          disabled={busyAction === att.id || (att.status !== 'CHECKED_IN' && att.paymentStatus !== undefined && !['not_required', 'paid'].includes(att.paymentStatus))}
+                          disabled={busyAction === att.id || (att.status !== 'CHECKED_IN' && !isAttendeeTicketActive(att))}
                         >
                           {att.status === 'CHECKED_IN' ? 'Undo' : 'Check in'}
                         </button>

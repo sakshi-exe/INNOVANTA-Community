@@ -33,6 +33,7 @@ import {
 import { Link } from 'react-router-dom'
 import {
   generateTicketCode,
+  isAttendeeTicketActive,
   toAttendee,
   type Attendee,
 } from '../../data/attendees'
@@ -133,6 +134,7 @@ import {
   loadAllPublicFromSupabase,
   updateCollaborationEnquiryStatusInSupabase,
   updateContactEnquiryStatusInSupabase,
+  updateEventFeeInSupabase,
   updateEventStatusInSupabase,
   updateOpportunityStatusInSupabase,
   updateProjectStatusInSupabase,
@@ -140,6 +142,7 @@ import {
 import type { EnquiryStatus, Tables } from '../../lib/database.types'
 import {
   checkInEventAttendee,
+  fetchEventRegistrations,
   reviewEventUpiPayment,
   saveEventMedia,
   setEventAttendeeCheckIn,
@@ -147,6 +150,8 @@ import {
 import {
   defaultUpiPaymentConfig,
   formatInrFromPaise,
+  OFFICIAL_EVENT_PAYEE_NAME,
+  OFFICIAL_EVENT_UPI_ID,
   type EventFeesMap,
   type UpiPaymentConfig,
 } from '../../lib/upiPayments'
@@ -377,6 +382,10 @@ export function AdminCommandCenter() {
   const [upiConfig, setUpiConfig] = useState<UpiPaymentConfig>(defaultUpiPaymentConfig)
   const [eventFees, setEventFees] = useState<EventFeesMap>({})
   const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null)
+  const [paymentReviewFilter, setPaymentReviewFilter] = useState<'all' | 'pending' | 'paid' | 'rejected'>('all')
+  const [paymentsLoading, setPaymentsLoading] = useState(false)
+  const [paymentsError, setPaymentsError] = useState('')
+  const [savingFeeEventId, setSavingFeeEventId] = useState<string | null>(null)
   const [noticeTitle, setNoticeTitle] = useState('')
   const [noticeCategory, setNoticeCategory] = useState<NoticeCategory>('Announcement')
   const [noticeBody, setNoticeBody] = useState('')
@@ -629,6 +638,15 @@ export function AdminCommandCenter() {
         setProjects(catalog.projects)
         setOpportunities(catalog.opportunities)
         setAttendees(catalog.attendees)
+        setEventFees((prev) => {
+          const merged: EventFeesMap = { ...prev }
+          for (const ev of catalog.upcoming) {
+            if ((ev.entryFeePaise ?? 0) > 0) {
+              merged[ev.id] = { feeInr: Math.round((ev.entryFeePaise ?? 0) / 100) }
+            }
+          }
+          return merged
+        })
       })
       .catch((caught) => {
         if (active) {
@@ -681,6 +699,49 @@ export function AdminCommandCenter() {
       active = false
     }
   }, [supabaseReady])
+
+  const eventCatalogRef = useRef({ upcoming, past })
+  useEffect(() => {
+    eventCatalogRef.current = { upcoming, past }
+  }, [upcoming, past])
+
+  useEffect(() => {
+    if (!supabaseReady || !isSuperAdmin) return
+    let active = true
+    void (async () => {
+      await Promise.resolve()
+      if (!active) return
+      setPaymentsLoading(true)
+      setPaymentsError('')
+      try {
+        const records = await fetchEventRegistrations()
+        if (!active) return
+        const { upcoming: curUpcoming, past: curPast } = eventCatalogRef.current
+        setAttendees(
+          records.map((record) => {
+            const ev = [...curUpcoming, ...curPast].find((e) => e.id === record.event_id)
+            return toAttendee(
+              record,
+              ev
+                ? { id: ev.id, name: ev.name, date: ev.date, venue: 'venue' in ev ? ev.venue : '' }
+                : undefined,
+            )
+          }),
+        )
+      } catch (caught: unknown) {
+        if (active) {
+          setPaymentsError(
+            caught instanceof Error ? caught.message : 'Could not load event registrations and payments.',
+          )
+        }
+      } finally {
+        if (active) setPaymentsLoading(false)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [supabaseReady, isSuperAdmin])
 
   useEffect(() => {
     let active = true
@@ -1231,6 +1292,49 @@ export function AdminCommandCenter() {
     return ev ? { id: ev.id, name: ev.name, date: ev.date, venue: 'venue' in ev ? ev.venue : '' } : undefined
   }
 
+  const refreshAttendeePayments = async () => {
+    if (!supabaseReady) return
+    setPaymentsLoading(true)
+    setPaymentsError('')
+    try {
+      const records = await fetchEventRegistrations()
+      setAttendees(records.map((record) => toAttendee(record, resolveEventMeta(record.event_id))))
+    } catch (caught) {
+      const msg = caught instanceof Error ? caught.message : 'Failed to refresh payment review queue.'
+      setPaymentsError(msg)
+      setToast(msg)
+    } finally {
+      setPaymentsLoading(false)
+    }
+  }
+
+  const handleSaveEventFee = async (ev: UpcomingEvent) => {
+    const feeInr = Math.max(0, Math.round(eventFees[ev.id]?.feeInr ?? Math.round((ev.entryFeePaise ?? 0) / 100)))
+    const feePaise = feeInr * 100
+    setSavingFeeEventId(ev.id)
+    try {
+      const savedPaise = supabaseReady
+        ? await updateEventFeeInSupabase(ev.id, feePaise)
+        : feePaise
+      setUpcoming((prev) =>
+        prev.map((item) => (item.id === ev.id ? { ...item, entryFeePaise: savedPaise } : item)),
+      )
+      setEventFees((prev) => ({ ...prev, [ev.id]: { feeInr: Math.round(savedPaise / 100) } }))
+      if (supabaseReady) {
+        await saveSiteSetting('event_fees', { ...eventFees, [ev.id]: { feeInr: Math.round(savedPaise / 100) } }, authUser?.id).catch(() => {})
+      }
+      notify(
+        savedPaise > 0 ? `Saved ₹${Math.round(savedPaise / 100)} UPI fee for ${ev.name}` : `Marked ${ev.name} as Free`,
+        'Events',
+        `Updated entry fee for ${ev.name} to ₹${Math.round(savedPaise / 100)}`,
+      )
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Could not update event entry fee in Supabase.')
+    } finally {
+      setSavingFeeEventId(null)
+    }
+  }
+
   const handleReviewPayment = async (attendeeId: string, approve: boolean): Promise<Attendee> => {
     if (!supabaseReady) {
       throw new Error('Payment verification requires the connected Supabase database.')
@@ -1239,9 +1343,10 @@ export function AdminCommandCenter() {
     const record = await reviewEventUpiPayment(attendeeId, approve)
     const updated = toAttendee(record, resolveEventMeta(record.event_id))
     setAttendees((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+    await refreshAttendeePayments()
 
     notify(
-      approve ? `Payment verified for ${updated.name}` : `Payment rejected for ${updated.name}`,
+      approve ? `Payment verified & ticket activated for ${updated.name}` : `Payment rejected for ${updated.name}`,
       'Check-In',
       `UPI payment ${approve ? 'approved' : 'rejected'} for ${updated.name} (${updated.ticketCode})`,
     )
@@ -1259,10 +1364,11 @@ export function AdminCommandCenter() {
     const clean = code.trim().toUpperCase()
     const match = attendees.find((a) => a.ticketCode.toUpperCase() === clean)
     if (!match) throw new Error(`No pass found for ${clean}`)
-    if (match.paymentStatus && !['not_required', 'paid'].includes(match.paymentStatus)) {
+    if (match.status === 'CANCELLED') throw new Error('A cancelled registration cannot be checked in.')
+    if (match.status === 'CHECKED_IN') throw new Error('This ticket has already been checked in and cannot be reused.')
+    if (!isAttendeeTicketActive(match)) {
       throw new Error('Payment is not verified. This attendee cannot be checked in.')
     }
-    if (match.status === 'CHECKED_IN') return match
     const updated = { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
     const next = attendees.map((a) =>
       a.id === match.id ? updated : a,
@@ -1287,7 +1393,10 @@ export function AdminCommandCenter() {
     }
     const currentAttendee = attendees.find((attendee) => attendee.id === attendeeId)
     if (!currentAttendee) throw new Error('Attendee record was not found.')
-    if (checkedIn && currentAttendee.paymentStatus && !['not_required', 'paid'].includes(currentAttendee.paymentStatus)) {
+    if (checkedIn && (currentAttendee.status === 'CANCELLED' || currentAttendee.status === 'CHECKED_IN')) {
+      throw new Error(currentAttendee.status === 'CANCELLED' ? 'Cancelled registrations cannot be checked in.' : 'This ticket has already been checked in.')
+    }
+    if (checkedIn && !isAttendeeTicketActive(currentAttendee)) {
       throw new Error('Payment is not verified. This attendee cannot be checked in.')
     }
     const updated = {
@@ -2698,7 +2807,7 @@ export function AdminCommandCenter() {
                       return (
                         <div key={ev.id} className="studio-item-row">
                           <div>
-                            <strong>{ev.name} <span className="ticket-pill">{readyCount}/4 ready</span>{(eventFees[ev.id]?.feeInr ?? 0) > 0 && <span className="ticket-pill">₹{eventFees[ev.id].feeInr} UPI</span>}</strong>
+                            <strong>{ev.name} <span className="ticket-pill">{readyCount}/4 ready</span>{((ev.entryFeePaise ?? 0) > 0 || (eventFees[ev.id]?.feeInr ?? 0) > 0) && <span className="ticket-pill">₹{eventFees[ev.id]?.feeInr ?? Math.round((ev.entryFeePaise ?? 0) / 100)} UPI</span>}</strong>
                             <small>{ev.date} · {ev.format} · {ev.venue}</small>
                           </div>
                           <div className="studio-item-actions">
@@ -2723,18 +2832,22 @@ export function AdminCommandCenter() {
                                 max={50000}
                                 step={1}
                                 style={{ width: 76, padding: '6px 8px', borderRadius: 8 }}
-                                value={eventFees[ev.id]?.feeInr ?? 0}
+                                value={eventFees[ev.id]?.feeInr ?? Math.round((ev.entryFeePaise ?? 0) / 100)}
                                 onChange={(e) => {
                                   const val = Math.max(0, Math.round(Number(e.target.value) || 0))
-                                  const next: EventFeesMap = { ...eventFees, [ev.id]: { feeInr: val } }
-                                  setEventFees(next)
-                                  if (supabaseReady) {
-                                    void saveSiteSetting('event_fees', next, authUser?.id).catch(() => {})
-                                  }
+                                  setEventFees((prev) => ({ ...prev, [ev.id]: { feeInr: val } }))
                                 }}
                                 aria-label={`Ticket fee in INR for ${ev.name}`}
                               />
                             </label>
+                            <button
+                              type="button"
+                              className="outline-button"
+                              disabled={savingFeeEventId === ev.id}
+                              onClick={() => void handleSaveEventFee(ev)}
+                            >
+                              {savingFeeEventId === ev.id ? 'Saving…' : 'Save fee'}
+                            </button>
                             <button type="button" className="outline-button" onClick={() => cycleEventStatus(ev.id)}>
                               {ev.status}
                             </button>
@@ -2747,34 +2860,24 @@ export function AdminCommandCenter() {
                     })}
                   </div>
 
-                  <form
-                    className="studio-subform"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      if (supabaseReady) {
-                        void saveSiteSetting('upi_payment_config', upiConfig, authUser?.id)
-                          .then(() => notify('Saved UPI QR payment settings', 'Events', `UPI ID set to ${upiConfig.upiId || 'none'}`))
-                          .catch((err) => setToast(err instanceof Error ? err.message : 'Could not save UPI settings.'))
-                      }
-                    }}
-                  >
-                    <span className="eyebrow">UPI QR PAYMENTS (0% FEE)</span>
+                  <div className="studio-subform">
+                    <span className="eyebrow">OFFICIAL UPI QR COLLECTION (0% FEE)</span>
                     <div className="studio-form-grid">
                       <input
-                        placeholder="Club / Organizer UPI ID (e.g. innovanta@okaxis)"
-                        value={upiConfig.upiId}
-                        onChange={(e) => setUpiConfig((prev) => ({ ...prev, upiId: e.target.value }))}
+                        readOnly
+                        aria-label="Official INNOVANTA UPI ID"
+                        value={upiConfig.upiId || OFFICIAL_EVENT_UPI_ID}
                       />
                       <input
-                        placeholder="Payee display name (e.g. INNOVANTA)"
-                        value={upiConfig.payeeName}
-                        onChange={(e) => setUpiConfig((prev) => ({ ...prev, payeeName: e.target.value }))}
+                        readOnly
+                        aria-label="Official INNOVANTA payee name"
+                        value={upiConfig.payeeName || OFFICIAL_EVENT_PAYEE_NAME}
                       />
                     </div>
-                    <button type="submit" className="outline-button">
-                      Save UPI Settings
-                    </button>
-                  </form>
+                    <small style={{ color: 'var(--muted)' }}>
+                      Official collection ID is locked to <strong>{OFFICIAL_EVENT_UPI_ID}</strong> ({OFFICIAL_EVENT_PAYEE_NAME}) to prevent unauthorized payment redirection.
+                    </small>
+                  </div>
 
                   <form className="studio-subform" onSubmit={handleAddGalleryPhoto}>
                     <span className="eyebrow">ADD TO PAST EVENT GALLERY</span>
@@ -2995,39 +3098,109 @@ export function AdminCommandCenter() {
             <>
               <div className="admin-page-heading">
                 <div>
-                  <span className="eyebrow">DOOR OPERATIONS</span>
-                  <h1>Live Check-In Desk &amp; Passes</h1>
+                  <span className="eyebrow">DOOR OPERATIONS &amp; UPI REVIEW</span>
+                  <h1>Payment Verification &amp; Check-In Desk</h1>
                 </div>
-                <button type="button" className="solid-button" onClick={() => setCheckInModalOpen(true)}>
-                  <QrCode size={15} /> Open full Check-In Desk
-                </button>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {supabaseReady && (
+                    <button
+                      type="button"
+                      className="outline-button"
+                      disabled={paymentsLoading}
+                      onClick={() => void refreshAttendeePayments()}
+                    >
+                      <RefreshCw size={15} /> {paymentsLoading ? 'Refreshing…' : 'Refresh Queue'}
+                    </button>
+                  )}
+                  <button type="button" className="solid-button" onClick={() => setCheckInModalOpen(true)}>
+                    <QrCode size={15} /> Open full Check-In Desk
+                  </button>
+                </div>
               </div>
-              <div className="studio-panel">
+              {paymentsError && (
+                <p className="registration-error" role="alert" style={{ marginBottom: 12 }}>
+                  {paymentsError}
+                </p>
+              )}
+              <div className="studio-panel" style={{ marginBottom: 14 }}>
+                <div className="admin-page-heading" style={{ marginBottom: 10 }}>
+                  <div>
+                    <span className="eyebrow">UPI VERIFICATION QUEUE</span>
+                    <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+                      Verify the submitted UTR against the official INNOVANTA UPI bank statement before approving. Approving activates the attendee’s QR check-in ticket.
+                    </p>
+                  </div>
+                  <div className="filter-row">
+                    {(
+                      [
+                        ['all', `All (${attendees.length})`],
+                        ['pending', `Pending (${attendees.filter((a) => a.paymentStatus === 'payment_pending').length})`],
+                        ['paid', `Paid (${attendees.filter((a) => a.paymentStatus === 'paid').length})`],
+                        ['rejected', `Rejected/Refunded (${attendees.filter((a) => a.paymentStatus === 'failed' || a.paymentStatus === 'refunded').length})`],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={paymentReviewFilter === key ? 'active' : ''}
+                        onClick={() => setPaymentReviewFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="studio-item-list">
-                  {attendees.map((att) => {
+                  {attendees
+                    .filter((att) => {
+                      if (paymentReviewFilter === 'pending') return att.paymentStatus === 'payment_pending'
+                      if (paymentReviewFilter === 'paid') return att.paymentStatus === 'paid'
+                      if (paymentReviewFilter === 'rejected') {
+                        return att.paymentStatus === 'failed' || att.paymentStatus === 'refunded'
+                      }
+                      return true
+                    })
+                    .map((att) => {
                     const submittedUtr = att.upiTransactionRef ?? att.paymentId
-                    const isUnverifiedPayment =
-                      att.status !== 'CHECKED_IN' &&
-                      att.paymentStatus !== undefined &&
-                      !['not_required', 'paid'].includes(att.paymentStatus)
+                    const ticketActive = isAttendeeTicketActive(att)
+                    const isUnverifiedPayment = att.status !== 'CHECKED_IN' && !ticketActive
+                    const payBadge =
+                      att.paymentStatus === 'paid'
+                        ? `Paid (${formatInrFromPaise(att.amountPaise)})`
+                        : att.paymentStatus === 'failed'
+                          ? 'Rejected'
+                          : att.paymentStatus === 'refunded'
+                            ? 'Refunded'
+                            : att.paymentStatus === 'payment_pending'
+                              ? submittedUtr
+                                ? `Pending Review (${formatInrFromPaise(att.amountPaise)})`
+                                : `Awaiting UTR (${formatInrFromPaise(att.amountPaise)})`
+                              : 'Free / Not Required'
                     return (
                     <div key={att.id} className="studio-item-row">
                       <div>
                         <strong>
-                          {att.name} <span className="ticket-pill">{att.ticketCode}</span>
-                          {att.paymentStatus && att.paymentStatus !== 'not_required' && (
-                            <span className="ticket-pill">
-                              {att.paymentStatus === 'paid'
-                                ? `Paid ${formatInrFromPaise(att.amountPaise)}`
-                                : att.paymentStatus === 'failed'
-                                  ? 'Payment Rejected'
-                                  : submittedUtr
-                                    ? `Pending (${formatInrFromPaise(att.amountPaise)}) · UTR ${submittedUtr}`
-                                    : `Awaiting UTR (${formatInrFromPaise(att.amountPaise)})`}
-                            </span>
-                          )}
+                          {att.name}{' '}
+                          <span className="ticket-pill">{payBadge}</span>
+                          <span className="ticket-pill">
+                            {ticketActive ? 'Ticket Active' : 'Ticket Locked'}
+                          </span>
                         </strong>
-                        <small>{att.email} · {att.eventName}</small>
+                        <small style={{ display: 'block', marginTop: 4 }}>
+                          Email: {att.email} · Event: {att.eventName} · Amount:{' '}
+                          {att.amountPaise ? formatInrFromPaise(att.amountPaise) : 'Free'}
+                        </small>
+                        <small style={{ display: 'block', marginTop: 2 }}>
+                          Reg ID: {att.id} · Ticket: {att.ticketCode}
+                          {submittedUtr ? ` · UTR: ${submittedUtr}` : ' · UTR: Not submitted'}
+                        </small>
+                        <small style={{ display: 'block', marginTop: 2 }}>
+                          Registered: {new Date(att.registeredAt).toLocaleString()}
+                          {att.paymentSubmittedAt ? ` · UTR Submitted: ${new Date(att.paymentSubmittedAt).toLocaleString()}` : ''}
+                          {att.paymentReviewedAt
+                            ? ` · Reviewed: ${new Date(att.paymentReviewedAt).toLocaleString()}${att.paymentReviewedBy ? ` by ${att.paymentReviewedBy}` : ''}`
+                            : ''}
+                        </small>
                       </div>
                       <div className="studio-item-actions">
                         {att.paymentStatus === 'payment_pending' && submittedUtr && (

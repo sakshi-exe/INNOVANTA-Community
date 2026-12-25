@@ -75,6 +75,8 @@ export type EventRegistrationRecord = {
   linkedin_url: string | null
   referral_source: string | null
   ticket_code: string
+  ticket_active: boolean
+  ticket_issued_at: string | null
   status: EventAttendeeStatus
   payment_status: EventPaymentStatus
   payment_provider: string | null
@@ -102,6 +104,27 @@ export type UpiPaymentReceipt = {
   amount_paise: number | null
   currency: string
   payment_submitted_at: string | null
+}
+
+export type AttendeeTicketStatus = {
+  registration_id: string
+  event_id: string
+  event_name: string
+  event_date: string
+  event_venue: string
+  attendee_name: string
+  attendee_email: string
+  ticket_code: string
+  status: EventAttendeeStatus
+  payment_status: EventPaymentStatus
+  ticket_active: boolean
+  ticket_issued_at: string | null
+  amount_paise: number | null
+  upi_transaction_ref: string | null
+  payment_submitted_at: string | null
+  payment_reviewed_at: string | null
+  registered_at: string
+  checked_in_at: string | null
 }
 
 type Table<Row, Insert, Update> = {
@@ -245,6 +268,8 @@ export interface Database {
           interest?: string | null
           referral_source?: string | null
           ticket_code?: string
+          ticket_active?: boolean
+          ticket_issued_at?: string | null
           status?: EventAttendeeStatus
           payment_status?: EventPaymentStatus
           payment_provider?: string | null
@@ -707,6 +732,14 @@ export interface Database {
       verify_event_upi_payment: {
         Args: { p_registration_id: string; p_action: string }
         Returns: EventRegistrationRecord
+      }
+      lookup_event_ticket_status: {
+        Args: { p_ticket_code: string; p_email: string }
+        Returns: AttendeeTicketStatus
+      }
+      get_my_event_passes: {
+        Args: Record<PropertyKey, never>
+        Returns: AttendeeTicketStatus[]
       }
     }
     Enums: {

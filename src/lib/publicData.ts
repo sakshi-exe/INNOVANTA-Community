@@ -217,7 +217,7 @@ function throwAttendeeOperationError(
 ) {
   if (!error) return
 
-  if (['PGRST202', 'PGRST205', '42P01'].includes(error.code)) {
+  if (['PGRST202', 'PGRST205', '42P01', '42883'].includes(error.code)) {
     throw new Error(
       `${unavailableMessage} No attendee data was changed.`,
     )
@@ -261,11 +261,12 @@ export async function registerEventAttendee(input: {
     throw new Error(error.message)
   }
 
-  if (!data) {
-    throw new Error('Registration was not confirmed by the server.')
+  const record = Array.isArray(data) ? data[0] : data
+  if (!record || !record.id || !record.ticket_code) {
+    throw new Error('Registration was saved without a valid ticket confirmation. Please contact support.')
   }
 
-  return data
+  return record
 }
 
 // FETCH EVENT REGISTRATIONS
@@ -380,12 +381,45 @@ export async function reviewEventUpiPayment(registrationId: string, approve: boo
   return record
 }
 
+// SECURE TICKET / PAYMENT STATUS LOOKUP (OWNERSHIP VERIFIED)
+export async function lookupEventTicketStatus(ticketCode: string, email: string) {
+  const cleanTicket = ticketCode.trim()
+  const cleanEmail = email.trim().toLowerCase()
+  if (!cleanTicket || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Enter both a valid ticket ID and registered email address.')
+  }
+
+  const { data, error } = await getSupabaseClient().rpc('lookup_event_ticket_status', {
+    p_ticket_code: cleanTicket,
+    p_email: cleanEmail,
+  })
+  throwAttendeeOperationError(
+    error,
+    'Ticket status verification is unavailable because the latest ticket migration has not been applied.',
+  )
+  const record = Array.isArray(data) ? data[0] : data
+  if (!record) {
+    throw new Error('No matching registration was found for that ticket ID and email.')
+  }
+  return record
+}
+
+// FETCH AUTHENTICATED MEMBER'S OWN EVENT PASSES
+export async function fetchMyEventPasses() {
+  const { data, error } = await getSupabaseClient().rpc('get_my_event_passes')
+  throwAttendeeOperationError(
+    error,
+    'Pass lookup is unavailable because the latest ticket migration has not been applied.',
+  )
+  return Array.isArray(data) ? data : []
+}
+
 // CHECK IN EVENT ATTENDEE
 export async function checkInEventAttendee(ticketCode: string) {
   const { data, error } = await getSupabaseClient().rpc(
     'check_in_event_attendee',
     {
-      p_ticket_code: ticketCode,
+      p_ticket_code: ticketCode.trim(),
     },
   )
 
@@ -394,11 +428,12 @@ export async function checkInEventAttendee(ticketCode: string) {
     'Event check-in is unavailable because attendee storage has not been enabled in Supabase.',
   )
 
-  if (!data) {
+  const record = Array.isArray(data) ? data[0] : data
+  if (!record || record.status !== 'checked_in') {
     throw new Error('The server did not confirm attendee check-in.')
   }
 
-  return data
+  return record
 }
 
 // UPDATE ATTENDEE CHECK-IN STATUS

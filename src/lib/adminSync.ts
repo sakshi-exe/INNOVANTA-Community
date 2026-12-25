@@ -138,6 +138,22 @@ export async function updateEventStatusInSupabase(
   if (error) throw new Error(error.message)
 }
 
+export async function updateEventFeeInSupabase(
+  id: string,
+  entryFeePaise: number,
+): Promise<number> {
+  const cleanPaise = Math.max(0, Math.round(entryFeePaise))
+  if (!isSupabaseConfigured()) return cleanPaise
+  const { data, error } = await getSupabaseClient()
+    .from('events')
+    .update({ entry_fee_paise: cleanPaise })
+    .eq('id', id)
+    .select('entry_fee_paise')
+    .single()
+  if (error) throw new Error(error.message)
+  return data.entry_fee_paise ?? cleanPaise
+}
+
 export async function deleteEventInSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return
   const { error } = await getSupabaseClient().from('events').delete().eq('id', id)

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { Award, CheckCircle2, Copy, FileText, Mail, QrCode, ShieldCheck, Smartphone, User } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { useAuth } from '../auth/AuthProvider'
-import { toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees'
+import { isAttendeeTicketActive, ticketStatusToAttendee, toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees'
 import { DigitalPassCard } from './DigitalPassCard'
 import {
   loadAttendees,
@@ -12,7 +12,7 @@ import {
   loadSubmissions,
 } from '../lib/clubStore'
 import { loadEnquiries } from '../lib/formSecurity'
-import { fetchEventRegistrations, fetchPublicEvents } from '../lib/publicData'
+import { fetchEventRegistrations, fetchMyEventPasses, fetchPublicEvents } from '../lib/publicData'
 import { fetchProjectSubmissionsFromSupabase } from '../lib/siteSettings'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
 import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
@@ -104,14 +104,17 @@ export function AccountSection({ user }: AccountSectionProps) {
     const cleanEmail = user.email.trim().toLowerCase()
     void Promise.all([
       fetchProjectSubmissionsFromSupabase().catch(() => null),
+      fetchMyEventPasses().catch(() => null),
       fetchEventRegistrations().catch(() => null),
       fetchPublicEvents().catch(() => null),
-    ]).then(([subs, regs, eventsCatalog]) => {
+    ]).then(([subs, myTicketRows, regs, eventsCatalog]) => {
       if (!active) return
       if (subs) {
         setRemoteSubmissions(subs.filter((s) => s.proposerEmail.trim().toLowerCase() === cleanEmail))
       }
-      if (regs) {
+      if (myTicketRows) {
+        setRemotePasses(myTicketRows.map(ticketStatusToAttendee))
+      } else if (regs) {
         const eventsById = new Map<string, AttendeeEvent>()
         for (const ev of eventsCatalog?.upcoming ?? []) {
           eventsById.set(ev.id, { id: ev.id, name: ev.name, date: ev.date, venue: ev.venue })
@@ -174,12 +177,25 @@ export function AccountSection({ user }: AccountSectionProps) {
     }
 
     for (const reg of myPasses) {
+      const regActive = isAttendeeTicketActive(reg)
+      const regStatusLabel =
+        reg.status === 'CHECKED_IN'
+          ? 'Checked in'
+          : reg.status === 'CANCELLED'
+            ? 'Cancelled'
+            : reg.paymentStatus === 'failed'
+              ? 'Payment rejected'
+              : reg.paymentStatus === 'refunded'
+                ? 'Refunded'
+                : reg.paymentStatus === 'payment_pending' || !regActive
+                  ? 'Pending verification'
+                  : 'Ticket active'
       entries.push({
         id: `att-${reg.id}`,
         formType: 'Event Registration',
         title: reg.eventName,
         meta: `Pass ${reg.ticketCode} · ${new Date(reg.registeredAt).toLocaleDateString()}`,
-        status: reg.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed',
+        status: regStatusLabel,
       })
     }
 
@@ -509,12 +525,27 @@ export function AccountSection({ user }: AccountSectionProps) {
             <div className="account-submissions-list">
               {myPasses.map((pass) => {
                 const isOpen = expandedPassId === pass.id
+                const activePass = isAttendeeTicketActive(pass)
+                const rowStatus =
+                  pass.status === 'CHECKED_IN'
+                    ? 'Checked in'
+                    : pass.status === 'CANCELLED'
+                      ? 'Cancelled'
+                      : pass.paymentStatus === 'failed'
+                        ? 'Payment rejected'
+                        : pass.paymentStatus === 'refunded'
+                          ? 'Refunded'
+                          : pass.paymentStatus === 'payment_pending' || !activePass
+                            ? 'Verification pending'
+                            : pass.paymentStatus === 'paid'
+                              ? 'Payment verified'
+                              : 'Ticket active'
                 return (
                   <div key={pass.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div className="account-submission-row">
                       <div className="account-submission-info">
                         <span className="account-submission-type">
-                          {pass.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'} · {pass.ticketCode}
+                          {rowStatus} · {pass.ticketCode}
                         </span>
                         <strong>{pass.eventName}</strong>
                         <small>
@@ -527,7 +558,7 @@ export function AccountSection({ user }: AccountSectionProps) {
                         className="outline-button"
                         onClick={() => setExpandedPassId((prev) => (prev === pass.id ? null : pass.id))}
                       >
-                        <QrCode size={14} /> {isOpen ? 'Hide QR' : 'View QR Pass'}
+                        <QrCode size={14} /> {isOpen ? 'Hide details' : activePass ? 'View QR Pass' : 'View Status'}
                       </button>
                     </div>
                     {isOpen && <DigitalPassCard attendee={pass} onDone={() => setExpandedPassId(null)} />}

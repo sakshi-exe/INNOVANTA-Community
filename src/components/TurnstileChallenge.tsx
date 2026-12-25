@@ -88,6 +88,7 @@ export function TurnstileChallenge({
           return
         }
 
+        containerRef.current.replaceChildren()
         widgetId = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
           action: 'event_registration',
@@ -111,7 +112,13 @@ export function TurnstileChallenge({
 
     return () => {
       active = false
-      if (widgetId) window.turnstile?.remove(widgetId)
+      if (widgetId) {
+        try {
+          window.turnstile?.remove(widgetId)
+        } catch {
+          // Ignore teardown races if the modal unmounted before Turnstile finished initializing.
+        }
+      }
     }
   }, [resetKey, siteKey])
 

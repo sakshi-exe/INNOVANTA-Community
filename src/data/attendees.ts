@@ -1,4 +1,8 @@
-import type { EventPaymentStatus, EventRegistrationRecord } from '../lib/database.types'
+import type {
+  AttendeeTicketStatus,
+  EventPaymentStatus,
+  EventRegistrationRecord,
+} from '../lib/database.types'
 import { parseUtrTag } from '../lib/upiPayments'
 
 export type AttendeeStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED'
@@ -6,6 +10,8 @@ export type AttendeeStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED'
 export interface Attendee {
   id: string
   ticketCode: string
+  ticketActive?: boolean
+  ticketIssuedAt?: string
   eventId: string
   eventName: string
   eventDate: string
@@ -20,6 +26,9 @@ export interface Attendee {
   paymentId?: string
   amountPaise?: number
   upiTransactionRef?: string
+  paymentSubmittedAt?: string
+  paymentReviewedAt?: string
+  paymentReviewedBy?: string
 }
 
 export interface AttendeeEvent {
@@ -27,6 +36,15 @@ export interface AttendeeEvent {
   name: string
   date: string
   venue: string
+}
+
+export function isAttendeeTicketActive(attendee: Pick<Attendee, 'status' | 'paymentStatus' | 'ticketActive'>): boolean {
+  if (attendee.status === 'CANCELLED') return false
+  if (attendee.ticketActive !== undefined) {
+    if (!attendee.ticketActive) return false
+  }
+  if (!attendee.paymentStatus) return true
+  return attendee.paymentStatus === 'paid' || attendee.paymentStatus === 'not_required'
 }
 
 export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent): Attendee {
@@ -41,10 +59,16 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
       : utrFallback
         ? 'payment_pending'
         : row.payment_status
+  const computedTicketActive =
+    row.status !== 'cancelled' &&
+    (paymentStatus === 'paid' || paymentStatus === 'not_required') &&
+    (row.ticket_active ?? true)
 
   return {
     id: row.id,
     ticketCode: row.ticket_code,
+    ticketActive: computedTicketActive,
+    ...(row.ticket_issued_at ? { ticketIssuedAt: row.ticket_issued_at } : {}),
     eventId: row.event_id,
     eventName: event?.name ?? 'Event details unavailable',
     eventDate: event?.date ?? '',
@@ -55,6 +79,9 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
     registeredAt: row.registered_at,
     paymentStatus: row.payment_status,
     ...(upiTransactionRef ? { upiTransactionRef } : {}),
+    ...(row.payment_submitted_at ? { paymentSubmittedAt: row.payment_submitted_at } : {}),
+    ...(row.payment_reviewed_at ? { paymentReviewedAt: row.payment_reviewed_at } : {}),
+    ...(row.payment_reviewed_by ? { paymentReviewedBy: row.payment_reviewed_by } : {}),
     status:
       row.status === 'checked_in'
         ? 'CHECKED_IN'
@@ -65,6 +92,39 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
     ...(paymentStatus ? { paymentStatus } : {}),
     ...(paymentId ? { paymentId } : {}),
     ...(amountPaise !== undefined ? { amountPaise } : {}),
+  }
+}
+
+export function ticketStatusToAttendee(row: AttendeeTicketStatus): Attendee {
+  return {
+    id: row.registration_id,
+    ticketCode: row.ticket_code,
+    ticketActive:
+      row.status !== 'cancelled' &&
+      Boolean(row.ticket_active) &&
+      (row.payment_status === 'paid' || row.payment_status === 'not_required'),
+    ...(row.ticket_issued_at ? { ticketIssuedAt: row.ticket_issued_at } : {}),
+    eventId: row.event_id,
+    eventName: row.event_name,
+    eventDate: row.event_date,
+    eventVenue: row.event_venue,
+    name: row.attendee_name,
+    email: row.attendee_email,
+    registeredAt: row.registered_at,
+    status:
+      row.status === 'checked_in'
+        ? 'CHECKED_IN'
+        : row.status === 'cancelled'
+          ? 'CANCELLED'
+          : 'CONFIRMED',
+    ...(row.checked_in_at ? { checkedInAt: row.checked_in_at } : {}),
+    paymentStatus: row.payment_status,
+    ...(row.upi_transaction_ref
+      ? { upiTransactionRef: row.upi_transaction_ref, paymentId: row.upi_transaction_ref }
+      : {}),
+    ...(row.amount_paise !== null && row.amount_paise !== undefined ? { amountPaise: row.amount_paise } : {}),
+    ...(row.payment_submitted_at ? { paymentSubmittedAt: row.payment_submitted_at } : {}),
+    ...(row.payment_reviewed_at ? { paymentReviewedAt: row.payment_reviewed_at } : {}),
   }
 }
 

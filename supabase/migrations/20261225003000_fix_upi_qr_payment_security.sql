@@ -3,6 +3,29 @@
 -- non-PII ownership-verified UTR submission, strict state transitions, and admin payment review audit fields.
 -- Already-applied migrations (20261201..20261216) remain untouched; this migration is safe to inspect & apply once.
 
+-- 0. Ensure prerequisite UPI columns exist idempotently before normalization/backfill
+do $$
+begin
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'events'
+      and column_name = 'entry_fee_paise'
+  ) then
+    alter table public.events
+      add column entry_fee_paise integer not null default 0
+      constraint events_entry_fee_paise_check check (entry_fee_paise >= 0);
+  end if;
+end;
+$$;
+
+alter table public.event_registrations
+  add column if not exists upi_transaction_ref text,
+  add column if not exists payment_submitted_at timestamptz,
+  add column if not exists payment_reviewed_at timestamptz,
+  add column if not exists payment_reviewed_by uuid references public.profiles(id) on delete set null;
+
 -- 1. Non-destructive normalization, safe backfill, fee sync, and duplicate pre-flight check
 do $$
 declare
@@ -476,3 +499,5 @@ $$;
 
 revoke all on function public.review_event_upi_payment(uuid, boolean) from public, anon;
 grant execute on function public.review_event_upi_payment(uuid, boolean) to authenticated;
+
+notify pgrst, 'reload schema';
