@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Award, CheckCircle2, Copy, Download, FileText, Mail, QrCode, RefreshCw, ShieldCheck, Smartphone, User, X } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
@@ -68,10 +69,33 @@ function loadSavedPrefs(email: string, fallbackName: string): { name: string; in
   }
 }
 
+type AccountTab = 'passes' | 'profile' | 'activity'
+
+const ACCOUNT_TABS: ReadonlyArray<{ id: AccountTab; label: string }> = [
+  { id: 'passes', label: 'Passes & Certificates' },
+  { id: 'profile', label: 'Profile & Security' },
+  { id: 'activity', label: 'Activity' },
+]
+
+function getUserInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'IN'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase()
+}
+
 export function AccountSection({ user }: AccountSectionProps) {
   const { user: supaUser } = useAuth()
   const currentPhone = user.phone ?? ''
   const isPhoneVerified = Boolean(user.phone && user.phoneVerified)
+  const [activeTab, setActiveTab] = useState<AccountTab>('passes')
+  const [showEmailEditor, setShowEmailEditor] = useState(false)
+  const [showPhoneEditor, setShowPhoneEditor] = useState(false)
+  const tabRefs = useRef<Record<AccountTab, HTMLButtonElement | null>>({
+    passes: null,
+    profile: null,
+    activity: null,
+  })
 
   const initialPrefs = useMemo(() => {
     const metaInterests = Array.isArray(supaUser?.user_metadata?.interests)
@@ -450,432 +474,553 @@ export function AccountSection({ user }: AccountSectionProps) {
     }
 
     setPhoneSuccess(`Verified mobile number updated to ${maskPhoneNumber(verifiedPhone)}.`)
+    setShowPhoneEditor(false)
     setPhoneKey((prev) => prev + 1)
   }
 
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    const nextIndex =
+      event.key === 'ArrowRight'
+        ? (index + 1) % ACCOUNT_TABS.length
+        : (index - 1 + ACCOUNT_TABS.length) % ACCOUNT_TABS.length
+    const nextTab = ACCOUNT_TABS[nextIndex]
+    setActiveTab(nextTab.id)
+    tabRefs.current[nextTab.id]?.focus()
+  }
+
+  const shownName = displayName.trim() || user.name
+  const passesBadgeCount = myPasses.length + issuedCertificates.length
+
   return (
     <main className="page-shell account-page" id="main-content">
-      <section className="account-hero">
-        <span className="eyebrow">YOUR SPACE</span>
-        <h1>Manage your profile</h1>
-        <p>
-          Update your name and interests anytime, and view the forms you have submitted across INNOVANTA.
-        </p>
-      </section>
-
-      <motion.section
-        className="account-summary-card"
-        aria-label="Account overview"
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <div className="account-summary-item">
-          <span className="account-summary-label">Name</span>
-          <strong>{displayName || user.name}</strong>
+      <header className="account-header">
+        <div className="account-avatar" aria-hidden="true">
+          {getUserInitials(shownName)}
         </div>
-        <div className="account-summary-item">
-          <span className="account-summary-label">Role</span>
-          <strong>{formatRoleLabel(normalizeRole(user.role))}</strong>
-        </div>
-        <div className="account-summary-item">
-          <span className="account-summary-label">Email</span>
-          <strong>{user.email}</strong>
-        </div>
-        <div className="account-summary-item">
-          <span className="account-summary-label">Interests</span>
-          <strong>{interests.length > 0 ? interests.join(', ') : 'None selected'}</strong>
-        </div>
-        <div className="account-summary-item">
-          <span className="account-summary-label">Mobile Number</span>
-          <div className="account-phone-status">
-            <strong>{currentPhone ? maskPhoneNumber(currentPhone) : 'Not added yet'}</strong>
-            <span className={`account-badge ${isPhoneVerified ? 'is-verified' : 'is-unverified'}`}>
+        <div className="account-identity">
+          <div className="account-name-row">
+            <h1>{shownName}</h1>
+            <span className="account-role-pill">{formatRoleLabel(normalizeRole(user.role))}</span>
+          </div>
+          <div className="account-meta-row">
+            <span>{user.email}</span>
+            <span aria-hidden="true">·</span>
+            <span className={`account-inline-status ${isPhoneVerified ? 'is-verified' : 'is-unverified'}`}>
               <ShieldCheck size={13} />
-              {isPhoneVerified ? 'OTP Verified' : 'Unverified'}
+              {currentPhone
+                ? `${maskPhoneNumber(currentPhone)}${isPhoneVerified ? ' · Verified' : ' · Unverified'}`
+                : 'No mobile linked'}
             </span>
           </div>
         </div>
-      </motion.section>
+      </header>
 
-      <div className="account-grid">
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+      <nav className="account-tabs" role="tablist" aria-label="Account sections">
+        {ACCOUNT_TABS.map((tab, index) => {
+          const isSelected = activeTab === tab.id
+          const count =
+            tab.id === 'passes'
+              ? passesBadgeCount
+              : tab.id === 'activity'
+                ? submittedForms.length
+                : 0
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el
+              }}
+              id={`account-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              aria-controls={`account-panel-${tab.id}`}
+              tabIndex={isSelected ? 0 : -1}
+              className={`account-tab ${isSelected ? 'is-active' : ''}`}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+            >
+              <span>{tab.label}</span>
+              {count > 0 && <span className="account-tab-count">{count}</span>}
+            </button>
+          )
+        })}
+      </nav>
+
+      {activeTab === 'passes' && (
+        <div
+          id="account-panel-passes"
+          role="tabpanel"
+          aria-labelledby="account-tab-passes"
+          className="account-stack"
         >
-          <div className="account-card-head">
-            <User size={18} />
-            <div>
-              <span className="eyebrow">PROFILE &amp; INTERESTS</span>
-              <h2>Name &amp; Interests</h2>
+          <section className="account-panel">
+            <div className="account-panel-head">
+              <div className="account-panel-title">
+                <QrCode size={18} aria-hidden="true" />
+                <div>
+                  <h2>Event passes</h2>
+                  <p>Your entry QR passes and payment verification status.</p>
+                </div>
+              </div>
+              {isSupabaseConfigured() && myPasses.length > 0 && (
+                <button
+                  type="button"
+                  className="outline-button account-compact-btn"
+                  disabled={passesRefreshing}
+                  onClick={() => void refreshAccountPasses(true)}
+                >
+                  <RefreshCw size={14} className={passesRefreshing ? 'account-spin' : undefined} />
+                  {passesRefreshing ? 'Refreshing…' : 'Refresh'}
+                </button>
+              )}
             </div>
-          </div>
-          <p className="account-card-copy">
-            Choose how your name appears and pick the topics you want to follow.
-          </p>
 
-          <form className="account-form" onSubmit={(e) => void handleProfileSave(e)}>
-            <label>
-              Full name
-              <input
-                required
-                value={displayName}
-                onChange={(e) => {
-                  setDisplayName(e.target.value)
-                  if (profileError) setProfileError('')
-                  if (profileSuccess) setProfileSuccess('')
-                }}
-                placeholder="Your full name"
-                maxLength={120}
-                disabled={profileSaving}
-              />
-            </label>
+            {myPasses.length === 0 ? (
+              <div className="account-empty-box">
+                <p>No event passes yet. Register for an upcoming event to get your QR entry pass.</p>
+                <Link className="outline-button account-compact-btn" to="/events">
+                  Browse events
+                </Link>
+              </div>
+            ) : (
+              <div className="account-list">
+                {myPasses.map((pass) => {
+                  const isOpen = expandedPassId === pass.id
+                  const activePass = isAttendeeTicketActive(pass)
+                  const cert = certificateByRegId.get(pass.id)
+                  const rowStatus =
+                    pass.status === 'CHECKED_IN'
+                      ? 'Checked in'
+                      : pass.status === 'CANCELLED'
+                        ? 'Cancelled'
+                        : pass.paymentStatus === 'failed'
+                          ? 'Payment rejected'
+                          : pass.paymentStatus === 'refunded'
+                            ? 'Refunded'
+                            : pass.paymentStatus === 'payment_pending' || !activePass
+                              ? 'Verification pending'
+                              : pass.paymentStatus === 'paid'
+                                ? 'Payment verified'
+                                : 'Ticket active'
+                  const toneClass =
+                    pass.status === 'CHECKED_IN' || activePass
+                      ? 'is-ok'
+                      : pass.status === 'CANCELLED' ||
+                          pass.paymentStatus === 'failed' ||
+                          pass.paymentStatus === 'refunded'
+                        ? 'is-muted'
+                        : 'is-pending'
 
-            <div>
-              <span className="account-field-title">Interests</span>
-              <div className="account-interests-row" role="group" aria-label="Select interests">
-                {INTEREST_OPTIONS.map((topic) => {
-                  const selected = interests.includes(topic)
                   return (
-                    <button
-                      key={topic}
-                      type="button"
-                      className={`account-interest-chip ${selected ? 'is-selected' : ''}`}
-                      aria-pressed={selected}
-                      onClick={() => toggleInterest(topic)}
-                    >
-                      {topic}
-                    </button>
+                    <div key={pass.id} className="account-list-item">
+                      <div className="account-list-row">
+                        <div className="account-row-main">
+                          <div className="account-row-title-line">
+                            <strong>{pass.eventName}</strong>
+                            <span className={`account-status-pill ${toneClass}`}>{rowStatus}</span>
+                          </div>
+                          <span className="account-row-meta">
+                            {pass.eventDate || new Date(pass.registeredAt).toLocaleDateString()}
+                            {pass.eventVenue ? ` · ${pass.eventVenue}` : ''}
+                          </span>
+                          <span className="account-row-code">Pass {pass.ticketCode}</span>
+                        </div>
+                        <div className="account-row-actions">
+                          <button
+                            type="button"
+                            className="outline-button account-compact-btn"
+                            onClick={() =>
+                              setExpandedPassId((prev) => (prev === pass.id ? null : pass.id))
+                            }
+                          >
+                            <QrCode size={14} />
+                            {isOpen ? 'Hide pass' : activePass ? 'View QR pass' : 'Check status'}
+                          </button>
+                          {pass.status === 'CHECKED_IN' &&
+                            (cert ? (
+                              cert.status === 'issued' ? (
+                                <button
+                                  type="button"
+                                  className="solid-button account-compact-btn"
+                                  onClick={() => setActiveCertificate(cert)}
+                                >
+                                  <Award size={14} /> Certificate
+                                </button>
+                              ) : (
+                                <span className="account-status-pill is-muted">Revoked</span>
+                              )
+                            ) : (
+                              isSupabaseConfigured() && (
+                                <button
+                                  type="button"
+                                  className="outline-button account-compact-btn"
+                                  disabled={retryingCertRegId === pass.id}
+                                  onClick={() => void handleRetryCertificate(pass.id)}
+                                >
+                                  <RefreshCw size={14} />
+                                  {retryingCertRegId === pass.id ? 'Issuing…' : 'Get certificate'}
+                                </button>
+                              )
+                            ))}
+                        </div>
+                      </div>
+                      {isOpen && (
+                        <div className="account-pass-drawer">
+                          <DigitalPassCard
+                            attendee={pass}
+                            onRefreshStatus={
+                              isSupabaseConfigured() ? () => void refreshAccountPasses(true) : undefined
+                            }
+                            refreshing={passesRefreshing}
+                            onDone={() => setExpandedPassId(null)}
+                          />
+                        </div>
+                      )}
+                    </div>
                   )
                 })}
               </div>
+            )}
+          </section>
+
+          <section className="account-panel">
+            <div className="account-panel-head">
+              <div className="account-panel-title">
+                <Award size={18} aria-hidden="true" />
+                <div>
+                  <h2>Certificates</h2>
+                  <p>Verified participation credentials issued after event check-in.</p>
+                </div>
+              </div>
             </div>
 
-            {profileError && (
-              <p className="auth-error" role="alert">
-                {profileError}
-              </p>
-            )}
-            {profileSuccess && (
-              <p className="account-success" role="status">
-                <CheckCircle2 size={15} />
-                <span>{profileSuccess}</span>
+            {certificatesError && (
+              <p className="auth-error" role="alert" style={{ marginBottom: 12 }}>
+                {certificatesError}
               </p>
             )}
 
-            <button className="solid-button" type="submit" disabled={profileSaving}>
-              {profileSaving ? 'Saving…' : 'Save changes'}
-            </button>
-          </form>
-        </motion.section>
-
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <QrCode size={18} />
-            <div>
-              <span className="eyebrow">PASS WALLET ({myPasses.length})</span>
-              <h2>My Passes</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            Your upcoming QR Digital Passes and checked-in event history.
-          </p>
-
-          {myPasses.length === 0 ? (
-            <p className="account-empty-note">No event passes yet. Register on the Events page to get your QR pass.</p>
-          ) : (
-            <div className="account-submissions-list">
-              {myPasses.map((pass) => {
-                const isOpen = expandedPassId === pass.id
-                const activePass = isAttendeeTicketActive(pass)
-                const cert = certificateByRegId.get(pass.id)
-                const rowStatus =
-                  pass.status === 'CHECKED_IN'
-                    ? 'Checked in'
-                    : pass.status === 'CANCELLED'
-                      ? 'Cancelled'
-                      : pass.paymentStatus === 'failed'
-                        ? 'Payment rejected'
-                        : pass.paymentStatus === 'refunded'
-                          ? 'Refunded'
-                          : pass.paymentStatus === 'payment_pending' || !activePass
-                            ? 'Verification pending'
-                            : pass.paymentStatus === 'paid'
-                              ? 'Payment verified'
-                              : 'Ticket active'
-                return (
-                  <div key={pass.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div className="account-submission-row">
-                      <div className="account-submission-info">
-                        <span className="account-submission-type">
-                          {rowStatus} · {pass.ticketCode}
+            {issuedCertificates.length === 0 ? (
+              <div className="account-empty-box">
+                <p>No certificates yet. Attend and check in at an event to unlock your credential.</p>
+              </div>
+            ) : (
+              <div className="account-list">
+                {issuedCertificates.map((cert) => (
+                  <div key={cert.id} className="account-list-item">
+                    <div className="account-list-row">
+                      <div className="account-row-main">
+                        <strong>{cert.eventName}</strong>
+                        <span className="account-row-meta">
+                          {cert.eventDate} · Issued{' '}
+                          {new Date(cert.issuedAt).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
                         </span>
-                        <strong>{pass.eventName}</strong>
-                        <small>
-                          {pass.eventDate || new Date(pass.registeredAt).toLocaleDateString()}
-                          {pass.eventVenue ? ` · ${pass.eventVenue}` : ''}
-                        </small>
+                        <span className="account-row-code">{cert.certificateNumber}</span>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div className="account-row-actions">
                         <button
                           type="button"
-                          className="outline-button"
-                          onClick={() => setExpandedPassId((prev) => (prev === pass.id ? null : pass.id))}
+                          className="solid-button account-compact-btn"
+                          onClick={() => setActiveCertificate(cert)}
                         >
-                          <QrCode size={14} /> {isOpen ? 'Hide details' : activePass ? 'View QR Pass' : 'View Status'}
+                          <Award size={14} /> View
                         </button>
-                        {pass.status === 'CHECKED_IN' &&
-                          (cert ? (
-                            cert.status === 'issued' ? (
-                              <button
-                                type="button"
-                                className="solid-button"
-                                onClick={() => setActiveCertificate(cert)}
-                              >
-                                <Award size={14} /> View Certificate
-                              </button>
-                            ) : (
-                              <span className="account-submission-status">Certificate Revoked</span>
-                            )
-                          ) : (
-                            isSupabaseConfigured() && (
-                              <button
-                                type="button"
-                                className="outline-button"
-                                disabled={retryingCertRegId === pass.id}
-                                onClick={() => void handleRetryCertificate(pass.id)}
-                              >
-                                <RefreshCw size={14} />
-                                {retryingCertRegId === pass.id ? 'Issuing…' : 'Generate Certificate'}
-                              </button>
-                            )
-                          ))}
+                        <button
+                          type="button"
+                          className="outline-button account-compact-btn"
+                          disabled={downloadingCertId === cert.id}
+                          onClick={() => void handleDownloadCertPdf(cert)}
+                        >
+                          <Download size={14} />
+                          {downloadingCertId === cert.id ? 'Generating…' : 'PDF'}
+                        </button>
+                        <button
+                          type="button"
+                          className="outline-button account-compact-btn"
+                          onClick={() => void handleCopyCertLink(cert)}
+                        >
+                          <Copy size={14} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
+                        </button>
                       </div>
                     </div>
-                    {isOpen && (
-                      <DigitalPassCard
-                        attendee={pass}
-                        onRefreshStatus={isSupabaseConfigured() ? () => void refreshAccountPasses(true) : undefined}
-                        refreshing={passesRefreshing}
-                        onDone={() => setExpandedPassId(null)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'profile' && (
+        <div
+          id="account-panel-profile"
+          role="tabpanel"
+          aria-labelledby="account-tab-profile"
+          className="account-stack"
+        >
+          <section className="account-panel">
+            <div className="account-panel-head">
+              <div className="account-panel-title">
+                <User size={18} aria-hidden="true" />
+                <div>
+                  <h2>Personal details</h2>
+                  <p>Set your display name and areas you want to follow.</p>
+                </div>
+              </div>
+            </div>
+
+            <form className="account-form" onSubmit={(e) => void handleProfileSave(e)}>
+              <label>
+                Full name
+                <input
+                  required
+                  value={displayName}
+                  onChange={(e) => {
+                    setDisplayName(e.target.value)
+                    if (profileError) setProfileError('')
+                    if (profileSuccess) setProfileSuccess('')
+                  }}
+                  placeholder="Your full name"
+                  maxLength={120}
+                  disabled={profileSaving}
+                />
+              </label>
+
+              <div>
+                <span className="account-field-title">Interests</span>
+                <div className="account-interests-row" role="group" aria-label="Select interests">
+                  {INTEREST_OPTIONS.map((topic) => {
+                    const selected = interests.includes(topic)
+                    return (
+                      <button
+                        key={topic}
+                        type="button"
+                        className={`account-interest-chip ${selected ? 'is-selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => toggleInterest(topic)}
+                      >
+                        {topic}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {profileError && (
+                <p className="auth-error" role="alert">
+                  {profileError}
+                </p>
+              )}
+              {profileSuccess && (
+                <p className="account-success" role="status">
+                  <CheckCircle2 size={15} />
+                  <span>{profileSuccess}</span>
+                </p>
+              )}
+
+              <div className="account-form-footer">
+                <button className="solid-button" type="submit" disabled={profileSaving}>
+                  {profileSaving ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="account-panel">
+            <div className="account-panel-head">
+              <div className="account-panel-title">
+                <ShieldCheck size={18} aria-hidden="true" />
+                <div>
+                  <h2>Sign-in &amp; contact</h2>
+                  <p>Manage the email and phone number linked to your account.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="account-list">
+              <div className="account-list-item">
+                <div className="account-list-row">
+                  <div className="account-row-main">
+                    <div className="account-row-title-line">
+                      <Mail size={15} aria-hidden="true" />
+                      <strong>Email address</strong>
+                    </div>
+                    <span className="account-row-meta">{user.email}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="outline-button account-compact-btn"
+                    onClick={() => {
+                      setShowEmailEditor((prev) => !prev)
+                      setEmailError('')
+                      setEmailSuccess('')
+                    }}
+                  >
+                    {showEmailEditor ? 'Cancel' : 'Change email'}
+                  </button>
+                </div>
+
+                {emailSuccess && !showEmailEditor && (
+                  <p className="account-success" role="status" style={{ marginTop: 12 }}>
+                    <CheckCircle2 size={15} />
+                    <span>{emailSuccess}</span>
+                  </p>
+                )}
+
+                {showEmailEditor && (
+                  <form className="account-inline-form" onSubmit={(e) => void handleEmailUpdate(e)}>
+                    <label>
+                      New email address
+                      <input
+                        required
+                        type="email"
+                        autoComplete="email"
+                        value={newEmail}
+                        onChange={(e) => {
+                          setNewEmail(e.target.value)
+                          if (emailError) setEmailError('')
+                          if (emailSuccess) setEmailSuccess('')
+                        }}
+                        placeholder="you@domain.com"
+                        disabled={emailSaving}
                       />
+                    </label>
+                    {emailError && (
+                      <p className="auth-error" role="alert">
+                        {emailError}
+                      </p>
                     )}
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </motion.section>
+                    {emailSuccess && (
+                      <p className="account-success" role="status">
+                        <CheckCircle2 size={15} />
+                        <span>{emailSuccess}</span>
+                      </p>
+                    )}
+                    <div className="account-form-footer">
+                      <button className="solid-button account-compact-btn" type="submit" disabled={emailSaving}>
+                        {emailSaving ? 'Updating…' : 'Update email'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
 
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <Award size={18} />
-            <div>
-              <span className="eyebrow">CREDENTIALS ({issuedCertificates.length})</span>
-              <h2>My Certificates</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            Verified digital participation certificates issued strictly after event check-in.
-          </p>
-
-          {certificatesError && (
-            <p className="auth-error" role="alert" style={{ marginBottom: 10 }}>
-              {certificatesError}
-            </p>
-          )}
-
-          {issuedCertificates.length === 0 ? (
-            <p className="account-empty-note">
-              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable participation certificate.
-            </p>
-          ) : (
-            <div className="account-submissions-list">
-              {issuedCertificates.map((cert) => (
-                <div key={cert.id} className="account-submission-row">
-                  <div className="account-submission-info">
-                    <span className="account-submission-type">ID · {cert.certificateNumber}</span>
-                    <strong>{cert.eventName}</strong>
-                    <small>
-                      {cert.eventDate} · Issued{' '}
-                      {new Date(cert.issuedAt).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </small>
+              <div className="account-list-item">
+                <div className="account-list-row">
+                  <div className="account-row-main">
+                    <div className="account-row-title-line">
+                      <Smartphone size={15} aria-hidden="true" />
+                      <strong>Mobile number</strong>
+                      <span className={`account-status-pill ${isPhoneVerified ? 'is-ok' : 'is-pending'}`}>
+                        {isPhoneVerified ? 'OTP verified' : 'Unverified'}
+                      </span>
+                    </div>
+                    <span className="account-row-meta">
+                      {currentPhone ? maskPhoneNumber(currentPhone) : 'No mobile number added yet'}
+                    </span>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="solid-button"
-                      onClick={() => setActiveCertificate(cert)}
-                    >
-                      <Award size={13} /> View Certificate
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      disabled={downloadingCertId === cert.id}
-                      onClick={() => void handleDownloadCertPdf(cert)}
-                    >
-                      <Download size={13} />
-                      {downloadingCertId === cert.id ? 'Generating…' : 'Download PDF'}
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => void handleCopyCertLink(cert)}
-                    >
-                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy Verification Link'}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="outline-button account-compact-btn"
+                    onClick={() => {
+                      setShowPhoneEditor((prev) => !prev)
+                      setPhoneError('')
+                      setPhoneSuccess('')
+                    }}
+                  >
+                    {showPhoneEditor ? 'Cancel' : currentPhone ? 'Change number' : 'Add & verify'}
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-        </motion.section>
 
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <FileText size={18} />
-            <div>
-              <span className="eyebrow">ACTIVITY ({submittedForms.length})</span>
-              <h2>Submitted Forms</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            Forms, proposals, and event registrations submitted with {user.email}.
-          </p>
+                {phoneSuccess && !showPhoneEditor && (
+                  <p className="account-success" role="status" style={{ marginTop: 12 }}>
+                    <CheckCircle2 size={15} />
+                    <span>{phoneSuccess}</span>
+                  </p>
+                )}
 
-          {submittedForms.length === 0 ? (
-            <p className="account-empty-note">No forms submitted with this account yet.</p>
-          ) : (
-            <div className="account-submissions-list">
-              {submittedForms.map((item) => (
-                <div key={item.id} className="account-submission-row">
-                  <div className="account-submission-info">
-                    <span className="account-submission-type">{item.formType}</span>
-                    <strong>{item.title}</strong>
-                    <small>{item.meta}</small>
+                {showPhoneEditor && (
+                  <div className="account-inline-form">
+                    {phoneError && (
+                      <p className="auth-error" role="alert">
+                        {phoneError}
+                      </p>
+                    )}
+                    <PhoneOtpLogin
+                      key={phoneKey}
+                      headingVariant="modal"
+                      mode="phone_change"
+                      title="Verify new phone number"
+                      subtitle="Enter the mobile number you want to link (verified via 6-digit OTP)."
+                      verifyButtonLabel="Verify & Update Phone"
+                      onVerified={handleVerifiedPhoneUpdate}
+                    />
                   </div>
-                  <span className="account-submission-status">{item.status}</span>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'activity' && (
+        <div
+          id="account-panel-activity"
+          role="tabpanel"
+          aria-labelledby="account-tab-activity"
+          className="account-stack"
+        >
+          <section className="account-panel">
+            <div className="account-panel-head">
+              <div className="account-panel-title">
+                <FileText size={18} aria-hidden="true" />
+                <div>
+                  <h2>Submitted forms</h2>
+                  <p>Proposals, event registrations, and enquiries sent with {user.email}.</p>
                 </div>
-              ))}
+              </div>
             </div>
-          )}
-        </motion.section>
 
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <Mail size={18} />
-            <div>
-              <span className="eyebrow">FREE UPDATE</span>
-              <h2>Change Email ID</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            You can update your email ID freely without OTP verification.
-          </p>
-
-          <form className="account-form" onSubmit={(e) => void handleEmailUpdate(e)}>
-            <label>
-              New email address
-              <input
-                required
-                type="email"
-                autoComplete="email"
-                value={newEmail}
-                onChange={(e) => {
-                  setNewEmail(e.target.value)
-                  if (emailError) setEmailError('')
-                  if (emailSuccess) setEmailSuccess('')
-                }}
-                placeholder="you@domain.com"
-                disabled={emailSaving}
-              />
-            </label>
-
-            {emailError && (
-              <p className="auth-error" role="alert">
-                {emailError}
-              </p>
+            {submittedForms.length === 0 ? (
+              <div className="account-empty-box">
+                <p>No forms submitted with this account yet.</p>
+                <div className="account-row-actions">
+                  <Link className="outline-button account-compact-btn" to="/events">
+                    Explore events
+                  </Link>
+                  <Link className="outline-button account-compact-btn" to="/submit">
+                    Propose a project
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="account-list">
+                {submittedForms.map((item) => (
+                  <div key={item.id} className="account-list-item">
+                    <div className="account-list-row">
+                      <div className="account-row-main">
+                        <strong>{item.title}</strong>
+                        <span className="account-row-meta">
+                          {item.formType} · {item.meta}
+                        </span>
+                      </div>
+                      <span className="account-status-pill is-muted">{item.status}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
-            {emailSuccess && (
-              <p className="account-success" role="status">
-                <CheckCircle2 size={15} />
-                <span>{emailSuccess}</span>
-              </p>
-            )}
+          </section>
+        </div>
+      )}
 
-            <button className="solid-button" type="submit" disabled={emailSaving}>
-              {emailSaving ? 'Updating Email…' : 'Update Email ID'}
-            </button>
-          </form>
-        </motion.section>
-
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <Smartphone size={18} />
-            <div>
-              <span className="eyebrow">OTP PROTECTED · UNIQUE NUMBER</span>
-              <h2>Change Mobile Number</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            Each mobile number can only belong to one account. Verify your new number with a 6-digit OTP to update it.
-          </p>
-
-          {phoneError && (
-            <p className="auth-error" role="alert" style={{ marginBottom: 12 }}>
-              {phoneError}
-            </p>
-          )}
-          {phoneSuccess && (
-            <p className="account-success" role="status" style={{ marginBottom: 12 }}>
-              <CheckCircle2 size={15} />
-              <span>{phoneSuccess}</span>
-            </p>
-          )}
-
-          <PhoneOtpLogin
-            key={phoneKey}
-            headingVariant="modal"
-            mode="phone_change"
-            title="Verify new phone number"
-            subtitle="Enter the new mobile number you want to link to your account."
-            verifyButtonLabel="Verify & Update Phone"
-            onVerified={handleVerifiedPhoneUpdate}
-          />
-        </motion.section>
-      </div>
       <AnimatePresence>
         {activeCertificate && (
           <motion.div

@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AuthProvider } from '../auth/AuthProvider'
 import { isAttendeeTicketActive, ticketStatusToAttendee } from '../data/attendees'
+import { AccountSection } from '../components/AccountSection'
 import { DigitalPassCard } from '../components/DigitalPassCard'
 import type { AttendeeTicketStatus, EventRegistrationRecord } from './database.types'
 import {
@@ -457,5 +460,28 @@ describe('Ticket persistence, recovery & admin approval sync lifecycle', () => {
     expect(otherEventHtml).not.toContain('Get Together')
     expect(otherEventHtml).toContain('Complimentary Pass')
     expect(otherEventHtml).toContain('Scannable QR code for ticket ' + freeTicketCode)
+
+    const accountHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <AuthProvider>
+          <AccountSection
+            user={{
+              name: 'Sakshi Rakhade',
+              email: 'sakshi@sbjit.edu.in',
+              role: 'member',
+              phone: '+919876543210',
+              phoneVerified: true,
+              provider: 'email',
+            }}
+          />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    expect(accountHtml).toContain('Sakshi Rakhade')
+    expect(accountHtml).toContain('Passes &amp; Certificates')
+    expect(accountHtml).toContain('Profile &amp; Security')
+    expect(accountHtml).toContain('Activity')
+    expect(accountHtml).toContain('Event passes')
+    expect(accountHtml).toContain('Certificates')
   })
 })
