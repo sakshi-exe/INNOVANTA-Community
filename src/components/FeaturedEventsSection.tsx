@@ -4,7 +4,7 @@ import { motion } from 'framer-motion'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { loadUpcomingEvents } from '../lib/clubStore'
-import { fetchPublicEvents } from '../lib/publicData'
+import { fetchFeaturedUpcomingEvents } from '../lib/publicData'
 import { isSupabaseConfigured } from '../lib/supabase'
 import './FeaturedEventsSection.css'
 
@@ -57,10 +57,10 @@ export function FeaturedEventsSection() {
 
     let active = true
 
-    void fetchPublicEvents()
-      .then((catalog) => {
-        if (active && catalog) {
-          setUpcoming(catalog.upcoming)
+    void fetchFeaturedUpcomingEvents()
+      .then((rows) => {
+        if (active && rows) {
+          setUpcoming(rows)
         }
       })
       .catch(() => {

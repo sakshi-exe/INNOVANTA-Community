@@ -45,11 +45,17 @@ export function AboutInnovantaSection() {
         </div>
 
         <div className="about-innovanta__media">
-          <img
-            src="/assets/about-studio.jpg"
-            alt="INNOVANTA student builders, designers, and researchers collaborating in studio"
-            loading="lazy"
-          />
+          <picture style={{ width: '100%', height: '100%', display: 'block' }}>
+            <source srcSet="/assets/about-studio.webp" type="image/webp" />
+            <img
+              src="/assets/about-studio.jpg"
+              alt="INNOVANTA student builders, designers, and researchers collaborating in studio"
+              width={1120}
+              height={630}
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
         </div>
 
         <div className="about-innovanta__categories" role="list" aria-label="Community disciplines">

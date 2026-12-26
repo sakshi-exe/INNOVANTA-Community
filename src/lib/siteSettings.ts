@@ -30,50 +30,73 @@ export interface SiteSettingsBundle {
   event_fees?: EventFeesMap
 }
 
+const SITE_SETTINGS_TTL_MS = 15_000
+let cachedSiteSettings: SiteSettingsBundle | null = null
+let cachedSiteSettingsAt = 0
+let inflightSiteSettings: Promise<SiteSettingsBundle | null> | null = null
+
+export function invalidateSiteSettingsCache(): void {
+  cachedSiteSettings = null
+  cachedSiteSettingsAt = 0
+}
+
 export async function fetchAllSiteSettings(): Promise<SiteSettingsBundle | null> {
   if (!isSupabaseConfigured()) return null
-  try {
-    const { data, error } = await getSupabaseClient()
-      .from('site_settings')
-      .select('key, value')
-
-    if (error || !data) return null
-
-    const bundle: SiteSettingsBundle = {}
-    for (const row of data) {
-      if (row.key === 'club_broadcast' && row.value && typeof row.value === 'object') {
-        bundle.club_broadcast = row.value as unknown as ClubBroadcast
-      } else if (row.key === 'recruitment_config' && row.value && typeof row.value === 'object') {
-        bundle.recruitment_config = row.value as unknown as RecruitmentConfig
-      } else if (row.key === 'open_roles' && Array.isArray(row.value)) {
-        bundle.open_roles = row.value as unknown as OpenRole[]
-      } else if (row.key === 'notice_board' && Array.isArray(row.value)) {
-        bundle.notice_board = row.value as unknown[]
-      } else if (row.key === 'drive_gallery_url' && typeof row.value === 'string') {
-        bundle.drive_gallery_url = row.value
-      } else if (row.key === 'upi_payment_config' && row.value && typeof row.value === 'object') {
-        bundle.upi_payment_config = row.value as unknown as UpiPaymentConfig
-      } else if (row.key === 'event_fees' && row.value && typeof row.value === 'object') {
-        bundle.event_fees = row.value as unknown as EventFeesMap
-      }
-    }
-    return bundle
-  } catch {
-    return null
+  if (cachedSiteSettings && Date.now() - cachedSiteSettingsAt < SITE_SETTINGS_TTL_MS) {
+    return cachedSiteSettings
   }
+  if (inflightSiteSettings) {
+    return inflightSiteSettings
+  }
+
+  inflightSiteSettings = (async () => {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('site_settings')
+        .select('key, value')
+
+      if (error || !data) return null
+
+      const bundle: SiteSettingsBundle = {}
+      for (const row of data) {
+        if (row.key === 'club_broadcast' && row.value && typeof row.value === 'object') {
+          bundle.club_broadcast = row.value as unknown as ClubBroadcast
+        } else if (row.key === 'recruitment_config' && row.value && typeof row.value === 'object') {
+          bundle.recruitment_config = row.value as unknown as RecruitmentConfig
+        } else if (row.key === 'open_roles' && Array.isArray(row.value)) {
+          bundle.open_roles = row.value as unknown as OpenRole[]
+        } else if (row.key === 'notice_board' && Array.isArray(row.value)) {
+          bundle.notice_board = row.value as unknown[]
+        } else if (row.key === 'drive_gallery_url' && typeof row.value === 'string') {
+          bundle.drive_gallery_url = row.value
+        } else if (row.key === 'upi_payment_config' && row.value && typeof row.value === 'object') {
+          bundle.upi_payment_config = row.value as unknown as UpiPaymentConfig
+        } else if (row.key === 'event_fees' && row.value && typeof row.value === 'object') {
+          bundle.event_fees = row.value as unknown as EventFeesMap
+        }
+      }
+      cachedSiteSettings = bundle
+      cachedSiteSettingsAt = Date.now()
+      return bundle
+    } catch {
+      return null
+    } finally {
+      inflightSiteSettings = null
+    }
+  })()
+
+  return inflightSiteSettings
 }
 
 export async function fetchSiteSetting<T>(key: SiteSettingKey, fallback: T): Promise<T> {
   if (!isSupabaseConfigured()) return fallback
   try {
-    const { data, error } = await getSupabaseClient()
-      .from('site_settings')
-      .select('value')
-      .eq('key', key)
-      .maybeSingle()
-
-    if (error || !data || data.value === null || data.value === undefined) return fallback
-    return data.value as unknown as T
+    const bundle = await fetchAllSiteSettings()
+    const value = bundle?.[key]
+    if (value !== undefined && value !== null) {
+      return value as unknown as T
+    }
+    return fallback
   } catch {
     return fallback
   }
@@ -100,30 +123,47 @@ export async function saveSiteSetting<T>(
     throw new Error(error.message)
   }
 
+  invalidateSiteSettingsCache()
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(SITE_SETTINGS_UPDATED_EVENT, { detail: { key } }))
   }
 }
 
-let siteSettingsChannelSeq = 0
+const siteSettingsSubscribers = new Set<() => void>()
+let sharedSiteSettingsChannel: ReturnType<ReturnType<typeof getSupabaseClient>['channel']> | null = null
 
 export function subscribeToSiteSettings(onChange: () => void): () => void {
   if (!isSupabaseConfigured()) return () => {}
   try {
-    const channelName = `site-settings-sync-${++siteSettingsChannelSeq}`
-    const channel = getSupabaseClient()
-      .channel(channelName)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'site_settings' },
-        () => {
-          onChange()
-        },
-      )
-      .subscribe()
+    siteSettingsSubscribers.add(onChange)
+    if (!sharedSiteSettingsChannel) {
+      sharedSiteSettingsChannel = getSupabaseClient()
+        .channel('site-settings-sync-shared')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'site_settings' },
+          () => {
+            invalidateSiteSettingsCache()
+            for (const listener of siteSettingsSubscribers) {
+              try {
+                listener()
+              } catch {
+                // ignore individual subscriber failures
+              }
+            }
+          },
+        )
+        .subscribe()
+    }
 
     return () => {
-      void getSupabaseClient().removeChannel(channel)
+      siteSettingsSubscribers.delete(onChange)
+      if (siteSettingsSubscribers.size === 0 && sharedSiteSettingsChannel) {
+        const channelToRemove = sharedSiteSettingsChannel
+        sharedSiteSettingsChannel = null
+        void getSupabaseClient().removeChannel(channelToRemove)
+      }
     }
   } catch {
     return () => {}

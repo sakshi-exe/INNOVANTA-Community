@@ -1,11 +1,7 @@
 import { useState } from 'react'
 import { Check, Copy, Download, ExternalLink, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import {
-  buildCertificateVerificationUrl,
-  type ParticipantCertificate,
-} from '../lib/certificates'
-import { downloadCertificatePdf } from '../lib/certificatePdf'
+import { buildCertificateVerificationUrl, type ParticipantCertificate } from '../lib/certificates'
 import { QrCodeSvg } from './QrCodeSvg'
 import './CertificateCard.css'
 
@@ -33,6 +29,7 @@ export function CertificateCard({ certificate, onDone }: CertificateCardProps) {
     setDownloading(true)
     setActionError('')
     try {
+      const { downloadCertificatePdf } = await import('../lib/certificatePdf')
       await downloadCertificatePdf(certificate)
     } catch (caught) {
       setActionError(caught instanceof Error ? caught.message : 'PDF download failed.')

@@ -355,7 +355,10 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
                   <span className="pj-notebook-spine" />
                   <span className="pj-notebook-band" />
                   <div className="pj-notebook-cover">
-                    <img src="/assets/innovanta-logo.png" alt="" />
+                    <picture>
+                      <source srcSet="/assets/innovanta-logo.webp" type="image/webp" />
+                      <img src="/assets/innovanta-logo.png" width={450} height={385} alt="" loading="lazy" decoding="async" />
+                    </picture>
                   </div>
                   <span className="pj-notebook-pages" />
                 </div>
@@ -472,10 +475,10 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
             const fallbackCover =
               project.coverImage ||
               (trackLower.includes('event') || titleLower.includes('portal')
-                ? '/assets/projects/innovanta-events-portal.jpg'
+                ? '/assets/projects/innovanta-events-portal.webp'
                 : trackLower.includes('innovation') || titleLower.includes('synthesizer')
-                  ? '/assets/projects/open-hardware-bench.jpg'
-                  : '/assets/projects/campus-pulse-ai.jpg')
+                  ? '/assets/projects/open-hardware-bench.webp'
+                  : '/assets/projects/campus-pulse-ai.webp')
 
             return (
               <motion.article
@@ -637,10 +640,10 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
           const coverSrc =
             activeProject.coverImage ||
             (trackLower.includes('event') || titleLower.includes('portal')
-              ? '/assets/projects/innovanta-events-portal.jpg'
+              ? '/assets/projects/innovanta-events-portal.webp'
               : trackLower.includes('innovation') || titleLower.includes('synthesizer')
-                ? '/assets/projects/open-hardware-bench.jpg'
-                : '/assets/projects/campus-pulse-ai.jpg')
+                ? '/assets/projects/open-hardware-bench.webp'
+                : '/assets/projects/campus-pulse-ai.webp')
           const problem =
             activeProject.problemStatement ??
             fallback?.problemStatement ??

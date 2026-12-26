@@ -21,8 +21,8 @@ type FrameAspectClass = 'is-wide' | 'is-landscape' | 'is-square' | 'is-portrait'
 
 export function resolveEventMediaThumb(item: EventMediaItem): string | undefined {
   if (item.url) return item.url
-  if (item.id === 'kickoff-photo-1') return '/assets/about-studio.jpg'
-  if (item.id === 'kickoff-photo-2') return '/assets/community-enrollment-banner.png'
+  if (item.id === 'kickoff-photo-1') return '/assets/about-studio.webp'
+  if (item.id === 'kickoff-photo-2') return '/assets/community-enrollment-banner.webp'
   if (item.id === 'kickoff-video-1') return '/assets/brew-and-build-placeholder.png'
   return undefined
 }

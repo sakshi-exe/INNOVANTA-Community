@@ -1,5 +1,6 @@
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { QRCodeSVG } from 'qrcode.react'
 import { buildCertificateVerificationUrl, type ParticipantCertificate } from './certificates'
 
@@ -125,16 +126,33 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 async function renderQrCanvasImage(verificationUrl: string): Promise<HTMLImageElement> {
-  const svgMarkup = renderToStaticMarkup(
-    createElement(QRCodeSVG, {
-      value: verificationUrl,
-      size: 280,
-      level: 'H',
-      marginSize: 2,
-      bgColor: '#ffffff',
-      fgColor: '#161518',
-    }),
-  )
+  const container = document.createElement('div')
+  container.style.position = 'fixed'
+  container.style.left = '-9999px'
+  container.style.top = '-9999px'
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  let svgMarkup = ''
+  try {
+    flushSync(() => {
+      root.render(
+        createElement(QRCodeSVG, {
+          value: verificationUrl,
+          size: 280,
+          level: 'H',
+          marginSize: 2,
+          bgColor: '#ffffff',
+          fgColor: '#161518',
+        }),
+      )
+    })
+    const svgEl = container.querySelector('svg')
+    if (!svgEl) throw new Error('Could not render certificate QR SVG.')
+    svgMarkup = new XMLSerializer().serializeToString(svgEl)
+  } finally {
+    root.unmount()
+    container.remove()
+  }
   const blob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' })
   const objectUrl = URL.createObjectURL(blob)
   try {

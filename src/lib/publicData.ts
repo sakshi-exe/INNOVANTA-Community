@@ -82,63 +82,166 @@ function publicEvent(row: Tables<'events'>) {
   }
 }
 
-// PUBLIC EVENTS
-export async function fetchPublicEvents(): Promise<EventCatalog | null> {
-  if (!isSupabaseConfigured()) return null
+const PUBLIC_EVENTS_TTL_MS = 15_000
+let cachedPublicEvents: EventCatalog | null = null
+let cachedPublicEventsAt = 0
+let inflightPublicEvents: Promise<EventCatalog | null> | null = null
 
-  const { data, error } = await getSupabaseClient()
-    .from('events')
-    .select('*')
-    .eq('content_status', 'published')
-    .order('calendar_date', { ascending: true })
+export function invalidatePublicEventsCache(): void {
+  cachedPublicEvents = null
+  cachedPublicEventsAt = 0
+}
 
-  if (error) throw new Error(error.message)
-
-  const upcoming: UpcomingEvent[] = []
-  const past: PastEventHighlight[] = []
-
-  // Local date in YYYY-MM-DD format
+function getTodayKey(): string {
   const today = new Date()
-  const todayKey = [
+  return [
     today.getFullYear(),
     String(today.getMonth() + 1).padStart(2, '0'),
     String(today.getDate()).padStart(2, '0'),
   ].join('-')
+}
 
-  for (const row of data) {
-    const isPast =
-      row.registration_status === 'completed' ||
-      (Boolean(row.calendar_date) && row.calendar_date < todayKey)
-
-    if (isPast) {
-      past.push({
-        ...publicEvent(row),
-        highlights: row.highlights,
-        speakers: row.speakers,
-        collaborators: row.collaborators,
-        communities: row.communities,
-        outcomes: row.outcomes,
-        media: readMedia(row.media),
-      })
-    } else {
-      upcoming.push({
-        ...publicEvent(row),
-        status: registrationStatus(row.registration_status),
-      })
-    }
+// PUBLIC EVENTS
+export async function fetchPublicEvents(): Promise<EventCatalog | null> {
+  if (!isSupabaseConfigured()) return null
+  if (cachedPublicEvents && Date.now() - cachedPublicEventsAt < PUBLIC_EVENTS_TTL_MS) {
+    return cachedPublicEvents
+  }
+  if (inflightPublicEvents) {
+    return inflightPublicEvents
   }
 
-  // Upcoming: nearest event first
-  upcoming.sort((a, b) =>
-    (a.calendarDate || '').localeCompare(b.calendarDate || ''),
-  )
+  inflightPublicEvents = (async () => {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('events')
+        .select('*')
+        .eq('content_status', 'published')
+        .order('calendar_date', { ascending: true })
 
-  // Past: most recent event first
-  past.sort((a, b) =>
-    (b.calendarDate || '').localeCompare(a.calendarDate || ''),
-  )
+      if (error) throw new Error(error.message)
 
-  return { upcoming, past }
+      const upcoming: UpcomingEvent[] = []
+      const past: PastEventHighlight[] = []
+      const todayKey = getTodayKey()
+
+      for (const row of data) {
+        const isPast =
+          row.registration_status === 'completed' ||
+          (Boolean(row.calendar_date) && row.calendar_date < todayKey)
+
+        if (isPast) {
+          past.push({
+            ...publicEvent(row),
+            highlights: row.highlights,
+            speakers: row.speakers,
+            collaborators: row.collaborators,
+            communities: row.communities,
+            outcomes: row.outcomes,
+            media: readMedia(row.media),
+          })
+        } else {
+          upcoming.push({
+            ...publicEvent(row),
+            status: registrationStatus(row.registration_status),
+          })
+        }
+      }
+
+      // Upcoming: nearest event first
+      upcoming.sort((a, b) =>
+        (a.calendarDate || '').localeCompare(b.calendarDate || ''),
+      )
+
+      // Past: most recent event first
+      past.sort((a, b) =>
+        (b.calendarDate || '').localeCompare(a.calendarDate || ''),
+      )
+
+      const catalog = { upcoming, past }
+      cachedPublicEvents = catalog
+      cachedPublicEventsAt = Date.now()
+      return catalog
+    } finally {
+      inflightPublicEvents = null
+    }
+  })()
+
+  return inflightPublicEvents
+}
+
+let cachedFeaturedUpcoming: UpcomingEvent[] | null = null
+let cachedFeaturedUpcomingAt = 0
+let inflightFeaturedUpcoming: Promise<UpcomingEvent[] | null> | null = null
+
+/**
+ * Lightweight upcoming events query for homepage FeaturedEventsSection.
+ * Selects only the columns needed for the featured ticket card (omitting
+ * heavy media arrays and past-event highlights).
+ */
+export async function fetchFeaturedUpcomingEvents(): Promise<UpcomingEvent[] | null> {
+  if (!isSupabaseConfigured()) return null
+  if (cachedPublicEvents && Date.now() - cachedPublicEventsAt < PUBLIC_EVENTS_TTL_MS) {
+    return cachedPublicEvents.upcoming
+  }
+  if (cachedFeaturedUpcoming && Date.now() - cachedFeaturedUpcomingAt < PUBLIC_EVENTS_TTL_MS) {
+    return cachedFeaturedUpcoming
+  }
+  if (inflightFeaturedUpcoming) {
+    return inflightFeaturedUpcoming
+  }
+
+  inflightFeaturedUpcoming = (async () => {
+    try {
+      const todayKey = getTodayKey()
+      const { data, error } = await getSupabaseClient()
+        .from('events')
+        .select(
+          'id, name, category, poster_tag, poster_image, calendar_date, date_label, start_time, format, venue, description, registration_deadline, entry_fee_paise, registration_url, registration_platform, registration_status',
+        )
+        .eq('content_status', 'published')
+        .neq('registration_status', 'completed')
+        .order('calendar_date', { ascending: true })
+
+      if (error) throw new Error(error.message)
+
+      const upcoming: UpcomingEvent[] = []
+      for (const row of data) {
+        if (row.calendar_date && row.calendar_date < todayKey) continue
+        upcoming.push({
+          id: row.id,
+          name: row.name,
+          category: row.category,
+          posterTag: row.poster_tag ?? row.date_label,
+          posterImage: row.poster_image ?? undefined,
+          calendarDate: row.calendar_date,
+          date: row.date_label,
+          time: row.start_time,
+          format: row.format,
+          venue: row.venue,
+          description: row.description,
+          registrationDeadline: row.registration_deadline ?? undefined,
+          entryFeePaise: row.entry_fee_paise ?? 0,
+          registrationUrl: row.registration_url ?? undefined,
+          registrationPlatform: row.registration_platform ?? undefined,
+          media: [],
+          status: registrationStatus(row.registration_status),
+        })
+      }
+
+      upcoming.sort((a, b) =>
+        (a.calendarDate || '').localeCompare(b.calendarDate || ''),
+      )
+
+      cachedFeaturedUpcoming = upcoming
+      cachedFeaturedUpcomingAt = Date.now()
+      return upcoming
+    } finally {
+      inflightFeaturedUpcoming = null
+    }
+  })()
+
+  return inflightFeaturedUpcoming
 }
 
 // PUBLIC PROJECTS

@@ -696,7 +696,10 @@ export function CommunityPage({
                   <span className="comm-badge-clip" />
                   <span className="comm-badge-slot" />
                   <div className="comm-badge-emblem">
-                    <img src="/assets/innovanta-logo.png" alt="" />
+                    <picture>
+                      <source srcSet="/assets/innovanta-logo.webp" type="image/webp" />
+                      <img src="/assets/innovanta-logo.png" width={450} height={385} alt="" loading="lazy" decoding="async" />
+                    </picture>
                   </div>
                   <div className="comm-badge-meta">
                     <strong>INNOVANTA Yearbook</strong>

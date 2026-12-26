@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { BrandLogo } from './BrandLogo'
@@ -86,18 +85,14 @@ export function HeroSection() {
         </svg>
       </div>
 
-      {/* Centered Editorial Content */}
-      <motion.div
-        className="hero-studio__content"
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-      >
+      {/* Centered Editorial Content — renders immediately without opacity-0 delay for fast FCP/LCP */}
+      <div className="hero-studio__content">
         <div className="hero-studio__logo-wrap">
           <BrandLogo
             variant="mark"
             className="hero-studio__logo"
             alt="INNOVANTA"
+            priority
           />
           <p className="hero-studio__brand-tagline">
             <span className="hero-studio__tag-manifest">MANIFEST.</span>{' '}
@@ -147,7 +142,7 @@ export function HeroSection() {
             <span className="hero-studio__tagline-line" aria-hidden="true" />
           </div>
         </div>
-      </motion.div>
+      </div>
     </section>
   )
 }

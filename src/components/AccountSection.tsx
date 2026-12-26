@@ -17,7 +17,6 @@ import {
   fetchMyEventCertificates,
   type ParticipantCertificate,
 } from '../lib/certificates'
-import { downloadCertificatePdf } from '../lib/certificatePdf'
 import { loadEnquiries } from '../lib/formSecurity'
 import { fetchEventRegistrations, fetchPublicEvents } from '../lib/publicData'
 import { fetchProjectSubmissionsFromSupabase } from '../lib/siteSettings'
@@ -250,6 +249,7 @@ export function AccountSection({ user }: AccountSectionProps) {
     setDownloadingCertId(cert.id)
     setCertificatesError('')
     try {
+      const { downloadCertificatePdf } = await import('../lib/certificatePdf')
       await downloadCertificatePdf(cert)
     } catch (caught) {
       setCertificatesError(
