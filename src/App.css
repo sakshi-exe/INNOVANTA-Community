@@ -544,7 +544,7 @@ footer { position:relative; z-index:2; border-top: 1px solid #352b25; padding: 3
 
 .footer-privacy-btn:disabled { opacity: 0.72; cursor: default; }
 .sr-only-honeypot { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.route-loading { min-height: 45vh; display: grid; place-items: center; font: 500 12px var(--mono); color: var(--muted); }
+.route-loading { position: relative; z-index: 1; min-height: 45vh; display: grid; place-items: center; font: 500 12px var(--mono); color: var(--muted); }
 
 @media (max-width:1120px) {
   .navbar { grid-template-columns:auto 1fr; gap:12px; }
@@ -662,6 +662,8 @@ html.theme-transitioning .pillar-card {
 
 .feature-boundary-notice,
 .maintenance-screen {
+  position: relative;
+  z-index: 1;
   max-width: 680px;
   margin: 56px auto;
   padding: clamp(28px, 4vw, 44px);

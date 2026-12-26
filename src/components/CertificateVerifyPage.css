@@ -1,4 +1,6 @@
 .certificate-verify-page {
+  position: relative;
+  z-index: 1;
   min-height: 76vh;
   display: grid;
   place-items: center;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, BadgeCheck, Search, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { verifyPublicCertificate } from '../lib/certificates'
@@ -6,63 +6,135 @@ import type { PublicCertificateVerification } from '../lib/database.types'
 import { isSupabaseConfigured } from '../lib/supabase'
 import './CertificateVerifyPage.css'
 
-type VerifyUiState = 'idle' | 'loading' | 'valid' | 'revoked' | 'invalid' | 'error'
+export type VerifyUiState = 'idle' | 'loading' | 'valid' | 'revoked' | 'invalid' | 'error'
 
-export function CertificateVerifyPage() {
+export interface VerifyOutcome {
+  status: Exclude<VerifyUiState, 'idle' | 'loading'>
+  record: PublicCertificateVerification | null
+  message: string
+}
+
+export async function resolveCertificateVerificationOutcome(
+  rawValue: string,
+  options: {
+    configured: boolean
+    verifyToken: (token: string) => Promise<PublicCertificateVerification | null>
+  },
+): Promise<VerifyOutcome> {
+  const normalized = rawValue.trim()
+  if (!normalized) {
+    return {
+      status: 'invalid',
+      record: null,
+      message: 'Enter a certificate token or certificate ID to verify.',
+    }
+  }
+  if (!/^[A-Za-z0-9_-]{8,96}$/.test(normalized)) {
+    return {
+      status: 'invalid',
+      record: null,
+      message: 'This certificate token or ID format is invalid.',
+    }
+  }
+  if (!options.configured) {
+    return {
+      status: 'error',
+      record: null,
+      message: 'Verification is temporarily unavailable. Please try again later.',
+    }
+  }
+
+  try {
+    const result = await options.verifyToken(normalized)
+    if (!result || result.verification_status === 'INVALID') {
+      return {
+        status: 'invalid',
+        record: null,
+        message: 'INVALID — No active, checked-in participation certificate was found for this token.',
+      }
+    }
+    if (result.verification_status === 'REVOKED') {
+      return {
+        status: 'revoked',
+        record: result,
+        message: 'REVOKED — This certificate has been revoked by INNOVANTA and is no longer valid.',
+      }
+    }
+    return {
+      status: 'valid',
+      record: result,
+      message: 'VALID — This certificate is authentic and issued by INNOVANTA after verified attendance.',
+    }
+  } catch {
+    return {
+      status: 'error',
+      record: null,
+      message: 'We could not complete verification right now. Please try again later.',
+    }
+  }
+}
+
+function formatCredentialDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return '—'
+  return parsed.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+export function CertificateVerifyPage({
+  initialOutcome,
+}: {
+  initialOutcome?: VerifyOutcome
+} = {}) {
   const { token: paramToken } = useParams<{ token?: string }>()
   const [searchParams] = useSearchParams()
   const initialInput =
     paramToken ?? searchParams.get('token') ?? searchParams.get('uid') ?? ''
   const [tokenInput, setTokenInput] = useState(initialInput)
-  const [record, setRecord] = useState<PublicCertificateVerification | null>(null)
-  const [status, setStatus] = useState<VerifyUiState>('idle')
-  const [message, setMessage] = useState(
-    'Enter the certificate verification token or certificate ID printed on the credential.',
+  const [record, setRecord] = useState<PublicCertificateVerification | null>(
+    initialOutcome?.record ?? null,
   )
+  const [status, setStatus] = useState<VerifyUiState>(
+    initialOutcome?.status ?? (initialInput.trim() ? 'loading' : 'idle'),
+  )
+  const [message, setMessage] = useState(
+    initialOutcome?.message ??
+      (initialInput.trim()
+        ? 'Checking live INNOVANTA credential records…'
+        : 'Enter the certificate verification token or certificate ID printed on the credential.'),
+  )
+  const requestIdRef = useRef(0)
 
   const verify = useCallback(async (rawValue: string) => {
+    const requestId = ++requestIdRef.current
     const normalized = rawValue.trim()
-    if (!normalized) {
-      setStatus('invalid')
-      setRecord(null)
-      setMessage('Enter a certificate token or certificate ID to verify.')
-      return
-    }
-    if (!/^[A-Za-z0-9-]{8,96}$/.test(normalized)) {
-      setStatus('invalid')
-      setRecord(null)
-      setMessage('This certificate token or ID format is invalid.')
-      return
-    }
-    if (!isSupabaseConfigured()) {
-      setStatus('error')
-      setRecord(null)
-      setMessage('Verification is temporarily unavailable. Please try again later.')
+    if (!normalized || !/^[A-Za-z0-9_-]{8,96}$/.test(normalized) || !isSupabaseConfigured()) {
+      const immediate = await resolveCertificateVerificationOutcome(rawValue, {
+        configured: isSupabaseConfigured(),
+        verifyToken: verifyPublicCertificate,
+      })
+      if (requestId !== requestIdRef.current) return
+      setStatus(immediate.status)
+      setRecord(immediate.record)
+      setMessage(immediate.message)
       return
     }
 
     setStatus('loading')
     setRecord(null)
-    try {
-      const result = await verifyPublicCertificate(normalized)
-      if (!result || result.verification_status === 'INVALID') {
-        setStatus('invalid')
-        setRecord(null)
-        setMessage('INVALID — No active, checked-in participation certificate was found for this token.')
-        return
-      }
-      setRecord(result)
-      if (result.verification_status === 'REVOKED') {
-        setStatus('revoked')
-        setMessage('REVOKED — This certificate has been revoked by INNOVANTA and is no longer valid.')
-        return
-      }
-      setStatus('valid')
-      setMessage('VALID — This certificate is authentic and issued by INNOVANTA after verified attendance.')
-    } catch {
-      setStatus('error')
-      setMessage('We could not complete verification right now. Please try again later.')
-    }
+    setMessage('Checking live INNOVANTA credential records…')
+    const outcome = await resolveCertificateVerificationOutcome(rawValue, {
+      configured: true,
+      verifyToken: verifyPublicCertificate,
+    })
+    if (requestId !== requestIdRef.current) return
+    setStatus(outcome.status)
+    setRecord(outcome.record)
+    setMessage(outcome.message)
   }, [])
 
   useEffect(() => {
@@ -168,24 +240,12 @@ export function CertificateVerifyPage() {
             </div>
             <div>
               <span>Issue date</span>
-              <strong>
-                {new Date(record.issued_at).toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </strong>
+              <strong>{formatCredentialDate(record.issued_at)}</strong>
             </div>
             {record.revoked_at && (
               <div>
                 <span>Revoked date</span>
-                <strong>
-                  {new Date(record.revoked_at).toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
-                </strong>
+                <strong>{formatCredentialDate(record.revoked_at)}</strong>
               </div>
             )}
           </div>

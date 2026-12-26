@@ -1,4 +1,6 @@
 .auth-page {
+  position: relative;
+  z-index: 1;
   display: grid;
   min-height: min(760px, calc(100vh - 76px));
   place-items: center;

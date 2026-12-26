@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MemoryRouter } from 'react-router-dom'
+import { Route, Routes, MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import migrationCertSql from '../../supabase/migrations/20261226180000_participation_certificates.sql?raw'
 import { CertificateCard } from '../components/CertificateCard'
+import {
+  CertificateVerifyPage,
+  resolveCertificateVerificationOutcome,
+} from '../components/CertificateVerifyPage'
 import {
   adminListEventCertificates,
   buildCertificateVerificationUrl,
@@ -391,5 +395,127 @@ describe('INNOVANTA Digital Participation Certificate System', () => {
     expect(ledger.size).toBe(2)
     expect(ledger.has('reg-free-backfill')).toBe(true)
     expect(ledger.has('reg-unpaid-backfill')).toBe(false)
+  })
+
+  it('renders CertificateVerifyPage cleanly across loading, valid, revoked, invalid, and error states', async () => {
+    // 1. Direct /verify?uid=test-123 URL navigation pre-populates uid and renders visible loading UI (never blank)
+    const loadingHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/verify?uid=test-123']}>
+        <Routes>
+          <Route path="/verify" element={<CertificateVerifyPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(loadingHtml).toContain('Certificate verification')
+    expect(loadingHtml).toContain('value="test-123"')
+    expect(loadingHtml).toContain('VERIFYING CREDENTIAL…')
+    expect(loadingHtml).toContain('Checking live INNOVANTA credential records…')
+
+    // Direct /verify-certificate/:token URL navigation also renders cleanly
+    const paramHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={[`/verify-certificate/${sampleToken}`]}>
+        <Routes>
+          <Route path="/verify-certificate/:token" element={<CertificateVerifyPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(paramHtml).toContain(`value="${sampleToken}"`)
+    expect(paramHtml).toContain('VERIFYING CREDENTIAL…')
+
+    // 3. Verify all 4 resolved verification states (zero-row INVALID, VALID, REVOKED, service ERROR)
+    const validRecord: PublicCertificateVerification = {
+      verification_status: 'VALID',
+      certificate_number: 'INV-CERT-2026-AB12CD34EF',
+      participant_name: 'Sakshi Rakhade',
+      event_name: 'AFTER HOURS',
+      event_date: '10 January 2027',
+      issued_at: '2026-12-26T15:00:00Z',
+      participation_status: 'Confirmed Participant',
+      revoked_at: null,
+    }
+    const revokedRecord: PublicCertificateVerification = {
+      ...validRecord,
+      verification_status: 'REVOKED',
+      participation_status: 'Certificate Revoked',
+      revoked_at: '2026-12-26T16:00:00Z',
+    }
+
+    const rpcSpy = mockRpc(async (fn, params) => {
+      expect(fn).toBe('verify_public_certificate')
+      expect(params).toHaveProperty('p_token')
+      if (params?.p_token === sampleToken) return { data: [validRecord], error: null }
+      if (params?.p_token === 'revoked_token_1234') return { data: [revokedRecord], error: null }
+      if (params?.p_token === 'service-fail-token') {
+        return { data: null, error: { message: 'network timeout' } }
+      }
+      // Fake token like test-123 returns zero rows from PostgREST
+      return { data: [], error: null }
+    })
+
+    const invalidOutcome = await resolveCertificateVerificationOutcome('test-123', {
+      configured: true,
+      verifyToken: verifyPublicCertificate,
+    })
+    expect(rpcSpy).toHaveBeenCalledWith('verify_public_certificate', { p_token: 'test-123' })
+    expect(invalidOutcome.status).toBe('invalid')
+    expect(invalidOutcome.record).toBeNull()
+
+    const invalidHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/verify?uid=test-123']}>
+        <CertificateVerifyPage initialOutcome={invalidOutcome} />
+      </MemoryRouter>,
+    )
+    expect(invalidHtml).toContain('INVALID CERTIFICATE')
+    expect(invalidHtml).toContain(
+      'INVALID — No active, checked-in participation certificate was found for this token.',
+    )
+
+    const validOutcome = await resolveCertificateVerificationOutcome(sampleToken, {
+      configured: true,
+      verifyToken: verifyPublicCertificate,
+    })
+    expect(validOutcome.status).toBe('valid')
+    const validHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={[`/verify?uid=${sampleToken}`]}>
+        <CertificateVerifyPage initialOutcome={validOutcome} />
+      </MemoryRouter>,
+    )
+    expect(validHtml).toContain('VALID CERTIFICATE')
+    expect(validHtml).toContain('Sakshi Rakhade')
+    expect(validHtml).toContain('AFTER HOURS')
+    expect(validHtml).toContain('INV-CERT-2026-AB12CD34EF')
+    expect(validHtml).not.toContain('sakshi@')
+
+    const revokedOutcome = await resolveCertificateVerificationOutcome('revoked_token_1234', {
+      configured: true,
+      verifyToken: verifyPublicCertificate,
+    })
+    expect(revokedOutcome.status).toBe('revoked')
+    const revokedHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/verify?uid=revoked_token_1234']}>
+        <CertificateVerifyPage initialOutcome={revokedOutcome} />
+      </MemoryRouter>,
+    )
+    expect(revokedHtml).toContain('REVOKED CERTIFICATE')
+    expect(revokedHtml).toContain('Revoked date')
+
+    const rpcErrorOutcome = await resolveCertificateVerificationOutcome('service-fail-token', {
+      configured: true,
+      verifyToken: verifyPublicCertificate,
+    })
+    expect(rpcErrorOutcome.status).toBe('error')
+    const unconfiguredOutcome = await resolveCertificateVerificationOutcome('test-123', {
+      configured: false,
+      verifyToken: verifyPublicCertificate,
+    })
+    expect(unconfiguredOutcome.status).toBe('error')
+
+    const errorHtml = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/verify?uid=service-fail-token']}>
+        <CertificateVerifyPage initialOutcome={rpcErrorOutcome} />
+      </MemoryRouter>,
+    )
+    expect(errorHtml).toContain('VERIFICATION UNAVAILABLE')
+    expect(errorHtml).toContain('We could not complete verification right now. Please try again later.')
   })
 })
