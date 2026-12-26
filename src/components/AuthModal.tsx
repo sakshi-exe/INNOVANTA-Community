@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CheckCircle2, X } from 'lucide-react'
+import { CheckCircle2, Smartphone, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
+import { PhoneOtpLogin } from './PhoneOtpLogin'
 import './SubpagesAndModals.css'
 
 interface AuthModalProps {
@@ -22,13 +23,15 @@ function GoogleMark() {
   )
 }
 
-export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSuccess: _onSuccess }: AuthModalProps) {
+export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSuccess }: AuthModalProps) {
   const { signInWithGoogle, configured } = useAuth()
+  const [method, setMethod] = useState<'google' | 'phone'>('google')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
 
   useEffect(() => {
+    setMethod('google')
     setError('')
     setDone(false)
     setSubmitting(false)
@@ -62,7 +65,7 @@ export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSucces
           className="event-modal auth-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Sign in with Google"
+          aria-label="Sign in to INNOVANTA"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 8 }}
@@ -87,12 +90,25 @@ export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSucces
                 Continue
               </button>
             </div>
+          ) : method === 'phone' ? (
+            <div className="modal-form">
+              <PhoneOtpLogin
+                headingVariant="modal"
+                mode={mode === 'signup' ? 'signup' : 'login'}
+                backLabel="Back to Google sign-in"
+                onBack={() => setMethod('google')}
+                onVerified={() => {
+                  setDone(true)
+                  onSuccess()
+                }}
+              />
+            </div>
           ) : (
             <div className="modal-form">
-              <span className="eyebrow">GOOGLE ACCOUNT</span>
-              <h3>{mode === 'signup' ? 'Join INNOVANTA with Google' : 'Sign in to INNOVANTA'}</h3>
+              <span className="eyebrow">MEMBER ACCESS</span>
+              <h3>{mode === 'signup' ? 'Join INNOVANTA' : 'Sign in to INNOVANTA'}</h3>
               <p className="studio-muted" style={{ margin: '0 0 8px' }}>
-                Sign in securely with your Google account to continue.
+                Continue with Google or verify your mobile number via 6-digit SMS OTP.
               </p>
 
               <button
@@ -105,9 +121,22 @@ export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSucces
                 <span>{submitting ? 'Connecting to Google…' : 'Continue with Google'}</span>
               </button>
 
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => {
+                  setError('')
+                  setMethod('phone')
+                }}
+                disabled={!configured || submitting}
+              >
+                <Smartphone size={15} strokeWidth={1.6} />
+                <span>{mode === 'signup' ? 'Sign up with Mobile OTP' : 'Sign in with Mobile OTP'}</span>
+              </button>
+
               {!configured && (
                 <p className="auth-error" role="alert">
-                  Google sign-in is unavailable until Supabase is configured.
+                  Authentication is unavailable until Supabase is configured.
                 </p>
               )}
               {error && (

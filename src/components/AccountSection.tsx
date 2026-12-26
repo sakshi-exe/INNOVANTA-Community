@@ -138,7 +138,7 @@ export function AccountSection({ user }: AccountSectionProps) {
 
   const refreshAccountPasses = useCallback(
     async (showSpinner = false) => {
-      if (!isSupabaseConfigured() || !user.email.trim()) return
+      if (!isSupabaseConfigured() || (!supaUser?.id && !user.email.trim())) return
       if (showSpinner) setPassesRefreshing(true)
       const cleanEmail = user.email.trim().toLowerCase()
       try {
@@ -163,6 +163,10 @@ export function AccountSection({ user }: AccountSectionProps) {
         }
         if (recovered.length > 0) {
           setRemotePasses(recovered)
+          return
+        }
+        if (!cleanEmail) {
+          setRemotePasses([])
           return
         }
         const [regs, eventsCatalog] = await Promise.all([
@@ -193,22 +197,22 @@ export function AccountSection({ user }: AccountSectionProps) {
   )
 
   useEffect(() => {
-    if (!isSupabaseConfigured() || !user.email.trim()) return
+    if (!isSupabaseConfigured() || (!supaUser?.id && !user.email.trim())) return
     let active = true
     const cleanEmail = user.email.trim().toLowerCase()
     void Promise.all([
-      fetchProjectSubmissionsFromSupabase().catch(() => null),
+      cleanEmail ? fetchProjectSubmissionsFromSupabase().catch(() => null) : Promise.resolve(null),
       refreshAccountPasses(false),
     ]).then(([subs]) => {
       if (!active) return
-      if (subs) {
+      if (subs && cleanEmail) {
         setRemoteSubmissions(subs.filter((s) => s.proposerEmail.trim().toLowerCase() === cleanEmail))
       }
     })
     return () => {
       active = false
     }
-  }, [refreshAccountPasses, user.email])
+  }, [refreshAccountPasses, supaUser?.id, user.email])
 
   const myPasses = useMemo<Attendee[]>(() => {
     if (remotePasses) return remotePasses
@@ -464,13 +468,19 @@ export function AccountSection({ user }: AccountSectionProps) {
     }
   }
 
-  const handleVerifiedPhoneUpdate = (verifiedPhone: string) => {
+  const handleVerifiedPhoneUpdate = async (verifiedPhone: string) => {
     setPhoneError('')
     setPhoneSuccess('')
 
     if (verifiedPhone.trim() === currentPhone.trim()) {
       setPhoneError('This mobile number is already linked to your account.')
       return
+    }
+
+    if (isSupabaseConfigured()) {
+      await getSupabaseClient()
+        .auth.refreshSession()
+        .catch(() => null)
     }
 
     setPhoneSuccess(`Verified mobile number updated to ${maskPhoneNumber(verifiedPhone)}.`)
@@ -505,7 +515,7 @@ export function AccountSection({ user }: AccountSectionProps) {
             <span className="account-role-pill">{formatRoleLabel(normalizeRole(user.role))}</span>
           </div>
           <div className="account-meta-row">
-            <span>{user.email}</span>
+            <span>{user.email || 'No email linked'}</span>
             <span aria-hidden="true">·</span>
             <span className={`account-inline-status ${isPhoneVerified ? 'is-verified' : 'is-unverified'}`}>
               <ShieldCheck size={13} />
@@ -852,7 +862,9 @@ export function AccountSection({ user }: AccountSectionProps) {
                       <Mail size={15} aria-hidden="true" />
                       <strong>Email address</strong>
                     </div>
-                    <span className="account-row-meta">{user.email}</span>
+                    <span className="account-row-meta">
+                      {user.email || 'No email address added yet'}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -863,7 +875,7 @@ export function AccountSection({ user }: AccountSectionProps) {
                       setEmailSuccess('')
                     }}
                   >
-                    {showEmailEditor ? 'Cancel' : 'Change email'}
+                    {showEmailEditor ? 'Cancel' : user.email ? 'Change email' : 'Add email'}
                   </button>
                 </div>
 
@@ -960,7 +972,9 @@ export function AccountSection({ user }: AccountSectionProps) {
                       title="Verify new phone number"
                       subtitle="Enter the mobile number you want to link (verified via 6-digit OTP)."
                       verifyButtonLabel="Verify & Update Phone"
-                      onVerified={handleVerifiedPhoneUpdate}
+                      onVerified={(verifiedPhone) => {
+                        void handleVerifiedPhoneUpdate(verifiedPhone)
+                      }}
                     />
                   </div>
                 )}

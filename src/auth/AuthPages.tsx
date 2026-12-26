@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, CheckCircle2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Smartphone } from 'lucide-react'
+import { PhoneOtpLogin } from '../components/PhoneOtpLogin'
 import { useAuth } from './AuthProvider'
 import { resolveAdminAccess } from './identity'
 import './auth.css'
@@ -61,9 +62,11 @@ function GoogleMark() {
   )
 }
 
-export function LoginPage() {
+function AuthAccessView({ intent }: { intent: 'login' | 'signup' }) {
   const { signInWithGoogle, user, profile, loading, configured, error: authError } = useAuth()
   const destination = useAuthDestination()
+  const navigate = useNavigate()
+  const [method, setMethod] = useState<'google' | 'phone'>('google')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
@@ -84,24 +87,61 @@ export function LoginPage() {
   }
 
   return (
-    <AuthShell eyebrow="MEMBER ACCESS" title="Sign in with Google." intro="INNOVANTA uses Google sign-in for all member and admin accounts.">
+    <AuthShell
+      eyebrow="MEMBER ACCESS"
+      title={intent === 'signup' ? 'Create your account.' : 'Sign in to INNOVANTA.'}
+      intro="Continue with your Google account or verify your mobile number via 6-digit SMS OTP."
+    >
       <SupabaseSetupNotice />
       {error && <FormMessage error>{error}</FormMessage>}
-      <button
-        type="button"
-        className="google-login-btn"
-        onClick={() => void handleGoogle()}
-        disabled={!configured || submitting}
-      >
-        <GoogleMark />
-        <span>{submitting ? 'Connecting to Google…' : 'Continue with Google'}</span>
-      </button>
+      {method === 'phone' ? (
+        <PhoneOtpLogin
+          headingVariant="modal"
+          mode={intent}
+          backLabel="Back to Google sign-in"
+          onBack={() => {
+            setError('')
+            setMethod('google')
+          }}
+          onVerified={() => {
+            navigate(destination, { replace: true })
+          }}
+        />
+      ) : (
+        <div className="auth-form">
+          <button
+            type="button"
+            className="google-login-btn"
+            onClick={() => void handleGoogle()}
+            disabled={!configured || submitting}
+          >
+            <GoogleMark />
+            <span>{submitting ? 'Connecting to Google…' : 'Continue with Google'}</span>
+          </button>
+          <button
+            type="button"
+            className="outline-button"
+            onClick={() => {
+              setError('')
+              setMethod('phone')
+            }}
+            disabled={!configured || submitting}
+          >
+            <Smartphone size={15} strokeWidth={1.6} />
+            <span>{intent === 'signup' ? 'Sign up with Mobile OTP' : 'Sign in with Mobile OTP'}</span>
+          </button>
+        </div>
+      )}
     </AuthShell>
   )
 }
 
+export function LoginPage() {
+  return <AuthAccessView intent="login" />
+}
+
 export function SignupPage() {
-  return <LoginPage />
+  return <AuthAccessView intent="signup" />
 }
 
 export function ForgotPasswordPage() {

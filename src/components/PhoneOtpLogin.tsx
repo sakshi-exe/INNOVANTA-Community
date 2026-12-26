@@ -91,9 +91,13 @@ export function mapPhoneOtpAuthError(error: unknown, phase: 'send' | 'verify'): 
   if (
     lower.includes('already registered') ||
     lower.includes('already in use') ||
-    lower.includes('no registered account') ||
-    lower.includes('only be used once')
+    lower.includes('profiles_phone_unique_idx') ||
+    lower.includes('duplicate key')
   ) {
+    return 'This mobile number is already linked to another account.'
+  }
+
+  if (lower.includes('no registered account') || lower.includes('only be used once')) {
     return rawMessage
   }
 
@@ -112,12 +116,16 @@ export function mapPhoneOtpAuthError(error: unknown, phase: 'send' | 'verify'): 
 
   if (phase === 'send') {
     if (
-      lower.includes('signups not allowed') ||
-      lower.includes('user not found') ||
       lower.includes('otp_disabled') ||
-      lower.includes('phone_provider_disabled')
+      lower.includes('phone_provider_disabled') ||
+      lower.includes('sms_send_failed') ||
+      lower.includes('error running hook') ||
+      lower.includes('send_sms_hook_secret')
     ) {
-      return 'Unable to send an SMS code to this phone number. Check your registered number or use Password Login.'
+      return 'SMS delivery is not configured on Supabase yet. Enable the Send SMS Hook and add your Twilio or MSG91 API keys.'
+    }
+    if (lower.includes('signups not allowed') || lower.includes('user not found')) {
+      return 'No account found for this phone number yet. Switch to Sign up with Google or create an account first.'
     }
     if (lower.includes('invalid') && lower.includes('phone')) {
       return 'Please enter a valid mobile number with country code.'
