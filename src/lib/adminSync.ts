@@ -63,7 +63,9 @@ export function mapSupabaseRegistrationRow(
   return toAttendee(row, eventsById.get(row.event_id))
 }
 
-export async function loadAllPublicFromSupabase(): Promise<{
+export async function loadAllPublicFromSupabase(options?: {
+  includeRegistrations?: boolean
+}): Promise<{
   upcoming: UpcomingEvent[]
   past: PastEventHighlight[]
   projects: ProjectItem[]
@@ -72,11 +74,12 @@ export async function loadAllPublicFromSupabase(): Promise<{
 } | null> {
   if (!isSupabaseConfigured()) return null
 
+  const includeRegistrations = Boolean(options?.includeRegistrations)
   const [eventsCatalog, projectRows, opportunityRows, registrationRows] = await Promise.all([
     fetchPublicEvents(),
     fetchPublicProjects(),
     fetchPublicOpportunities(),
-    fetchEventRegistrations().catch(() => []),
+    includeRegistrations ? fetchEventRegistrations() : Promise.resolve([]),
   ])
 
   const upcoming = eventsCatalog?.upcoming ?? []

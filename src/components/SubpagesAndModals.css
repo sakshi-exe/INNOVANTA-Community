@@ -319,31 +319,8 @@ a.exec-social:active { transform:translateY(0) scale(.97); }
 .about-longterm p { margin:0 0 18px; max-width:740px; font:400 17px/1.65 var(--serif); color:var(--muted); }
 .about-longterm-tags { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:22px; }
 .about-longterm-actions { display:flex; flex-wrap:wrap; gap:12px; }
-.empty-state { min-height:300px; border:1px solid var(--border); background:var(--card); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:40px; }.empty-state svg { color:var(--gold); width:35px; height:35px; }.empty-state h2 { font:600 28px var(--heading); margin:18px 0 8px; }.empty-state p { max-width:480px; color:var(--muted); line-height:1.7; }
 .benefit-grid { display:grid; grid-template-columns:repeat(3,1fr); background:var(--card); border:1px solid var(--border); margin-bottom:90px; }.benefit-card { min-height:170px; padding:28px; border-right:1px solid var(--border); border-bottom:1px solid var(--border); }.benefit-card span { font:500 11px var(--mono); color:var(--gold); }.benefit-card h3 { font:600 18px var(--heading); margin-top:70px; }.recruit-title { font:600 40px var(--heading); margin-bottom:28px; }
 .contact-form { display:grid; grid-template-columns:1fr 1fr; gap:16px; max-width:900px; margin:auto; padding:40px; background:var(--card); border:1px solid var(--border); }.contact-form label { display:flex; flex-direction:column; gap:8px; font:500 12px var(--heading); }.contact-form input,.contact-form textarea,.contact-form select { width:100%; border:1px solid var(--border); background:var(--bg); color:var(--text); border-radius:8px; padding:12px 14px; outline:none; }.contact-form input:focus,.contact-form textarea:focus,.contact-form select:focus { border-color:var(--gold); }.contact-form .full { grid-column:1/-1; }.success-message { max-width:700px; margin:auto; min-height:330px; border:1px solid var(--border); background:var(--card); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }.success-message svg { color:#28705c; }.success-message h2 { font:600 32px var(--heading); }.success-message p { color:var(--muted); }
-footer { position:relative; z-index:2; border-top: 1px solid #352b25; padding: 36px 4.2% 76px; background: #1d1816; --border: #544638; color: #f3eadc; }
-.footer-inner { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(280px, 1.35fr) minmax(300px, 1.45fr) auto; gap: 36px; align-items: start; }
-.footer-brand img { width: clamp(128px, 15vw, 168px); max-width: 100%; height: auto; display: block; object-fit: contain; border-radius: 8px; }
-.footer-tagline { margin: 10px 0 14px; max-width: 340px; font: 400 13px/1.5 var(--serif); color: #cbbba8; }
-.footer-news-label { display: block; margin-bottom: 6px; font: 500 11px var(--mono); letter-spacing: 1.4px; text-transform: uppercase; color: var(--gold); }
-.footer-links { display: grid; grid-template-columns: repeat(3, minmax(100px, 1fr)); gap: 24px; }
-.footer-links div { display: flex; flex-direction: column; gap: 8px; }
-.footer-links span { font: 500 11px var(--mono); letter-spacing: 1.4px; text-transform: uppercase; color: #bba895; margin-bottom: 2px; }
-.footer-links a, .footer-link-btn { font: 500 13px var(--heading); color: #f3eadc; text-align: left; background: transparent; border: 0; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: color .18s ease, transform .18s ease; }
-.footer-links a:hover, .footer-link-btn:hover { color: var(--gold); transform: translateX(2px); }
-.footer-connect { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.footer-connect > span { font: 500 11px var(--mono); letter-spacing: 1.4px; text-transform: uppercase; color: #bba895; }
-.socials { display: flex; gap: 8px; }
-.socials a { width: 36px; height: 36px; border: 1px solid #483b30; border-radius: 8px; background: rgba(255, 255, 255, 0.03); color: #f3eadc; display: grid; place-items: center; transition: border-color .18s ease, color .18s ease, background-color .18s ease; }
-.socials a:hover { border-color: var(--gold); color: var(--gold); background: rgba(217, 163, 78, 0.08); }
-.footer-top-btn { margin-top: 2px; min-height: 32px; padding: 0 11px; border: 1px solid #483b30; border-radius: 8px; background: transparent; color: #cbbba8; font: 500 11px var(--mono); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: border-color .18s ease, color .18s ease; }
-.footer-top-btn:hover { border-color: var(--gold); color: #f3eadc; }
-.footer-bottom { max-width: 1240px; margin: 24px auto 0; padding-top: 14px; border-top: 1px solid #352b25; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font: 500 11px var(--mono); color: #9c8a78; }
-.footer-bottom-meta { display: inline-flex; align-items: center; gap: 10px; }
-.footer-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.16); }
-.footer-privacy-btn { border: 1px solid #483b30; border-radius: 6px; background: transparent; color: #cbbba8; padding: 3px 9px; font: 500 11px var(--mono); cursor: pointer; transition: border-color .18s ease, color .18s ease; }
-.footer-privacy-btn:hover:not(:disabled) { border-color: var(--gold); color: #f3eadc; }
 /* Events Page Sections 4.1, 4.2, 4.3 & Admin Workflow */
 .events-toolbar { display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:56px; }
 .events-toolbar .filter-row { margin:0; }

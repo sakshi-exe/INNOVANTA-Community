@@ -650,7 +650,7 @@ export function AdminCommandCenter() {
   useEffect(() => {
     if (!supabaseReady) return
     let active = true
-    void loadAllPublicFromSupabase()
+    void loadAllPublicFromSupabase({ includeRegistrations: true })
       .then((catalog) => {
         if (!active || !catalog) return
         setUpcoming(catalog.upcoming)
