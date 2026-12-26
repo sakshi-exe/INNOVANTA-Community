@@ -48,6 +48,7 @@
 .certificate-verify-footer { margin-top:34px; color:#9b8876; font:10px ui-monospace,monospace; letter-spacing:.24em; text-align:right; }
 @media(max-width:560px) {
   .certificate-verify-input-wrap { flex-direction:column; }
+  .certificate-verify-input-wrap input { flex:0 0 auto; width:100%; min-height:48px; box-sizing:border-box; }
   .certificate-verify-input-wrap button { min-height:48px; }
   .certificate-verify-details { grid-template-columns:1fr; }
 }
