@@ -223,6 +223,10 @@ function throwAttendeeOperationError(
     )
   }
 
+  if (error.code === '22P02') {
+    throw new Error('Enter a valid Ticket ID / Reference ID.')
+  }
+
   throw new Error(error.message)
 }
 
@@ -381,12 +385,18 @@ export async function reviewEventUpiPayment(registrationId: string, approve: boo
   return record
 }
 
+const TICKET_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
 // SECURE TICKET / PAYMENT STATUS LOOKUP (OWNERSHIP VERIFIED)
 export async function lookupEventTicketStatus(ticketCode: string, email: string) {
   const cleanTicket = ticketCode.trim()
   const cleanEmail = email.trim().toLowerCase()
   if (!cleanTicket || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Enter both a valid ticket ID and registered email address.')
+  }
+  if (!TICKET_UUID_PATTERN.test(cleanTicket)) {
+    throw new Error('Enter a valid Ticket ID / Reference ID.')
   }
 
   const { data, error } = await getSupabaseClient().rpc('lookup_event_ticket_status', {

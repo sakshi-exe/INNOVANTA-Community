@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { Award, CheckCircle2, Copy, FileText, Mail, QrCode, ShieldCheck, Smartphone, User } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { useAuth } from '../auth/AuthProvider'
-import { isAttendeeTicketActive, ticketStatusToAttendee, toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees'
+import { isAttendeeTicketActive, toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees'
 import { DigitalPassCard } from './DigitalPassCard'
 import {
   loadAttendees,
@@ -12,8 +12,9 @@ import {
   loadSubmissions,
 } from '../lib/clubStore'
 import { loadEnquiries } from '../lib/formSecurity'
-import { fetchEventRegistrations, fetchMyEventPasses, fetchPublicEvents } from '../lib/publicData'
+import { fetchEventRegistrations, fetchPublicEvents } from '../lib/publicData'
 import { fetchProjectSubmissionsFromSupabase } from '../lib/siteSettings'
+import { recoverAttendeePassesFromSupabase } from '../lib/ticketRecovery'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
 import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
 import './AccountSection.css'
@@ -95,8 +96,50 @@ export function AccountSection({ user }: AccountSectionProps) {
 
   const [remoteSubmissions, setRemoteSubmissions] = useState<ReturnType<typeof loadSubmissions> | null>(null)
   const [remotePasses, setRemotePasses] = useState<Attendee[] | null>(null)
+  const [passesRefreshing, setPassesRefreshing] = useState(false)
   const [expandedPassId, setExpandedPassId] = useState<string | null>(null)
   const [copiedCertId, setCopiedCertId] = useState<string | null>(null)
+
+  const refreshAccountPasses = useCallback(
+    async (showSpinner = false) => {
+      if (!isSupabaseConfigured() || !user.email.trim()) return
+      if (showSpinner) setPassesRefreshing(true)
+      const cleanEmail = user.email.trim().toLowerCase()
+      try {
+        const recovered = await recoverAttendeePassesFromSupabase({
+          userId: supaUser?.id,
+          userEmail: cleanEmail,
+        })
+        if (recovered.length > 0) {
+          setRemotePasses(recovered)
+          return
+        }
+        const [regs, eventsCatalog] = await Promise.all([
+          fetchEventRegistrations().catch(() => null),
+          fetchPublicEvents().catch(() => null),
+        ])
+        if (regs) {
+          const eventsById = new Map<string, AttendeeEvent>()
+          for (const ev of eventsCatalog?.upcoming ?? []) {
+            eventsById.set(ev.id, { id: ev.id, name: ev.name, date: ev.date, venue: ev.venue })
+          }
+          for (const ev of eventsCatalog?.past ?? []) {
+            eventsById.set(ev.id, { id: ev.id, name: ev.name, date: ev.date, venue: '' })
+          }
+          setRemotePasses(
+            regs
+              .filter((r) => r.attendee_email.trim().toLowerCase() === cleanEmail)
+              .map((r) => toAttendee(r, eventsById.get(r.event_id))),
+          )
+        } else {
+          setRemotePasses([])
+        }
+      } finally {
+        if (showSpinner) setPassesRefreshing(false)
+      }
+    },
+    [supaUser?.id, user.email],
+  )
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !user.email.trim()) return
@@ -104,35 +147,17 @@ export function AccountSection({ user }: AccountSectionProps) {
     const cleanEmail = user.email.trim().toLowerCase()
     void Promise.all([
       fetchProjectSubmissionsFromSupabase().catch(() => null),
-      fetchMyEventPasses().catch(() => null),
-      fetchEventRegistrations().catch(() => null),
-      fetchPublicEvents().catch(() => null),
-    ]).then(([subs, myTicketRows, regs, eventsCatalog]) => {
+      refreshAccountPasses(false),
+    ]).then(([subs]) => {
       if (!active) return
       if (subs) {
         setRemoteSubmissions(subs.filter((s) => s.proposerEmail.trim().toLowerCase() === cleanEmail))
-      }
-      if (myTicketRows) {
-        setRemotePasses(myTicketRows.map(ticketStatusToAttendee))
-      } else if (regs) {
-        const eventsById = new Map<string, AttendeeEvent>()
-        for (const ev of eventsCatalog?.upcoming ?? []) {
-          eventsById.set(ev.id, { id: ev.id, name: ev.name, date: ev.date, venue: ev.venue })
-        }
-        for (const ev of eventsCatalog?.past ?? []) {
-          eventsById.set(ev.id, { id: ev.id, name: ev.name, date: ev.date, venue: '' })
-        }
-        setRemotePasses(
-          regs
-            .filter((r) => r.attendee_email.trim().toLowerCase() === cleanEmail)
-            .map((r) => toAttendee(r, eventsById.get(r.event_id))),
-        )
       }
     })
     return () => {
       active = false
     }
-  }, [user.email])
+  }, [refreshAccountPasses, user.email])
 
   const myPasses = useMemo<Attendee[]>(() => {
     if (remotePasses) return remotePasses
@@ -140,6 +165,34 @@ export function AccountSection({ user }: AccountSectionProps) {
     if (!cleanEmail) return []
     return loadAttendees().filter((att) => att.email.trim().toLowerCase() === cleanEmail)
   }, [remotePasses, user.email])
+
+  const hasPendingAccountPass = myPasses.some(
+    (pass) => pass.paymentStatus === 'payment_pending' && !isAttendeeTicketActive(pass),
+  )
+
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !hasPendingAccountPass) return
+    const handleFocus = () => {
+      void refreshAccountPasses(false)
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshAccountPasses(false)
+      }
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleVisibility)
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void refreshAccountPasses(false)
+      }
+    }, 5000)
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.clearInterval(intervalId)
+    }
+  }, [hasPendingAccountPass, refreshAccountPasses])
 
   const earnedCertificates = useMemo(
     () => myPasses.filter((pass) => pass.status === 'CHECKED_IN'),
@@ -561,7 +614,14 @@ export function AccountSection({ user }: AccountSectionProps) {
                         <QrCode size={14} /> {isOpen ? 'Hide details' : activePass ? 'View QR Pass' : 'View Status'}
                       </button>
                     </div>
-                    {isOpen && <DigitalPassCard attendee={pass} onDone={() => setExpandedPassId(null)} />}
+                    {isOpen && (
+                      <DigitalPassCard
+                        attendee={pass}
+                        onRefreshStatus={isSupabaseConfigured() ? () => void refreshAccountPasses(true) : undefined}
+                        refreshing={passesRefreshing}
+                        onDone={() => setExpandedPassId(null)}
+                      />
+                    )}
                   </div>
                 )
               })}

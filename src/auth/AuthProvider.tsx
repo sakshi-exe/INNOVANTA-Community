@@ -10,6 +10,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js'
 import type { Tables } from '../lib/database.types'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
+import { clearTicketRecoveryRefs } from '../lib/ticketRecovery'
 import { clearLocalAuthSession, purgeLegacyAuthStorage } from './identity'
 
 interface AuthContextValue {
@@ -142,8 +143,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // in-memory identity first, then removes the persisted token so a reload
   // cannot restore the failed session.
   const clearLocalAuthState = useCallback(
-    () =>
-      clearLocalAuthSession(
+    () => {
+      clearTicketRecoveryRefs()
+      return clearLocalAuthSession(
         () => {
           setSession(null)
           setProfile(null)
@@ -153,7 +155,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!configured) return
           await getSupabaseClient().auth.signOut({ scope: 'local' })
         },
-      ),
+      )
+    },
     [configured],
   )
 
@@ -222,6 +225,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (verifyError) throw verifyError
     },
     signOut: async () => {
+      clearTicketRecoveryRefs()
       const { error: signOutError } = await getSupabaseClient().auth.signOut()
       if (signOutError) throw signOutError
     },

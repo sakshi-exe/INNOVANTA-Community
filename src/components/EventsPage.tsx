@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -76,6 +76,12 @@ import {
   resolveRegistrationOutcome,
   type PendingUpiPaymentState,
 } from '../lib/registrationFlow'
+import {
+  mergeRecoveredAttendees,
+  recoverAttendeePassesFromSupabase,
+  resolveRecoverableEmail,
+  saveTicketRecoveryRef,
+} from '../lib/ticketRecovery'
 import { useAuth } from '../auth/AuthProvider'
 import { CheckInDesk } from './CheckInDesk'
 import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
@@ -180,6 +186,7 @@ export function EventsPage({
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState('')
   const [lookupResult, setLookupResult] = useState<Attendee | null>(null)
+  const [ticketRefreshing, setTicketRefreshing] = useState(false)
   const [dataError, setDataError] = useState('')
   const [attendees, setAttendees] = useState<Attendee[]>(() => {
     if (supabaseEnabled) return []
@@ -337,6 +344,115 @@ export function EventsPage({
     }
   }, [attendees, supabaseEnabled])
 
+  const userIdRef = useRef<string | null>(null)
+
+  const applyRecoveredAttendees = useCallback((recovered: Attendee[]) => {
+    if (recovered.length === 0) return
+    const byId = new Map(recovered.map((item) => [item.id, item]))
+    const byTicket = new Map(recovered.map((item) => [item.ticketCode.toLowerCase(), item]))
+    const findMatch = (id?: string, ticketCode?: string) =>
+      (id ? byId.get(id) : undefined) ??
+      (ticketCode ? byTicket.get(ticketCode.toLowerCase()) : undefined)
+
+    setAttendees((prev) => mergeRecoveredAttendees(prev, recovered))
+    setIssuedPass((current) => {
+      if (!current) return current
+      return findMatch(current.id, current.ticketCode) ?? current
+    })
+    setLookupResult((current) => {
+      if (!current) return current
+      return findMatch(current.id, current.ticketCode) ?? current
+    })
+    setPendingPayment((current) => {
+      if (!current) return current
+      const match = findMatch(current.id, current.ticketCode)
+      if (!match) return current
+      if (
+        isAttendeeTicketActive(match) ||
+        match.paymentStatus === 'failed' ||
+        match.paymentStatus === 'refunded' ||
+        match.status === 'CANCELLED'
+      ) {
+        setUpiSubmitted(false)
+        setIssuedPass(match)
+        return null
+      }
+      if (match.upiTransactionRef && match.upiTransactionRef !== current.submittedUtr) {
+        setUpiSubmitted(true)
+        return { ...current, submittedUtr: match.upiTransactionRef }
+      }
+      return current
+    })
+  }, [])
+
+  const refreshMyTickets = useCallback(
+    async (showSpinner = false) => {
+      if (!supabaseEnabled) return
+      if (showSpinner) setTicketRefreshing(true)
+      try {
+        const recovered = await recoverAttendeePassesFromSupabase({
+          userId: user?.id,
+          userEmail: user?.email,
+        })
+        applyRecoveredAttendees(recovered)
+      } finally {
+        if (showSpinner) setTicketRefreshing(false)
+      }
+    },
+    [applyRecoveredAttendees, supabaseEnabled, user?.email, user?.id],
+  )
+
+  useEffect(() => {
+    const previousUserId = userIdRef.current
+    userIdRef.current = user?.id ?? null
+    if (previousUserId && !user?.id) {
+      setAttendees([])
+      setIssuedPass(null)
+      setPendingPayment(null)
+      setLookupResult(null)
+    }
+    if (!supabaseEnabled || authLoading) return
+    void refreshMyTickets(false)
+  }, [authLoading, refreshMyTickets, supabaseEnabled, user?.id])
+
+  const hasOpenPendingModal = Boolean(
+    pendingPayment ||
+      (issuedPass &&
+        !isAttendeeTicketActive(issuedPass) &&
+        issuedPass.paymentStatus === 'payment_pending') ||
+      (lookupResult &&
+        !isAttendeeTicketActive(lookupResult) &&
+        lookupResult.paymentStatus === 'payment_pending'),
+  )
+  const hasPendingAttendee = attendees.some(
+    (a) => a.paymentStatus === 'payment_pending' && !isAttendeeTicketActive(a),
+  )
+
+  useEffect(() => {
+    if (!supabaseEnabled || (!hasOpenPendingModal && !hasPendingAttendee)) return
+    const pollMs = hasOpenPendingModal ? 4500 : 12000
+    const handleFocus = () => {
+      void refreshMyTickets(false)
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshMyTickets(false)
+      }
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleVisibility)
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void refreshMyTickets(false)
+      }
+    }, pollMs)
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.clearInterval(intervalId)
+    }
+  }, [hasOpenPendingModal, hasPendingAttendee, refreshMyTickets, supabaseEnabled])
+
   const registerAttendee = (payload: {
     eventId: string
     name: string
@@ -434,6 +550,13 @@ export function EventsPage({
           catalogFeePaise: selectedEvent.entryFeePaise ?? 0,
         })
         const resolvedAttendee = outcome.kind === 'upi_payment' ? outcome.attendee : outcome.pass
+        saveTicketRecoveryRef({
+          registrationId: resolvedAttendee.id,
+          eventId: selectedEvent.id,
+          ticketCode: resolvedAttendee.ticketCode,
+          email: cleanEmail,
+          ownerUserId: user?.id,
+        })
         setAttendees((prev) => [resolvedAttendee, ...prev.filter((item) => item.id !== resolvedAttendee.id)])
         setUpiSubmitted(false)
         setUpiTransactionRef('')
@@ -1073,7 +1196,10 @@ export function EventsPage({
                               setPendingPayment({
                                 id: existingPass.id,
                                 ticketCode: existingPass.ticketCode,
-                                email: existingPass.email,
+                                email: resolveRecoverableEmail(existingPass, {
+                                  authUserEmail: user?.email,
+                                  currentUserId: user?.id,
+                                }),
                                 amountPaise: existingPass.amountPaise ?? 0,
                                 eventName: targetEvent.name,
                               })
@@ -1353,9 +1479,19 @@ export function EventsPage({
                         <span>Submitted UTR: <strong>{pendingPayment.submittedUtr}</strong></span>
                         <span>Status: <strong>Pending Verification (No active QR ticket yet)</strong></span>
                       </div>
-                      <button type="button" className="solid-button" onClick={closeRegistration}>
-                        Done
-                      </button>
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="outline-button"
+                          onClick={() => void refreshMyTickets(true)}
+                          disabled={ticketRefreshing}
+                        >
+                          {ticketRefreshing ? 'Checking approval…' : 'Check approval status'}
+                        </button>
+                        <button type="button" className="solid-button" onClick={closeRegistration}>
+                          Done
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <form onSubmit={(event) => {
@@ -1397,6 +1533,13 @@ export function EventsPage({
                       })
                         .then((receipt) => {
                           const recordedUtr = receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase()
+                          saveTicketRecoveryRef({
+                            registrationId: pendingPayment.id,
+                            eventId: selectedEvent.id,
+                            ticketCode: pendingPayment.ticketCode,
+                            email: pendingPayment.email,
+                            ownerUserId: user?.id,
+                          })
                           setAttendees((prev) =>
                             prev.map((item) =>
                               item.id === pendingPayment.id
@@ -1453,6 +1596,8 @@ export function EventsPage({
               ) : issuedPass ? (
                 <DigitalPassCard
                   attendee={issuedPass}
+                  onRefreshStatus={supabaseEnabled ? () => void refreshMyTickets(true) : undefined}
+                  refreshing={ticketRefreshing}
                   onDone={() => {
                     closeRegistration()
                   }}
@@ -1594,6 +1739,32 @@ export function EventsPage({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <DigitalPassCard
                     attendee={lookupResult}
+                    onRefreshStatus={
+                      supabaseEnabled
+                        ? () => {
+                            const emailToCheck = resolveRecoverableEmail(lookupResult, {
+                              authUserEmail: lookupEmail.trim() || user?.email,
+                              currentUserId: user?.id,
+                            })
+                            setTicketRefreshing(true)
+                            void lookupEventTicketStatus(lookupResult.ticketCode, emailToCheck)
+                              .then((row) => {
+                                const updated = ticketStatusToAttendee(row)
+                                setLookupResult(updated)
+                                setAttendees((prev) => mergeRecoveredAttendees(prev, [updated]))
+                              })
+                              .catch((caught: unknown) =>
+                                setLookupError(
+                                  caught instanceof Error
+                                    ? caught.message
+                                    : 'Registration status could not be checked right now.',
+                                ),
+                              )
+                              .finally(() => setTicketRefreshing(false))
+                          }
+                        : undefined
+                    }
+                    refreshing={ticketRefreshing}
                     onDone={() => setStatusLookupOpen(false)}
                   />
                   {supabaseEnabled &&
@@ -1660,7 +1831,18 @@ export function EventsPage({
                       return
                     }
                     void lookupEventTicketStatus(lookupTicketCode, lookupEmail)
-                      .then((row) => setLookupResult(ticketStatusToAttendee(row)))
+                      .then((row) => {
+                        const recovered = ticketStatusToAttendee(row)
+                        saveTicketRecoveryRef({
+                          registrationId: recovered.id,
+                          eventId: recovered.eventId,
+                          ticketCode: recovered.ticketCode,
+                          email: lookupEmail.trim().toLowerCase(),
+                          ownerUserId: user?.id,
+                        })
+                        setLookupResult(recovered)
+                        setAttendees((prev) => mergeRecoveredAttendees(prev, [recovered]))
+                      })
                       .catch((caught: unknown) =>
                         setLookupError(
                           caught instanceof Error

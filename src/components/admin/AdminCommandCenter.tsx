@@ -744,6 +744,39 @@ export function AdminCommandCenter() {
   }, [supabaseReady, isSuperAdmin])
 
   useEffect(() => {
+    if (!supabaseReady || !isSuperAdmin || tab !== 'checkin') return
+    let active = true
+    const syncQueue = () => {
+      void fetchEventRegistrations()
+        .then((records) => {
+          if (!active) return
+          const { upcoming: curUpcoming, past: curPast } = eventCatalogRef.current
+          setAttendees(
+            records.map((record) => {
+              const ev = [...curUpcoming, ...curPast].find((e) => e.id === record.event_id)
+              return toAttendee(
+                record,
+                ev
+                  ? { id: ev.id, name: ev.name, date: ev.date, venue: 'venue' in ev ? ev.venue : '' }
+                  : undefined,
+              )
+            }),
+          )
+        })
+        .catch(() => {})
+    }
+    syncQueue()
+    const handleFocus = () => syncQueue()
+    window.addEventListener('focus', handleFocus)
+    const intervalId = window.setInterval(syncQueue, 10000)
+    return () => {
+      active = false
+      window.removeEventListener('focus', handleFocus)
+      window.clearInterval(intervalId)
+    }
+  }, [supabaseReady, isSuperAdmin, tab])
+
+  useEffect(() => {
     let active = true
     void syncSharedAuditLogs().then((entries) => {
       if (active) setAuditLog(entries)

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarDays, Check, Copy, Lock, MapPin, Printer, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { CalendarDays, Check, Copy, Lock, MapPin, Printer, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { isAttendeeTicketActive, type Attendee } from '../data/attendees'
 import { formatInrFromPaise } from '../lib/upiPayments'
 import { QrCodeSvg } from './QrCodeSvg'
@@ -7,9 +7,16 @@ import { QrCodeSvg } from './QrCodeSvg'
 interface DigitalPassCardProps {
   attendee: Attendee
   onDone?: () => void
+  onRefreshStatus?: () => void
+  refreshing?: boolean
 }
 
-export function DigitalPassCard({ attendee, onDone }: DigitalPassCardProps) {
+export function DigitalPassCard({
+  attendee,
+  onDone,
+  onRefreshStatus,
+  refreshing = false,
+}: DigitalPassCardProps) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState('')
 
@@ -144,6 +151,16 @@ export function DigitalPassCard({ attendee, onDone }: DigitalPassCardProps) {
         {ticketActive && (
           <button type="button" className="outline-button" onClick={() => window.print()}>
             <Printer size={14} strokeWidth={1.5} /> Print pass
+          </button>
+        )}
+        {!ticketActive && isPending && onRefreshStatus && (
+          <button
+            type="button"
+            className="outline-button"
+            onClick={onRefreshStatus}
+            disabled={refreshing}
+          >
+            <RefreshCw size={14} strokeWidth={1.5} /> {refreshing ? 'Checking…' : 'Refresh status'}
           </button>
         )}
         {onDone && (
