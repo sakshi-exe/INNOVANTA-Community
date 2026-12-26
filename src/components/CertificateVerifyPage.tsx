@@ -1,35 +1,37 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, BadgeCheck, Search, ShieldCheck, XCircle } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowLeft, BadgeCheck, Search, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { verifyPublicCertificate } from '../lib/certificates'
+import type { PublicCertificateVerification } from '../lib/database.types'
+import { isSupabaseConfigured } from '../lib/supabase'
 import './CertificateVerifyPage.css'
 
-type VerifiedCertificate = {
-  certificate_uid: string
-  attendee_name: string
-  event_name: string
-  event_date: string
-  verified_at: string | null
-}
+type VerifyUiState = 'idle' | 'loading' | 'valid' | 'revoked' | 'invalid' | 'error'
 
 export function CertificateVerifyPage() {
-  const [uid, setUid] = useState(() => new URLSearchParams(window.location.search).get('uid') ?? '')
-  const [record, setRecord] = useState<VerifiedCertificate | null>(null)
-  const [status, setStatus] = useState<'idle' | 'loading' | 'valid' | 'invalid' | 'error'>('idle')
-  const [message, setMessage] = useState('Enter the certificate UID to verify its authenticity.')
+  const { token: paramToken } = useParams<{ token?: string }>()
+  const [searchParams] = useSearchParams()
+  const initialInput =
+    paramToken ?? searchParams.get('token') ?? searchParams.get('uid') ?? ''
+  const [tokenInput, setTokenInput] = useState(initialInput)
+  const [record, setRecord] = useState<PublicCertificateVerification | null>(null)
+  const [status, setStatus] = useState<VerifyUiState>('idle')
+  const [message, setMessage] = useState(
+    'Enter the certificate verification token or certificate ID printed on the credential.',
+  )
 
-  const verify = async (value: string) => {
-    const normalized = value.trim()
+  const verify = useCallback(async (rawValue: string) => {
+    const normalized = rawValue.trim()
     if (!normalized) {
       setStatus('invalid')
       setRecord(null)
-      setMessage('Please enter a certificate UID.')
+      setMessage('Enter a certificate token or certificate ID to verify.')
       return
     }
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalized)) {
+    if (!/^[A-Za-z0-9-]{8,96}$/.test(normalized)) {
       setStatus('invalid')
       setRecord(null)
-      setMessage('This UID format is not valid. Check the code printed on the certificate.')
+      setMessage('This certificate token or ID format is invalid.')
       return
     }
     if (!isSupabaseConfigured()) {
@@ -42,27 +44,48 @@ export function CertificateVerifyPage() {
     setStatus('loading')
     setRecord(null)
     try {
-      const { data, error } = await getSupabaseClient().rpc('verify_certificate', { p_uid: normalized })
-      if (error) throw error
-      const result = Array.isArray(data) ? data[0] : null
-      if (!result) {
+      const result = await verifyPublicCertificate(normalized)
+      if (!result || result.verification_status === 'INVALID') {
         setStatus('invalid')
-        setMessage('No valid, checked-in certificate was found for this UID.')
+        setRecord(null)
+        setMessage('INVALID — No active, checked-in participation certificate was found for this token.')
         return
       }
-      setRecord(result as VerifiedCertificate)
+      setRecord(result)
+      if (result.verification_status === 'REVOKED') {
+        setStatus('revoked')
+        setMessage('REVOKED — This certificate has been revoked by INNOVANTA and is no longer valid.')
+        return
+      }
       setStatus('valid')
-      setMessage('This certificate is authentic and verified by INNOVANTA.')
+      setMessage('VALID — This certificate is authentic and issued by INNOVANTA after verified attendance.')
     } catch {
       setStatus('error')
       setMessage('We could not complete verification right now. Please try again later.')
     }
-  }
+  }, [])
 
   useEffect(() => {
-    const queryUid = new URLSearchParams(window.location.search).get('uid')
-    if (queryUid) void verify(queryUid)
-  }, [])
+    const resolved =
+      paramToken ?? searchParams.get('token') ?? searchParams.get('uid') ?? ''
+    if (resolved) {
+      setTokenInput(resolved)
+      void verify(resolved)
+    }
+  }, [paramToken, searchParams, verify])
+
+  const statusHeading =
+    status === 'valid'
+      ? 'VALID CERTIFICATE'
+      : status === 'revoked'
+        ? 'REVOKED CERTIFICATE'
+        : status === 'invalid'
+          ? 'INVALID CERTIFICATE'
+          : status === 'error'
+            ? 'VERIFICATION UNAVAILABLE'
+            : status === 'loading'
+              ? 'VERIFYING CREDENTIAL…'
+              : 'OFFICIAL CREDENTIAL CHECK'
 
   return (
     <main id="main-content" className="certificate-verify-page">
@@ -72,20 +95,26 @@ export function CertificateVerifyPage() {
           <span>INNOVANTA</span>
         </div>
         <div className="certificate-verify-rule" />
-        <span className="certificate-verify-eyebrow">OFFICIAL CREDENTIAL CHECK</span>
+        <span className="certificate-verify-eyebrow">PUBLIC CREDENTIAL VERIFICATION</span>
         <h1 id="certificate-verify-title">Certificate verification</h1>
         <p className="certificate-verify-intro">
-          Confirm that an INNOVANTA certificate was issued to its named recipient.
+          Confirm the authenticity and live status of an official INNOVANTA participation certificate.
         </p>
 
-        <form className="certificate-verify-form" onSubmit={(event) => { event.preventDefault(); void verify(uid) }}>
-          <label htmlFor="certificate-uid">Certificate UID</label>
+        <form
+          className="certificate-verify-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void verify(tokenInput)
+          }}
+        >
+          <label htmlFor="certificate-uid">Verification token or Certificate ID</label>
           <div className="certificate-verify-input-wrap">
             <input
               id="certificate-uid"
-              value={uid}
-              onChange={(event) => setUid(event.target.value)}
-              placeholder="Paste the UUID printed on your certificate"
+              value={tokenInput}
+              onChange={(event) => setTokenInput(event.target.value)}
+              placeholder="Paste token or INV-CERT-..."
               autoComplete="off"
               spellCheck={false}
             />
@@ -96,26 +125,79 @@ export function CertificateVerifyPage() {
         </form>
 
         <div className={`certificate-verify-result is-${status}`} role="status" aria-live="polite">
-          {status === 'valid' ? <BadgeCheck size={24} /> : status === 'invalid' || status === 'error' ? <XCircle size={23} /> : <ShieldCheck size={23} />}
+          {status === 'valid' ? (
+            <BadgeCheck size={24} />
+          ) : status === 'revoked' ? (
+            <ShieldAlert size={24} />
+          ) : status === 'invalid' || status === 'error' ? (
+            <XCircle size={23} />
+          ) : (
+            <ShieldCheck size={23} />
+          )}
           <div>
-            <strong>{status === 'valid' ? 'Verified certificate' : status === 'invalid' ? 'Not verified' : status === 'error' ? 'Verification unavailable' : 'Secure verification'}</strong>
+            <strong>{statusHeading}</strong>
             <p>{message}</p>
           </div>
         </div>
 
         {record && (
           <div className="certificate-verify-details">
-            <div><span>Issued to</span><strong>{record.attendee_name}</strong></div>
-            <div><span>Event</span><strong>{record.event_name}</strong></div>
-            <div><span>Event date</span><strong>{record.event_date}</strong></div>
-            <div><span>Certificate UID</span><strong className="certificate-verify-uid">{record.certificate_uid}</strong></div>
-            {record.verified_at && <div><span>Attendance verified</span><strong>{new Date(record.verified_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</strong></div>}
+            <div>
+              <span>Verification status</span>
+              <strong>{record.verification_status}</strong>
+            </div>
+            <div>
+              <span>Participation status</span>
+              <strong>{record.participation_status}</strong>
+            </div>
+            <div>
+              <span>Participant name</span>
+              <strong>{record.participant_name}</strong>
+            </div>
+            <div>
+              <span>Event</span>
+              <strong>{record.event_name}</strong>
+            </div>
+            <div>
+              <span>Certificate ID</span>
+              <strong className="certificate-verify-uid">{record.certificate_number}</strong>
+            </div>
+            <div>
+              <span>Event date</span>
+              <strong>{record.event_date}</strong>
+            </div>
+            <div>
+              <span>Issue date</span>
+              <strong>
+                {new Date(record.issued_at).toLocaleDateString('en-IN', {
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                })}
+              </strong>
+            </div>
+            {record.revoked_at && (
+              <div>
+                <span>Revoked date</span>
+                <strong>
+                  {new Date(record.revoked_at).toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </strong>
+              </div>
+            )}
           </div>
         )}
 
-        <p className="certificate-verify-note">This page confirms attendance records held by INNOVANTA. It does not display personal contact details.</p>
-        <Link className="certificate-verify-back" to="/"><ArrowLeft size={15} /> Back to INNOVANTA</Link>
-        <div className="certificate-verify-footer">MANIFEST. BUILD. IMPACT.</div>
+        <p className="certificate-verify-note">
+          Verification queries live INNOVANTA credential records. Private attendee contact details and payment references are never exposed.
+        </p>
+        <Link className="certificate-verify-back" to="/">
+          <ArrowLeft size={15} /> Back to INNOVANTA
+        </Link>
+        <div className="certificate-verify-footer">MANIFEST · BUILD · IMPACT</div>
       </section>
     </main>
   )

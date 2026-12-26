@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { motion } from 'framer-motion'
-import { Link } from 'react-router-dom'
-import { Award, CheckCircle2, Copy, FileText, Mail, QrCode, ShieldCheck, Smartphone, User } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Award, CheckCircle2, Copy, Download, FileText, Mail, QrCode, RefreshCw, ShieldCheck, Smartphone, User, X } from 'lucide-react'
 import { formatRoleLabel, normalizeRole, type AuthUser } from '../auth/identity'
 import { useAuth } from '../auth/AuthProvider'
 import { isAttendeeTicketActive, toAttendee, type Attendee, type AttendeeEvent } from '../data/attendees'
+import { CertificateCard } from './CertificateCard'
 import { DigitalPassCard } from './DigitalPassCard'
 import {
   loadAttendees,
   loadNewsletterSubscribers,
   loadSubmissions,
 } from '../lib/clubStore'
+import {
+  buildCertificateVerificationUrl,
+  ensureMyCheckedInCertificate,
+  fetchMyEventCertificates,
+  type ParticipantCertificate,
+} from '../lib/certificates'
+import { downloadCertificatePdf } from '../lib/certificatePdf'
 import { loadEnquiries } from '../lib/formSecurity'
 import { fetchEventRegistrations, fetchPublicEvents } from '../lib/publicData'
 import { fetchProjectSubmissionsFromSupabase } from '../lib/siteSettings'
@@ -96,6 +103,11 @@ export function AccountSection({ user }: AccountSectionProps) {
 
   const [remoteSubmissions, setRemoteSubmissions] = useState<ReturnType<typeof loadSubmissions> | null>(null)
   const [remotePasses, setRemotePasses] = useState<Attendee[] | null>(null)
+  const [myCertificates, setMyCertificates] = useState<ParticipantCertificate[]>([])
+  const [certificatesError, setCertificatesError] = useState('')
+  const [retryingCertRegId, setRetryingCertRegId] = useState<string | null>(null)
+  const [activeCertificate, setActiveCertificate] = useState<ParticipantCertificate | null>(null)
+  const [downloadingCertId, setDownloadingCertId] = useState<string | null>(null)
   const [passesRefreshing, setPassesRefreshing] = useState(false)
   const [expandedPassId, setExpandedPassId] = useState<string | null>(null)
   const [copiedCertId, setCopiedCertId] = useState<string | null>(null)
@@ -106,10 +118,25 @@ export function AccountSection({ user }: AccountSectionProps) {
       if (showSpinner) setPassesRefreshing(true)
       const cleanEmail = user.email.trim().toLowerCase()
       try {
-        const recovered = await recoverAttendeePassesFromSupabase({
-          userId: supaUser?.id,
-          userEmail: cleanEmail,
-        })
+        const [recovered, certsResult] = await Promise.all([
+          recoverAttendeePassesFromSupabase({
+            userId: supaUser?.id,
+            userEmail: cleanEmail,
+          }),
+          fetchMyEventCertificates()
+            .then((rows) => ({ ok: true as const, rows }))
+            .catch((caught: unknown) => ({
+              ok: false as const,
+              message:
+                caught instanceof Error ? caught.message : 'Certificates could not be loaded.',
+            })),
+        ])
+        if (certsResult.ok) {
+          setMyCertificates(certsResult.rows)
+          setCertificatesError('')
+        } else {
+          setCertificatesError(certsResult.message)
+        }
         if (recovered.length > 0) {
           setRemotePasses(recovered)
           return
@@ -194,19 +221,61 @@ export function AccountSection({ user }: AccountSectionProps) {
     }
   }, [hasPendingAccountPass, refreshAccountPasses])
 
-  const earnedCertificates = useMemo(
-    () => myPasses.filter((pass) => pass.status === 'CHECKED_IN'),
-    [myPasses],
+  const certificateByRegId = useMemo(() => {
+    const map = new Map<string, ParticipantCertificate>()
+    for (const cert of myCertificates) {
+      map.set(cert.registrationId, cert)
+    }
+    return map
+  }, [myCertificates])
+
+  const issuedCertificates = useMemo(
+    () => myCertificates.filter((cert) => cert.status === 'issued'),
+    [myCertificates],
   )
 
-  const handleCopyCertLink = async (cert: Attendee) => {
-    const url = `${window.location.origin}/verify?uid=${encodeURIComponent(cert.ticketCode)}`
+  const handleCopyCertLink = async (cert: ParticipantCertificate) => {
+    const url = buildCertificateVerificationUrl(cert.verificationToken)
     try {
       await navigator.clipboard.writeText(url)
       setCopiedCertId(cert.id)
       window.setTimeout(() => setCopiedCertId(null), 1800)
     } catch {
       // ignore clipboard errors
+    }
+  }
+
+  const handleDownloadCertPdf = async (cert: ParticipantCertificate) => {
+    if (downloadingCertId) return
+    setDownloadingCertId(cert.id)
+    setCertificatesError('')
+    try {
+      await downloadCertificatePdf(cert)
+    } catch (caught) {
+      setCertificatesError(
+        caught instanceof Error ? caught.message : 'Certificate PDF could not be generated.',
+      )
+    } finally {
+      setDownloadingCertId(null)
+    }
+  }
+
+  const handleRetryCertificate = async (registrationId: string) => {
+    if (retryingCertRegId) return
+    setRetryingCertRegId(registrationId)
+    setCertificatesError('')
+    try {
+      const issued = await ensureMyCheckedInCertificate(registrationId)
+      setMyCertificates((prev) => [issued, ...prev.filter((item) => item.id !== issued.id)])
+      setActiveCertificate(issued)
+    } catch (caught) {
+      setCertificatesError(
+        caught instanceof Error
+          ? caught.message
+          : 'Certificate could not be issued right now. Please try again.',
+      )
+    } finally {
+      setRetryingCertRegId(null)
     }
   }
 
@@ -505,60 +574,6 @@ export function AccountSection({ user }: AccountSectionProps) {
           className="account-card"
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <Award size={18} />
-            <div>
-              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
-              <h2>My Certificates</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            Verified attendance certificates earned from checked-in INNOVANTA events.
-          </p>
-
-          {earnedCertificates.length === 0 ? (
-            <p className="account-empty-note">
-              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
-            </p>
-          ) : (
-            <div className="account-submissions-list">
-              {earnedCertificates.map((cert) => (
-                <div key={cert.id} className="account-submission-row">
-                  <div className="account-submission-info">
-                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
-                    <strong>{cert.eventName}</strong>
-                    <small>
-                      {cert.eventDate ||
-                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
-                    </small>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Link
-                      className="outline-button"
-                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
-                    >
-                      Verify
-                    </Link>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => void handleCopyCertLink(cert)}
-                    >
-                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </motion.section>
-
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
         >
           <div className="account-card-head">
@@ -579,6 +594,7 @@ export function AccountSection({ user }: AccountSectionProps) {
               {myPasses.map((pass) => {
                 const isOpen = expandedPassId === pass.id
                 const activePass = isAttendeeTicketActive(pass)
+                const cert = certificateByRegId.get(pass.id)
                 const rowStatus =
                   pass.status === 'CHECKED_IN'
                     ? 'Checked in'
@@ -606,13 +622,41 @@ export function AccountSection({ user }: AccountSectionProps) {
                           {pass.eventVenue ? ` · ${pass.eventVenue}` : ''}
                         </small>
                       </div>
-                      <button
-                        type="button"
-                        className="outline-button"
-                        onClick={() => setExpandedPassId((prev) => (prev === pass.id ? null : pass.id))}
-                      >
-                        <QrCode size={14} /> {isOpen ? 'Hide details' : activePass ? 'View QR Pass' : 'View Status'}
-                      </button>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="outline-button"
+                          onClick={() => setExpandedPassId((prev) => (prev === pass.id ? null : pass.id))}
+                        >
+                          <QrCode size={14} /> {isOpen ? 'Hide details' : activePass ? 'View QR Pass' : 'View Status'}
+                        </button>
+                        {pass.status === 'CHECKED_IN' &&
+                          (cert ? (
+                            cert.status === 'issued' ? (
+                              <button
+                                type="button"
+                                className="solid-button"
+                                onClick={() => setActiveCertificate(cert)}
+                              >
+                                <Award size={14} /> View Certificate
+                              </button>
+                            ) : (
+                              <span className="account-submission-status">Certificate Revoked</span>
+                            )
+                          ) : (
+                            isSupabaseConfigured() && (
+                              <button
+                                type="button"
+                                className="outline-button"
+                                disabled={retryingCertRegId === pass.id}
+                                onClick={() => void handleRetryCertificate(pass.id)}
+                              >
+                                <RefreshCw size={14} />
+                                {retryingCertRegId === pass.id ? 'Issuing…' : 'Generate Certificate'}
+                              </button>
+                            )
+                          ))}
+                      </div>
                     </div>
                     {isOpen && (
                       <DigitalPassCard
@@ -638,43 +682,63 @@ export function AccountSection({ user }: AccountSectionProps) {
           <div className="account-card-head">
             <Award size={18} />
             <div>
-              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
+              <span className="eyebrow">CREDENTIALS ({issuedCertificates.length})</span>
               <h2>My Certificates</h2>
             </div>
           </div>
           <p className="account-card-copy">
-            Verified attendance certificates earned from checked-in INNOVANTA events.
+            Verified digital participation certificates issued strictly after event check-in.
           </p>
 
-          {earnedCertificates.length === 0 ? (
+          {certificatesError && (
+            <p className="auth-error" role="alert" style={{ marginBottom: 10 }}>
+              {certificatesError}
+            </p>
+          )}
+
+          {issuedCertificates.length === 0 ? (
             <p className="account-empty-note">
-              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
+              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable participation certificate.
             </p>
           ) : (
             <div className="account-submissions-list">
-              {earnedCertificates.map((cert) => (
+              {issuedCertificates.map((cert) => (
                 <div key={cert.id} className="account-submission-row">
                   <div className="account-submission-info">
-                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
+                    <span className="account-submission-type">ID · {cert.certificateNumber}</span>
                     <strong>{cert.eventName}</strong>
                     <small>
-                      {cert.eventDate ||
-                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
+                      {cert.eventDate} · Issued{' '}
+                      {new Date(cert.issuedAt).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
                     </small>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Link
-                      className="outline-button"
-                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
+                    <button
+                      type="button"
+                      className="solid-button"
+                      onClick={() => setActiveCertificate(cert)}
                     >
-                      Verify
-                    </Link>
+                      <Award size={13} /> View Certificate
+                    </button>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      disabled={downloadingCertId === cert.id}
+                      onClick={() => void handleDownloadCertPdf(cert)}
+                    >
+                      <Download size={13} />
+                      {downloadingCertId === cert.id ? 'Generating…' : 'Download PDF'}
+                    </button>
                     <button
                       type="button"
                       className="outline-button"
                       onClick={() => void handleCopyCertLink(cert)}
                     >
-                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
+                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy Verification Link'}
                     </button>
                   </div>
                 </div>
@@ -712,60 +776,6 @@ export function AccountSection({ user }: AccountSectionProps) {
                     <small>{item.meta}</small>
                   </div>
                   <span className="account-submission-status">{item.status}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </motion.section>
-
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <Award size={18} />
-            <div>
-              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
-              <h2>My Certificates</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            Verified attendance certificates earned from checked-in INNOVANTA events.
-          </p>
-
-          {earnedCertificates.length === 0 ? (
-            <p className="account-empty-note">
-              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
-            </p>
-          ) : (
-            <div className="account-submissions-list">
-              {earnedCertificates.map((cert) => (
-                <div key={cert.id} className="account-submission-row">
-                  <div className="account-submission-info">
-                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
-                    <strong>{cert.eventName}</strong>
-                    <small>
-                      {cert.eventDate ||
-                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
-                    </small>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Link
-                      className="outline-button"
-                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
-                    >
-                      Verify
-                    </Link>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => void handleCopyCertLink(cert)}
-                    >
-                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
-                    </button>
-                  </div>
                 </div>
               ))}
             </div>
@@ -829,60 +839,6 @@ export function AccountSection({ user }: AccountSectionProps) {
           className="account-card"
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="account-card-head">
-            <Award size={18} />
-            <div>
-              <span className="eyebrow">CREDENTIALS ({earnedCertificates.length})</span>
-              <h2>My Certificates</h2>
-            </div>
-          </div>
-          <p className="account-card-copy">
-            Verified attendance certificates earned from checked-in INNOVANTA events.
-          </p>
-
-          {earnedCertificates.length === 0 ? (
-            <p className="account-empty-note">
-              No certificates yet. Check in at an INNOVANTA event to unlock your verifiable credential.
-            </p>
-          ) : (
-            <div className="account-submissions-list">
-              {earnedCertificates.map((cert) => (
-                <div key={cert.id} className="account-submission-row">
-                  <div className="account-submission-info">
-                    <span className="account-submission-type">UID · {cert.ticketCode}</span>
-                    <strong>{cert.eventName}</strong>
-                    <small>
-                      {cert.eventDate ||
-                        (cert.checkedInAt ? new Date(cert.checkedInAt).toLocaleDateString() : '')}
-                    </small>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Link
-                      className="outline-button"
-                      to={`/verify?uid=${encodeURIComponent(cert.ticketCode)}`}
-                    >
-                      Verify
-                    </Link>
-                    <button
-                      type="button"
-                      className="outline-button"
-                      onClick={() => void handleCopyCertLink(cert)}
-                    >
-                      <Copy size={13} /> {copiedCertId === cert.id ? 'Copied' : 'Copy link'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </motion.section>
-
-        <motion.section
-          className="account-card"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
         >
           <div className="account-card-head">
@@ -919,6 +875,42 @@ export function AccountSection({ user }: AccountSectionProps) {
           />
         </motion.section>
       </div>
+      <AnimatePresence>
+        {activeCertificate && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setActiveCertificate(null)}
+          >
+            <motion.div
+              className="event-modal"
+              style={{ width: 'min(860px, 100%)' }}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Participation certificate for ${activeCertificate.eventName}`}
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Close certificate preview"
+                onClick={() => setActiveCertificate(null)}
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+              <CertificateCard
+                certificate={activeCertificate}
+                onDone={() => setActiveCertificate(null)}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   )
 }

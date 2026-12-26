@@ -11,6 +11,61 @@ export type ContentStatus = 'draft' | 'published' | 'archived'
 export type EventRegistrationStatus = 'open' | 'closed' | 'coming_soon' | 'completed'
 export type EventAttendeeStatus = 'confirmed' | 'checked_in' | 'cancelled'
 export type EventPaymentStatus = 'not_required' | 'payment_pending' | 'paid' | 'failed' | 'refunded'
+export type EventCertificateStatus = 'issued' | 'revoked'
+
+export type EventCertificateRecord = {
+  id: string
+  registration_id: string
+  event_id: string
+  attendee_user_id: string | null
+  participant_name: string
+  participant_email: string
+  event_title: string
+  event_date: string
+  certificate_number: string
+  verification_token: string
+  issued_at: string
+  issued_by: string | null
+  status: EventCertificateStatus
+  revoked_at: string | null
+  revoked_by: string | null
+  revoked_reason: string | null
+  reissued_at: string | null
+  reissued_by: string | null
+}
+
+export type AttendeeCertificateSummary = {
+  id: string
+  registration_id: string
+  event_id: string
+  certificate_number: string
+  verification_token: string
+  participant_name: string
+  event_name: string
+  event_date: string
+  issued_at: string
+  status: EventCertificateStatus
+  revoked_at: string | null
+}
+
+export type PublicCertificateVerification = {
+  verification_status: 'VALID' | 'REVOKED' | 'INVALID'
+  certificate_number: string
+  participant_name: string
+  event_name: string
+  event_date: string
+  issued_at: string
+  participation_status: string
+  revoked_at: string | null
+}
+
+export type AdminEventCertificateRecord = AttendeeCertificateSummary & {
+  participant_email: string
+  revoked_reason: string | null
+  reissued_at: string | null
+  ticket_code: string
+  checked_in_at: string | null
+}
 export type ApplicationStatus =
   | 'submitted'
   | 'under_review'
@@ -250,6 +305,38 @@ export interface Database {
           communities?: string[]
           outcomes?: string[]
           updated_at?: string
+        }
+      >
+      event_certificates: Table<
+        EventCertificateRecord,
+        {
+          id?: string
+          registration_id: string
+          event_id: string
+          attendee_user_id?: string | null
+          participant_name: string
+          participant_email: string
+          event_title: string
+          event_date: string
+          certificate_number: string
+          verification_token: string
+          issued_at?: string
+          issued_by?: string | null
+          status?: EventCertificateStatus
+          revoked_at?: string | null
+          revoked_by?: string | null
+          revoked_reason?: string | null
+          reissued_at?: string | null
+          reissued_by?: string | null
+        },
+        {
+          status?: EventCertificateStatus
+          revoked_at?: string | null
+          revoked_by?: string | null
+          revoked_reason?: string | null
+          reissued_at?: string | null
+          reissued_by?: string | null
+          verification_token?: string
         }
       >
       event_registrations: Table<
@@ -740,6 +827,30 @@ export interface Database {
       get_my_event_passes: {
         Args: Record<PropertyKey, never>
         Returns: AttendeeTicketStatus[]
+      }
+      ensure_my_checked_in_certificate: {
+        Args: { p_registration_id: string }
+        Returns: AttendeeCertificateSummary[]
+      }
+      get_my_event_certificates: {
+        Args: Record<PropertyKey, never>
+        Returns: AttendeeCertificateSummary[]
+      }
+      verify_public_certificate: {
+        Args: { p_token: string }
+        Returns: PublicCertificateVerification[]
+      }
+      admin_list_event_certificates: {
+        Args: Record<PropertyKey, never>
+        Returns: AdminEventCertificateRecord[]
+      }
+      revoke_event_certificate: {
+        Args: { p_certificate_id: string; p_reason: string }
+        Returns: EventCertificateRecord
+      }
+      reissue_event_certificate: {
+        Args: { p_certificate_id: string; p_reason?: string | null }
+        Returns: EventCertificateRecord
       }
     }
     Enums: {

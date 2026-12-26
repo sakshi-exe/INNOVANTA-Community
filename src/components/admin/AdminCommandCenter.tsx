@@ -23,7 +23,9 @@ import {
   RefreshCw,
   Rocket,
   RotateCcw,
+  Search,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Users,
@@ -189,7 +191,15 @@ import {
 import { sanitizeHttpUrl } from '../../lib/formSecurity'
 import { useAuth } from '../../auth/AuthProvider'
 import { resolveAdminAccess } from '../../auth/identity'
+import {
+  adminListEventCertificates,
+  buildCertificateVerificationUrl,
+  reissueEventCertificate,
+  revokeEventCertificate,
+  type AdminParticipantCertificate,
+} from '../../lib/certificates'
 import { BrandLogo } from '../BrandLogo'
+import { CertificateCard } from '../CertificateCard'
 import { CheckInDesk } from '../CheckInDesk'
 import './admin.css'
 
@@ -198,6 +208,7 @@ type StudioTab =
   | 'notices'
   | 'events'
   | 'checkin'
+  | 'certificates'
   | 'projects'
   | 'teams'
   | 'opportunities'
@@ -209,6 +220,7 @@ const STUDIO_TABS: { id: StudioTab; label: string; group: 'ops' | 'system'; icon
   { id: 'notices', label: 'Notices', group: 'ops', icon: Megaphone },
   { id: 'events', label: 'Events', group: 'ops', icon: CalendarDays },
   { id: 'checkin', label: 'Check-In', group: 'ops', icon: QrCode },
+  { id: 'certificates', label: 'Certificates', group: 'ops', icon: Award },
   { id: 'projects', label: 'Projects', group: 'ops', icon: FolderGit2 },
   { id: 'teams', label: 'Teams', group: 'ops', icon: Users },
   { id: 'opportunities', label: 'Opportunities', group: 'ops', icon: Briefcase },
@@ -368,6 +380,13 @@ export function AdminCommandCenter() {
   const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>(loadAuditLog)
   const [auditAreaFilter, setAuditAreaFilter] = useState<'All' | AdminAuditEntry['area']>('All')
   const [auditActorFilter, setAuditActorFilter] = useState<string>('All')
+  const [adminCertificates, setAdminCertificates] = useState<AdminParticipantCertificate[]>([])
+  const [certificatesLoading, setCertificatesLoading] = useState(false)
+  const [certificatesError, setCertificatesError] = useState('')
+  const [certSearch, setCertSearch] = useState('')
+  const [certStatusFilter, setCertStatusFilter] = useState<'all' | 'issued' | 'revoked'>('all')
+  const [certBusyId, setCertBusyId] = useState<string | null>(null)
+  const [previewCertificate, setPreviewCertificate] = useState<AdminParticipantCertificate | null>(null)
   const [auditNowMs, setAuditNowMs] = useState<number>(() => Date.now())
   const [eventOpsMap, setEventOpsMap] = useState<Record<string, EventOpsData>>(loadEventOpsMap)
   const [budgetEventId, setBudgetEventId] = useState<string>(upcoming[0]?.id ?? '')
@@ -773,6 +792,36 @@ export function AdminCommandCenter() {
       active = false
       window.removeEventListener('focus', handleFocus)
       window.clearInterval(intervalId)
+    }
+  }, [supabaseReady, isSuperAdmin, tab])
+
+  useEffect(() => {
+    if (!supabaseReady || !isSuperAdmin || (tab !== 'certificates' && tab !== 'checkin')) return
+    let active = true
+    if (tab === 'certificates') {
+      setCertificatesLoading(true)
+      setCertificatesError('')
+    }
+    void adminListEventCertificates()
+      .then((rows) => {
+        if (!active) return
+        setAdminCertificates(rows)
+        setCertificatesError('')
+      })
+      .catch((caught: unknown) => {
+        if (active && tab === 'certificates') {
+          setCertificatesError(
+            caught instanceof Error ? caught.message : 'Certificates could not be loaded.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active && tab === 'certificates') {
+          setCertificatesLoading(false)
+        }
+      })
+    return () => {
+      active = false
     }
   }, [supabaseReady, isSuperAdmin, tab])
 
@@ -1386,6 +1435,66 @@ export function AdminCommandCenter() {
     return updated
   }
 
+  const refreshCertificatesList = async () => {
+    if (!supabaseReady) return
+    setCertificatesLoading(true)
+    setCertificatesError('')
+    try {
+      const rows = await adminListEventCertificates()
+      setAdminCertificates(rows)
+    } catch (caught) {
+      setCertificatesError(
+        caught instanceof Error ? caught.message : 'Certificates could not be refreshed.',
+      )
+    } finally {
+      setCertificatesLoading(false)
+    }
+  }
+
+  const handleRevokeCertificate = async (cert: AdminParticipantCertificate) => {
+    const reason = window.prompt(
+      `Enter revocation reason for ${cert.participantName} (${cert.certificateNumber}):`,
+      'Attendance mismatch or duplicate adjustment',
+    )
+    if (reason === null) return
+    setCertBusyId(cert.id)
+    try {
+      await revokeEventCertificate(cert.id, reason)
+      await refreshCertificatesList()
+      notify(
+        `Revoked certificate ${cert.certificateNumber}`,
+        'Check-In',
+        `Revoked certificate ${cert.certificateNumber} for ${cert.participantName} (${reason.trim()})`,
+      )
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Certificate could not be revoked.')
+    } finally {
+      setCertBusyId(null)
+    }
+  }
+
+  const handleReissueCertificate = async (cert: AdminParticipantCertificate) => {
+    const reason = window.prompt(
+      `Confirm reissuing ${cert.certificateNumber} for ${cert.participantName}? This rotates its verification token. Optional reason:`,
+      'Token rotated & reissued by admin',
+    )
+    if (reason === null) return
+    setCertBusyId(cert.id)
+    try {
+      await reissueEventCertificate(cert.id, reason)
+      await refreshCertificatesList()
+      notify(
+        `Reissued certificate ${cert.certificateNumber}`,
+        'Check-In',
+        `Reissued certificate ${cert.certificateNumber} for ${cert.participantName}${reason.trim() ? ` (${reason.trim()})` : ''}`,
+      )
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : 'Certificate could not be reissued.')
+    } finally {
+      setCertBusyId(null)
+    }
+  }
+
   const handleCheckInByCode = async (code: string): Promise<Attendee> => {
     if (supabaseReady) {
       const record = await checkInEventAttendee(code.trim())
@@ -1942,7 +2051,7 @@ export function AdminCommandCenter() {
 
   const allowedTabs = STUDIO_TABS.filter((t) => {
     if (isSuperAdmin) return true
-    if (t.id === 'events' || t.id === 'checkin') return canManageEvents
+    if (t.id === 'events' || t.id === 'checkin' || t.id === 'certificates') return canManageEvents
     if (t.id === 'projects') return canManageProjects
     if (t.id === 'teams') return true
     return false
@@ -3271,10 +3380,13 @@ export function AdminCommandCenter() {
                             type="button"
                             className="outline-button"
                             onClick={() => {
-                              const url = `${window.location.origin}/verify?uid=${encodeURIComponent(att.ticketCode)}`
+                              const matchedCert = adminCertificates.find((c) => c.registrationId === att.id)
+                              const url = matchedCert
+                                ? buildCertificateVerificationUrl(matchedCert.verificationToken)
+                                : `${window.location.origin}/verify?uid=${encodeURIComponent(att.ticketCode)}`
                               void navigator.clipboard
                                 .writeText(url)
-                                .then(() => notify(`Copied certificate link for ${att.name}`, 'Check-In', `Issued certificate link: ${att.name}`))
+                                .then(() => notify(`Copied certificate link for ${att.name}`, 'Check-In', `Copied certificate link: ${att.name}`))
                                 .catch(() => setToast(url))
                             }}
                           >
@@ -3321,6 +3433,176 @@ export function AdminCommandCenter() {
                 onReviewPayment={handleReviewPayment}
                 onAddAttendee={handleAddAttendee}
               />
+            </>
+          )}
+
+          {tab === 'certificates' && (
+            <>
+              <div className="admin-page-heading">
+                <div>
+                  <span className="eyebrow">PARTICIPATION CREDENTIALS</span>
+                  <h1>Certificate Management</h1>
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {supabaseReady && (
+                    <button
+                      type="button"
+                      className="outline-button"
+                      disabled={certificatesLoading}
+                      onClick={() => void refreshCertificatesList()}
+                    >
+                      <RefreshCw size={15} /> {certificatesLoading ? 'Refreshing…' : 'Refresh Certificates'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {certificatesError && (
+                <p className="registration-error" role="alert" style={{ marginBottom: 12 }}>
+                  {certificatesError}
+                </p>
+              )}
+
+              <div className="studio-panel">
+                <div className="admin-page-heading" style={{ marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 220 }}>
+                    <Search size={15} />
+                    <input
+                      value={certSearch}
+                      onChange={(e) => setCertSearch(e.target.value)}
+                      placeholder="Search by attendee, email, event, or INV-CERT-..."
+                      style={{ flex: 1, minWidth: 0 }}
+                    />
+                  </div>
+                  <div className="filter-row">
+                    {(
+                      [
+                        ['all', `All (${adminCertificates.length})`],
+                        ['issued', `Issued (${adminCertificates.filter((c) => c.status === 'issued').length})`],
+                        ['revoked', `Revoked (${adminCertificates.filter((c) => c.status === 'revoked').length})`],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={certStatusFilter === key ? 'active' : ''}
+                        onClick={() => setCertStatusFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="studio-item-list">
+                  {adminCertificates
+                    .filter((cert) => {
+                      if (certStatusFilter !== 'all' && cert.status !== certStatusFilter) return false
+                      const q = certSearch.trim().toLowerCase()
+                      if (!q) return true
+                      return (
+                        cert.participantName.toLowerCase().includes(q) ||
+                        cert.participantEmail.toLowerCase().includes(q) ||
+                        cert.eventName.toLowerCase().includes(q) ||
+                        cert.certificateNumber.toLowerCase().includes(q)
+                      )
+                    })
+                    .map((cert) => (
+                      <div key={cert.id} className="studio-item-row">
+                        <div>
+                          <strong>
+                            {cert.participantName}{' '}
+                            <span className="ticket-pill">{cert.certificateNumber}</span>
+                            <span className="ticket-pill">
+                              {cert.status === 'revoked' ? 'Revoked' : 'Valid / Issued'}
+                            </span>
+                          </strong>
+                          <small style={{ display: 'block', marginTop: 4 }}>
+                            Email: {cert.participantEmail} · Event: {cert.eventName} ({cert.eventDate})
+                          </small>
+                          <small style={{ display: 'block', marginTop: 2 }}>
+                            Issued: {new Date(cert.issuedAt).toLocaleString()}
+                            {cert.revokedAt ? ` · Revoked: ${new Date(cert.revokedAt).toLocaleString()}` : ''}
+                            {cert.revokedReason ? ` · Reason: ${cert.revokedReason}` : ''}
+                            {cert.reissuedAt ? ` · Reissued: ${new Date(cert.reissuedAt).toLocaleString()}` : ''}
+                          </small>
+                        </div>
+                        <div className="studio-item-actions">
+                          <button
+                            type="button"
+                            className="solid-button"
+                            onClick={() => setPreviewCertificate(cert)}
+                          >
+                            <Award size={14} /> Preview / PDF
+                          </button>
+                          <button
+                            type="button"
+                            className="outline-button"
+                            onClick={() => {
+                              const url = buildCertificateVerificationUrl(cert.verificationToken)
+                              void navigator.clipboard
+                                .writeText(url)
+                                .then(() => setToast(`Copied verification link for ${cert.certificateNumber}`))
+                                .catch(() => setToast(url))
+                            }}
+                          >
+                            <Copy size={14} /> Copy Verify Link
+                          </button>
+                          {cert.status === 'issued' ? (
+                            <button
+                              type="button"
+                              className="outline-button"
+                              disabled={certBusyId === cert.id}
+                              onClick={() => void handleRevokeCertificate(cert)}
+                            >
+                              <ShieldAlert size={14} /> Revoke
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="outline-button"
+                              disabled={certBusyId === cert.id}
+                              onClick={() => void handleReissueCertificate(cert)}
+                            >
+                              <RotateCcw size={14} /> Reissue
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  {adminCertificates.length === 0 && !certificatesLoading && (
+                    <p style={{ margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }}>
+                      No certificates issued yet. Certificates generate automatically when attendees check in.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {previewCertificate && (
+                <div className="modal-backdrop" onClick={() => setPreviewCertificate(null)}>
+                  <div
+                    className="event-modal"
+                    style={{ width: 'min(860px, 100%)' }}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`Certificate preview for ${previewCertificate.participantName}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className="modal-close"
+                      aria-label="Close certificate preview"
+                      onClick={() => setPreviewCertificate(null)}
+                    >
+                      <X size={16} strokeWidth={1.5} />
+                    </button>
+                    <CertificateCard
+                      certificate={previewCertificate}
+                      onDone={() => setPreviewCertificate(null)}
+                    />
+                  </div>
+                </div>
+              )}
             </>
           )}
 
