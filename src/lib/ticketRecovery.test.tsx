@@ -1,5 +1,7 @@
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isAttendeeTicketActive, ticketStatusToAttendee } from '../data/attendees'
+import { DigitalPassCard } from '../components/DigitalPassCard'
 import type { AttendeeTicketStatus, EventRegistrationRecord } from './database.types'
 import {
   checkInEventAttendee,
@@ -366,5 +368,94 @@ describe('Ticket persistence, recovery & admin approval sync lifecycle', () => {
 
     clearTicketRecoveryRefs()
     expect(loadTicketRecoveryRefs('auth-user-2')).toHaveLength(0)
+  })
+
+  it('renders AFTER HOURS collectible pass theme and strictly gates active QR rendering', () => {
+    const activeHtml = renderToStaticMarkup(
+      <DigitalPassCard
+        attendee={{
+          id: regId,
+          eventId,
+          eventName: 'AFTER HOURS',
+          eventDate: '10 January 2027',
+          eventTime: '7:00 PM',
+          eventVenue: 'Turf Arena, Nagpur',
+          ticketCode,
+          ticketActive: true,
+          name: 'Sakshi Rakhade',
+          email: 'sakshi@sbjit.edu.in',
+          registeredAt: '2026-12-26T12:00:00Z',
+          status: 'CONFIRMED',
+          paymentStatus: 'paid',
+          amountPaise: 100,
+          upiTransactionRef: '12345678901',
+        }}
+        onDone={() => {}}
+      />,
+    )
+    expect(activeHtml).toContain('is-after-hours')
+    expect(activeHtml).toContain('INNOVANTA PRESENTS')
+    expect(activeHtml).toContain('AFTER HOURS')
+    expect(activeHtml).toContain('Get Together')
+    expect(activeHtml).toContain('Real Conversations')
+    expect(activeHtml).toContain('MANIFEST')
+    expect(activeHtml).toContain('SCAN FOR ENTRY')
+    expect(activeHtml).toContain('10 January 2027 · 7:00 PM')
+    expect(activeHtml).toContain('Turf Arena, Nagpur')
+    expect(activeHtml).toContain('12345678901')
+    expect(activeHtml).toContain('Scannable QR code for ticket ' + ticketCode)
+    expect(activeHtml).toContain('Copy Ticket ID')
+    expect(activeHtml).toContain('Print pass')
+
+    const pendingHtml = renderToStaticMarkup(
+      <DigitalPassCard
+        attendee={{
+          id: regId,
+          eventId,
+          eventName: 'AFTER HOURS',
+          eventDate: 'TBA',
+          eventVenue: 'TBA',
+          ticketCode,
+          ticketActive: false,
+          name: 'S***',
+          email: 's***@sbjit.edu.in',
+          registeredAt: '2026-12-26T12:00:00Z',
+          status: 'CONFIRMED',
+          paymentStatus: 'payment_pending',
+          amountPaise: 100,
+          upiTransactionRef: '12345678901',
+        }}
+        onRefreshStatus={() => {}}
+      />,
+    )
+    expect(pendingHtml).toContain('Payment Pending')
+    expect(pendingHtml).toContain('QR Locked')
+    expect(pendingHtml).toContain('Refresh status')
+    expect(pendingHtml).not.toContain('Scannable QR code for ticket')
+    expect(pendingHtml).not.toContain('Print pass')
+
+    const otherEventHtml = renderToStaticMarkup(
+      <DigitalPassCard
+        attendee={{
+          id: freeRegId,
+          eventId: freeEventId,
+          eventName: 'Brew &amp; Build',
+          eventDate: '18 October 2026',
+          eventVenue: 'Ofis India, Nagpur',
+          ticketCode: freeTicketCode,
+          ticketActive: true,
+          name: 'Diya Kulkarni',
+          email: 'diya@example.com',
+          registeredAt: '2026-12-26T11:00:00Z',
+          status: 'CONFIRMED',
+          paymentStatus: 'not_required',
+        }}
+      />,
+    )
+    expect(otherEventHtml).toContain('is-editorial')
+    expect(otherEventHtml).not.toContain('is-after-hours')
+    expect(otherEventHtml).not.toContain('Get Together')
+    expect(otherEventHtml).toContain('Complimentary Pass')
+    expect(otherEventHtml).toContain('Scannable QR code for ticket ' + freeTicketCode)
   })
 })

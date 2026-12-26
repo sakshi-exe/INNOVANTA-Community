@@ -1,0 +1,522 @@
+/* Collectible Entry Pass — AFTER HOURS Turf & Editorial Ticket System */
+
+.digital-pass-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.digital-pass.digital-pass-collectible {
+  position: relative;
+  overflow: hidden;
+  padding: 18px;
+  border-radius: 20px;
+  border: 1px solid rgba(246, 238, 224, 0.28);
+  color: #241c17;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    0 24px 48px -20px rgba(10, 22, 10, 0.55),
+    0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+/* After Hours deep forest turf theme (inspired by the event poster) */
+.digital-pass-collectible.is-after-hours {
+  --pass-frame-top: #23421f;
+  --pass-frame-bottom: #142812;
+  --pass-paper: #f7efe0;
+  --pass-paper-stub: #efe4cf;
+  --pass-ink: #221a15;
+  --pass-ink-soft: #5f4e3f;
+  --pass-accent: #eab638;
+  --pass-accent-ink: #1e1711;
+  --pass-border: rgba(34, 26, 21, 0.16);
+  background:
+    radial-gradient(ellipse at 14% 10%, rgba(124, 178, 72, 0.28) 0%, transparent 48%),
+    radial-gradient(ellipse at 88% 84%, rgba(234, 182, 56, 0.16) 0%, transparent 46%),
+    linear-gradient(155deg, var(--pass-frame-top) 0%, #1a3317 52%, var(--pass-frame-bottom) 100%);
+}
+
+/* Reusable editorial theme for other INNOVANTA events */
+.digital-pass-collectible.is-editorial {
+  --pass-frame-top: #32241c;
+  --pass-frame-bottom: #1e1611;
+  --pass-paper: #faf4e8;
+  --pass-paper-stub: #f2e8d6;
+  --pass-ink: #241b15;
+  --pass-ink-soft: #645141;
+  --pass-accent: #d9a34e;
+  --pass-accent-ink: #1f1711;
+  --pass-border: rgba(36, 27, 21, 0.15);
+  background:
+    radial-gradient(ellipse at 18% 12%, rgba(217, 163, 78, 0.22) 0%, transparent 50%),
+    radial-gradient(ellipse at 86% 88%, rgba(185, 155, 232, 0.16) 0%, transparent 48%),
+    linear-gradient(155deg, var(--pass-frame-top) 0%, #261b15 55%, var(--pass-frame-bottom) 100%);
+}
+
+.digital-pass-turf-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.36;
+  background-image: radial-gradient(rgba(255, 248, 230, 0.18) 0.75px, transparent 0.75px);
+  background-size: 9px 9px;
+}
+
+.digital-pass-chalk-line {
+  position: absolute;
+  top: -24px;
+  right: 48px;
+  width: 10px;
+  height: 180px;
+  background: rgba(250, 244, 232, 0.26);
+  transform: rotate(-34deg);
+  filter: blur(0.6px);
+  pointer-events: none;
+}
+
+/* Inner Cream Ticket Card */
+.pass-ticket-card {
+  position: relative;
+  z-index: 1;
+  background: var(--pass-paper);
+  color: var(--pass-ink);
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 12px 26px -14px rgba(0, 0, 0, 0.45);
+  overflow: visible;
+}
+
+/* Top Brand & Status Bar inside the Cream Ticket */
+.pass-ticket-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 20px 10px;
+  border-bottom: 1px solid var(--pass-border);
+  flex-wrap: wrap;
+}
+
+.pass-presents-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 10.5px/1 var(--mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--pass-ink);
+}
+
+.pass-presents-rule {
+  width: 16px;
+  height: 1px;
+  background: rgba(34, 26, 21, 0.35);
+}
+
+.pass-collectible-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font: 600 10.5px/1 var(--mono);
+  letter-spacing: 0.04em;
+  border: 1px solid transparent;
+}
+
+.pass-collectible-status.is-verified {
+  background: #e2f1e1;
+  border-color: #6b9e67;
+  color: #194717;
+}
+
+.pass-collectible-status.is-pending {
+  background: #fbf0d3;
+  border-color: #cfa032;
+  color: #694b09;
+}
+
+.pass-collectible-status.is-revoked {
+  background: #fae2df;
+  border-color: #cf6b60;
+  color: #7c241c;
+}
+
+/* Main Hero Headline + Mustard Stamp */
+.pass-hero-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px 14px;
+}
+
+.pass-hero-copy {
+  min-width: 0;
+}
+
+.pass-title-row {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.pass-bolt-doodle {
+  flex-shrink: 0;
+  margin-top: 2px;
+  transform: rotate(-10deg);
+}
+
+.pass-hero-title {
+  margin: 0;
+  font: 800 clamp(28px, 6vw, 40px)/0.94 var(--display);
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  color: var(--pass-ink);
+  overflow-wrap: anywhere;
+}
+
+.pass-tagline-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.pass-speech-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(34, 26, 21, 0.48);
+  background: rgba(255, 255, 255, 0.46);
+  font: 600 11.5px/1.2 var(--serif);
+  font-style: italic;
+  color: var(--pass-ink);
+}
+
+.pass-sparkle-svg {
+  flex-shrink: 0;
+  color: var(--pass-ink-soft);
+}
+
+/* Mustard Yellow Circular Stamp */
+.pass-mustard-stamp {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: var(--pass-accent);
+  color: var(--pass-accent-ink);
+  border: 2px solid #1f1711;
+  box-shadow:
+    inset 0 0 0 3px var(--pass-accent),
+    inset 0 0 0 4.5px rgba(31, 23, 17, 0.3),
+    0 8px 18px -8px rgba(31, 23, 17, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transform: rotate(-7deg);
+  padding: 8px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.pass-mustard-stamp strong {
+  font: 800 10.5px/1.1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--pass-accent-ink);
+}
+
+.pass-mustard-swoosh {
+  margin-top: 4px;
+}
+
+/* Ticket Body Info Grid */
+.pass-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  padding: 4px 20px 18px;
+}
+
+.pass-info-cell {
+  min-width: 0;
+}
+
+.pass-info-cell.is-full {
+  grid-column: 1 / -1;
+}
+
+.pass-collectible-label {
+  display: block;
+  font: 500 10px/1.2 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pass-ink-soft);
+  margin-bottom: 3px;
+}
+
+.pass-collectible-value {
+  display: block;
+  font: 700 14.5px/1.3 var(--heading);
+  color: var(--pass-ink);
+  overflow-wrap: anywhere;
+}
+
+.pass-collectible-sub {
+  display: block;
+  margin-top: 2px;
+  font: 400 11.5px/1.35 var(--mono);
+  color: var(--pass-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.pass-collectible-ticket-id {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(34, 26, 21, 0.06);
+  border: 1px solid rgba(34, 26, 21, 0.12);
+  font: 600 12.5px/1.35 var(--mono);
+  color: #4f3412;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.pass-event-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 4px;
+  font: 500 11.5px/1.4 var(--mono);
+  color: var(--pass-ink);
+}
+
+.pass-event-schedule-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pass-collectible-notice {
+  margin: 0 20px 16px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid #cfa032;
+  background: #fbf0d3;
+  color: #493409;
+  font: 500 12px/1.5 var(--heading);
+}
+
+.pass-collectible-notice.is-revoked {
+  border-color: #cf6b60;
+  background: #fae2df;
+  color: #6b1f18;
+}
+
+/* Perforated Divider with Semi-Circular Cutout Notches */
+.pass-perforation {
+  position: relative;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+}
+
+.pass-perforation::before,
+.pass-perforation::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #193116;
+  transform: translateY(-50%);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.digital-pass-collectible.is-editorial .pass-perforation::before,
+.digital-pass-collectible.is-editorial .pass-perforation::after {
+  background: #241914;
+}
+
+.pass-perforation::before {
+  left: -11px;
+}
+
+.pass-perforation::after {
+  right: -11px;
+}
+
+.pass-perforation-line {
+  width: 100%;
+  border-top: 2px dashed rgba(34, 26, 21, 0.25);
+}
+
+/* Bottom QR Entry Stub (Dedicated Cream Section) */
+.pass-qr-stub {
+  background: var(--pass-paper-stub);
+  border-radius: 0 0 14px 14px;
+  padding: 16px 20px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pass-qr-stub-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pass-scan-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 12px/1.2 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--pass-ink);
+}
+
+.pass-scan-caption {
+  margin: 0;
+  font: 500 12px/1.45 var(--heading);
+  color: var(--pass-ink-soft);
+}
+
+.pass-verified-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(34, 71, 30, 0.1);
+  color: #1c4719;
+  font: 600 11px/1.2 var(--mono);
+}
+
+.pass-qr-frame {
+  flex-shrink: 0;
+  padding: 9px;
+  background: #ffffff;
+  border-radius: 12px;
+  border: 2px solid #221a15;
+  box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.3);
+  display: grid;
+  place-items: center;
+}
+
+.pass-qr-stub-locked {
+  flex-shrink: 0;
+  width: 136px;
+  min-height: 136px;
+  padding: 14px 10px;
+  border-radius: 12px;
+  border: 2px dashed rgba(34, 26, 21, 0.32);
+  background: rgba(255, 255, 255, 0.55);
+  color: #6b4c0b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.pass-qr-stub-locked.is-revoked {
+  color: #7c241c;
+  border-color: rgba(124, 36, 28, 0.38);
+}
+
+.pass-qr-stub-locked span {
+  font: 700 12px/1.2 var(--heading);
+  color: var(--pass-ink);
+}
+
+.pass-qr-stub-locked small {
+  font: 500 10px/1.3 var(--mono);
+  color: var(--pass-ink-soft);
+}
+
+/* Mobile Responsive Adjustments */
+@media (max-width: 520px) {
+  .digital-pass.digital-pass-collectible {
+    padding: 12px;
+    border-radius: 16px;
+  }
+
+  .pass-ticket-top,
+  .pass-hero-stage,
+  .pass-info-grid,
+  .pass-qr-stub {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .pass-hero-stage {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .pass-mustard-stamp {
+    width: 78px;
+    height: 78px;
+    justify-self: end;
+    margin-top: -6px;
+  }
+
+  .pass-mustard-stamp strong {
+    font-size: 9.5px;
+  }
+
+  .pass-info-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pass-collectible-notice {
+    margin-left: 14px;
+    margin-right: 14px;
+  }
+
+  .pass-qr-stub {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .pass-qr-stub-copy {
+    align-items: center;
+  }
+}
+
+@media print {
+  .digital-pass-collectible,
+  .digital-pass-collectible *,
+  .digital-pass-collectible *::before,
+  .digital-pass-collectible *::after {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .digital-pass-collectible {
+    box-shadow: none !important;
+  }
+
+  .pass-actions {
+    display: none !important;
+  }
+}

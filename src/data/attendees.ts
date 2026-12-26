@@ -15,6 +15,7 @@ export interface Attendee {
   eventId: string
   eventName: string
   eventDate: string
+  eventTime?: string
   eventVenue: string
   name: string
   email: string
@@ -35,6 +36,7 @@ export interface AttendeeEvent {
   id: string
   name: string
   date: string
+  time?: string
   venue: string
 }
 
@@ -74,6 +76,7 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
     eventId: row.event_id,
     eventName: event?.name ?? 'Event details unavailable',
     eventDate: event?.date ?? '',
+    ...(event?.time ? { eventTime: event.time } : {}),
     eventVenue: event?.venue ?? '',
     name: row.attendee_name,
     email: row.attendee_email,

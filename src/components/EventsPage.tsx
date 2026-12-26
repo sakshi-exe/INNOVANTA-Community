@@ -346,15 +346,31 @@ export function EventsPage({
 
   const userIdRef = useRef<string | null>(null)
 
+  const upcomingRef = useRef(upcoming)
+  useEffect(() => {
+    upcomingRef.current = upcoming
+  }, [upcoming])
+
   const applyRecoveredAttendees = useCallback((recovered: Attendee[]) => {
     if (recovered.length === 0) return
-    const byId = new Map(recovered.map((item) => [item.id, item]))
-    const byTicket = new Map(recovered.map((item) => [item.ticketCode.toLowerCase(), item]))
+    const enriched = recovered.map((item) => {
+      const ev = upcomingRef.current.find((u) => u.id === item.eventId)
+      if (!ev) return item
+      return {
+        ...item,
+        eventName: item.eventName || ev.name,
+        eventDate: item.eventDate || ev.date,
+        eventTime: item.eventTime || ev.time,
+        eventVenue: item.eventVenue || ev.venue,
+      }
+    })
+    const byId = new Map(enriched.map((item) => [item.id, item]))
+    const byTicket = new Map(enriched.map((item) => [item.ticketCode.toLowerCase(), item]))
     const findMatch = (id?: string, ticketCode?: string) =>
       (id ? byId.get(id) : undefined) ??
       (ticketCode ? byTicket.get(ticketCode.toLowerCase()) : undefined)
 
-    setAttendees((prev) => mergeRecoveredAttendees(prev, recovered))
+    setAttendees((prev) => mergeRecoveredAttendees(prev, enriched))
     setIssuedPass((current) => {
       if (!current) return current
       return findMatch(current.id, current.ticketCode) ?? current
@@ -549,7 +565,11 @@ export function EventsPage({
           fallbackEmail: cleanEmail,
           catalogFeePaise: selectedEvent.entryFeePaise ?? 0,
         })
-        const resolvedAttendee = outcome.kind === 'upi_payment' ? outcome.attendee : outcome.pass
+        const resolvedBase = outcome.kind === 'upi_payment' ? outcome.attendee : outcome.pass
+        const resolvedAttendee: Attendee = {
+          ...resolvedBase,
+          ...(selectedEvent.time ? { eventTime: selectedEvent.time } : {}),
+        }
         saveTicketRecoveryRef({
           registrationId: resolvedAttendee.id,
           eventId: selectedEvent.id,
@@ -630,12 +650,19 @@ export function EventsPage({
         id: record.id,
         name: record.name,
         date: record.date_label,
+        time: record.start_time,
         venue: record.venue,
       }
     }
     const event = [...upcoming, ...past].find((item) => item.id === eventId)
     return event
-      ? { id: event.id, name: event.name, date: event.date, venue: event.venue }
+      ? {
+          id: event.id,
+          name: event.name,
+          date: event.date,
+          ...('time' in event && event.time ? { time: event.time } : {}),
+          venue: event.venue,
+        }
       : undefined
   }
 
