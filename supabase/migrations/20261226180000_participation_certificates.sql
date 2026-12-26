@@ -82,6 +82,7 @@ declare
   ev_name text;
   ev_date text;
   matched_user_id uuid;
+  valid_issuer_id uuid;
   cert_record public.event_certificates%rowtype;
   generated_number text;
   generated_token text;
@@ -146,6 +147,12 @@ begin
     upper(encode(extensions.gen_random_bytes(5), 'hex'));
   generated_token := encode(extensions.gen_random_bytes(24), 'hex');
 
+  select p.id
+  into valid_issuer_id
+  from public.profiles p
+  where p.id = coalesce(p_issued_by, reg_record.checked_in_by)
+  limit 1;
+
   insert into public.event_certificates (
     registration_id,
     event_id,
@@ -170,7 +177,7 @@ begin
     generated_number,
     generated_token,
     coalesce(reg_record.checked_in_at, now()),
-    coalesce(p_issued_by, reg_record.checked_in_by),
+    valid_issuer_id,
     'issued'
   )
   on conflict (registration_id) do nothing
@@ -334,6 +341,12 @@ as $$
   join public.event_registrations r on r.id = c.registration_id
   left join public.events e on e.id = c.event_id
   where r.status is not distinct from 'checked_in'::public.event_attendee_status
+    and r.checked_in_at is not null
+    and r.ticket_active is true
+    and (
+      r.payment_status is not distinct from 'not_required'::public.event_payment_status
+      or r.payment_status is not distinct from 'paid'::public.event_payment_status
+    )
     and (
       (c.attendee_user_id is not null and c.attendee_user_id = (select auth.uid()))
       or exists (
@@ -441,6 +454,12 @@ as $$
   left join public.event_certificates c on c.registration_id = r.id
   where r.ticket_code = p_uid
     and r.status is not distinct from 'checked_in'::public.event_attendee_status
+    and r.checked_in_at is not null
+    and r.ticket_active is true
+    and (
+      r.payment_status is not distinct from 'not_required'::public.event_payment_status
+      or r.payment_status is not distinct from 'paid'::public.event_payment_status
+    )
     and (c.id is null or c.status = 'issued')
   limit 1;
 $$;

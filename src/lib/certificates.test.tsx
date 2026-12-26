@@ -228,7 +228,16 @@ describe('INNOVANTA Digital Participation Certificate System', () => {
     expect(migrationCertSql).toContain('extensions.gen_random_bytes(24)')
     expect(migrationCertSql).toContain('after update of status on public.event_registrations')
     expect(migrationCertSql).toContain("new.status is not distinct from 'checked_in'")
+    expect(migrationCertSql).toContain("old.status is distinct from 'checked_in'")
+    expect(migrationCertSql).toContain('new.checked_in_at is not null')
     expect(migrationCertSql).toContain('new.ticket_active is true')
+    expect(migrationCertSql).toContain(
+      "new.payment_status is not distinct from 'not_required'::public.event_payment_status",
+    )
+    expect(migrationCertSql).toContain(
+      "new.payment_status is not distinct from 'paid'::public.event_payment_status",
+    )
+    expect(migrationCertSql).toContain('on conflict (registration_id) do nothing')
     expect(migrationCertSql).toContain(
       'revoke all on function public.issue_certificate_for_checked_in_registration(uuid, uuid) from public, anon, authenticated',
     )
@@ -241,5 +250,146 @@ describe('INNOVANTA Digital Participation Certificate System', () => {
     expect(migrationCertSql).toContain('set search_path = \'\'')
     expect(migrationCertSql).toContain('enable row level security')
     expect(migrationCertSql).toContain('grant select on table public.event_certificates to authenticated')
+  })
+
+  it('enforces exact trigger, unpaid, inactive, idempotent repeat check-in, and backfill rules', () => {
+    const triggerStart = migrationCertSql.indexOf('create or replace function public.trigger_issue_certificate_on_checkin()')
+    const triggerEnd = migrationCertSql.indexOf('create or replace function public.ensure_my_checked_in_certificate')
+    const triggerSql = migrationCertSql.slice(triggerStart, triggerEnd)
+
+    // 1. Trigger must only fire on transition into checked_in (NEW = checked_in, OLD != checked_in)
+    expect(triggerSql).toContain("new.status is not distinct from 'checked_in'::public.event_attendee_status")
+    expect(triggerSql).toContain("old.status is distinct from 'checked_in'::public.event_attendee_status")
+    expect(triggerSql).not.toContain("new.status is distinct from 'checked_in'")
+    expect(triggerSql).toContain('new.checked_in_at is not null')
+    expect(triggerSql).toContain('new.ticket_active is true')
+    expect(triggerSql).toContain("new.payment_status is not distinct from 'paid'::public.event_payment_status")
+    expect(triggerSql).toContain("new.payment_status is not distinct from 'not_required'::public.event_payment_status")
+
+    // Exact predicate mirror of trigger_issue_certificate_on_checkin + backfill DO block
+    type RegRow = {
+      id: string
+      status: string
+      checkedInAt: string | null
+      checkedInBy: string | null
+      ticketActive: boolean
+      paymentStatus: string | null
+    }
+    const ledger = new Map<string, { id: string; registrationId: string }>()
+
+    const issueIdempotent = (row: RegRow) => {
+      if (
+        row.status !== 'checked_in' ||
+        !row.checkedInAt ||
+        row.ticketActive !== true ||
+        (row.paymentStatus !== 'paid' && row.paymentStatus !== 'not_required')
+      ) {
+        return null
+      }
+      const existing = ledger.get(row.id)
+      if (existing) return existing
+      const created = { id: `cert-${row.id}`, registrationId: row.id }
+      ledger.set(row.id, created)
+      return created
+    }
+
+    const simulateCheckInUpdate = (oldRow: RegRow, newRow: RegRow) => {
+      if (
+        newRow.status === 'checked_in' &&
+        oldRow.status !== 'checked_in' &&
+        newRow.checkedInAt !== null &&
+        newRow.ticketActive === true &&
+        (newRow.paymentStatus === 'paid' || newRow.paymentStatus === 'not_required')
+      ) {
+        return issueIdempotent(newRow)
+      }
+      return null
+    }
+
+    // Eligible paid check-in -> issues exactly 1 certificate
+    const paidBefore: RegRow = {
+      id: 'reg-paid',
+      status: 'confirmed',
+      checkedInAt: null,
+      checkedInBy: null,
+      ticketActive: true,
+      paymentStatus: 'paid',
+    }
+    const paidAfter: RegRow = {
+      ...paidBefore,
+      status: 'checked_in',
+      checkedInAt: '2026-12-26T18:00:00Z',
+      checkedInBy: 'admin-1',
+    }
+    expect(simulateCheckInUpdate(paidBefore, paidAfter)).toEqual({
+      id: 'cert-reg-paid',
+      registrationId: 'reg-paid',
+    })
+    expect(ledger.size).toBe(1)
+
+    // Repeated check-in / subsequent update while OLD.status is already checked_in -> no duplicate
+    expect(simulateCheckInUpdate(paidAfter, { ...paidAfter })).toBeNull()
+    expect(issueIdempotent(paidAfter)?.id).toBe('cert-reg-paid')
+    expect(ledger.size).toBe(1)
+
+    // Unpaid registration -> never receives certificate
+    expect(
+      simulateCheckInUpdate(
+        { ...paidBefore, id: 'reg-pending', paymentStatus: 'payment_pending' },
+        { ...paidAfter, id: 'reg-pending', paymentStatus: 'payment_pending' },
+      ),
+    ).toBeNull()
+    expect(ledger.has('reg-pending')).toBe(false)
+
+    // Inactive ticket -> never receives certificate
+    expect(
+      simulateCheckInUpdate(
+        { ...paidBefore, id: 'reg-inactive', ticketActive: false },
+        { ...paidAfter, id: 'reg-inactive', ticketActive: false },
+      ),
+    ).toBeNull()
+    expect(ledger.has('reg-inactive')).toBe(false)
+
+    // Missing checked_in_at -> never receives certificate
+    expect(
+      simulateCheckInUpdate(
+        { ...paidBefore, id: 'reg-no-ts' },
+        { ...paidAfter, id: 'reg-no-ts', checkedInAt: null },
+      ),
+    ).toBeNull()
+
+    // Backfill SQL verification + pre-existing checked-in free registration handling
+    const backfillStart = migrationCertSql.indexOf('-- 8. Backfill')
+    const backfillSql = migrationCertSql.slice(backfillStart)
+    expect(backfillSql).toContain("r.status is not distinct from 'checked_in'::public.event_attendee_status")
+    expect(backfillSql).toContain('r.checked_in_at is not null')
+    expect(backfillSql).toContain('r.ticket_active is true')
+    expect(backfillSql).toContain('not exists (')
+
+    const existingRows: RegRow[] = [
+      paidAfter, // already has cert -> skipped/idempotent
+      {
+        id: 'reg-free-backfill',
+        status: 'checked_in',
+        checkedInAt: '2026-10-18T12:00:00Z',
+        checkedInBy: null,
+        ticketActive: true,
+        paymentStatus: 'not_required',
+      },
+      {
+        id: 'reg-unpaid-backfill',
+        status: 'checked_in',
+        checkedInAt: '2026-10-18T12:00:00Z',
+        checkedInBy: null,
+        ticketActive: true,
+        paymentStatus: 'payment_pending',
+      },
+    ]
+    for (const row of existingRows) {
+      if (!ledger.has(row.id)) issueIdempotent(row)
+    }
+    expect(ledger.size).toBe(2)
+    expect(ledger.has('reg-free-backfill')).toBe(true)
+    expect(ledger.has('reg-unpaid-backfill')).toBe(false)
   })
 })
