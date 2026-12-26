@@ -184,6 +184,8 @@ begin
       raise exception 'UTR / Transaction Reference ID must be 8–35 valid alphanumeric characters.';
     end if;
 
+    perform pg_advisory_xact_lock(hashtext('upi_utr:' || lower(norm_upi)));
+
     if exists (
       select 1
       from public.event_registrations other
@@ -199,6 +201,8 @@ begin
   end if;
 
   if norm_pay_id is not null then
+    perform pg_advisory_xact_lock(hashtext('upi_utr:' || lower(norm_pay_id)));
+
     if exists (
       select 1
       from public.event_registrations other
@@ -282,6 +286,8 @@ begin
   if clean_utr !~ '^[A-Z0-9]{8,35}$' or clean_utr ~ '^(.)\1+$' then
     raise exception 'UTR / Transaction Reference ID must be 8–35 valid alphanumeric characters.';
   end if;
+
+  perform pg_advisory_xact_lock(hashtext('upi_utr:' || lower(clean_utr)));
 
   select *
   into registration_record

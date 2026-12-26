@@ -74,38 +74,51 @@ before insert on public.event_registrations
 for each row execute function public.prepare_event_registration_payment();
 
 -- 3. Trigger guard preventing client-side payment approval or ticket activation
+-- Declared SECURITY INVOKER so `current_user` reflects whether UPDATE comes from a direct client role
+-- (`anon`/`authenticated`) or from a trusted SECURITY DEFINER backend RPC (`postgres`/`supabase_admin`).
 create or replace function public.guard_event_registration_payment_and_ticket()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
-  trusted_transition boolean := current_setting('innovanta.allow_payment_transition', true) = 'on';
+  in_trusted_rpc boolean := current_user not in ('anon', 'authenticated');
   caller_is_admin boolean := coalesce((select public.is_admin()), false);
 begin
-  if not trusted_transition and not caller_is_admin then
+  if not in_trusted_rpc and not caller_is_admin then
     if new.payment_status is distinct from old.payment_status
       or new.ticket_active is distinct from old.ticket_active
       or new.ticket_issued_at is distinct from old.ticket_issued_at
       or new.amount_paise is distinct from old.amount_paise
       or new.paid_at is distinct from old.paid_at
+      or new.payment_submitted_at is distinct from old.payment_submitted_at
       or new.payment_reviewed_at is distinct from old.payment_reviewed_at
-      or new.payment_reviewed_by is distinct from old.payment_reviewed_by then
+      or new.payment_reviewed_by is distinct from old.payment_reviewed_by
+      or new.upi_transaction_ref is distinct from old.upi_transaction_ref
+      or new.payment_id is distinct from old.payment_id then
       raise exception 'Only authorized administrators can update payment verification or ticket activation state.';
     end if;
   end if;
 
-  -- Enforce strict invariant between registration/payment state and ticket activation
+  -- Enforce strict server invariants regardless of update path
   if new.status = 'cancelled' or new.payment_status in ('payment_pending', 'failed', 'refunded') then
     new.ticket_active := false;
     new.ticket_issued_at := null;
     if new.payment_status <> 'refunded' then
       new.paid_at := null;
     end if;
-  elsif new.payment_status in ('not_required', 'paid') then
+  elsif new.payment_status = 'paid' then
+    if coalesce(nullif(btrim(new.upi_transaction_ref), ''), nullif(btrim(new.payment_id), ''), '') = ''
+      or coalesce(new.amount_paise, 0) <= 0 then
+      raise exception 'Cannot mark registration paid without a valid UTR reference and payable amount.';
+    end if;
+    new.paid_at := coalesce(new.paid_at, now());
     new.ticket_active := true;
     new.ticket_issued_at := coalesce(new.ticket_issued_at, new.paid_at, now());
+  elsif new.payment_status = 'not_required' then
+    new.ticket_active := true;
+    new.ticket_issued_at := coalesce(new.ticket_issued_at, now());
   end if;
 
   return new;
@@ -148,6 +161,8 @@ begin
   if clean_utr !~ '^[A-Z0-9]{8,35}$' or clean_utr ~ '^(.)\1+$' then
     raise exception 'UTR / Transaction Reference ID must be 8–35 valid alphanumeric characters.';
   end if;
+
+  perform pg_advisory_xact_lock(hashtext('upi_utr:' || lower(clean_utr)));
 
   select *
   into registration_record
@@ -218,8 +233,6 @@ begin
     raise exception 'This UPI transaction reference has already been submitted for another registration.'
       using errcode = '23505';
   end if;
-
-  perform set_config('innovanta.allow_payment_transition', 'on', true);
 
   -- Ticket MUST remain inactive and payment_status MUST remain payment_pending until admin approval
   update public.event_registrations
@@ -302,8 +315,6 @@ begin
     nullif(btrim(registration_record.payment_id), ''),
     ''
   )));
-
-  perform set_config('innovanta.allow_payment_transition', 'on', true);
 
   if p_action = 'approve' then
     if submitted_ref = '' then
@@ -410,8 +421,6 @@ begin
     raise exception 'This ticket is not active yet. Verify payment before check-in.';
   end if;
 
-  perform set_config('innovanta.allow_payment_transition', 'on', true);
-
   update public.event_registrations
   set
     status = 'checked_in',
@@ -466,8 +475,6 @@ begin
       raise exception 'Payment is not verified or ticket is inactive. This attendee cannot be checked in.';
     end if;
   end if;
-
-  perform set_config('innovanta.allow_payment_transition', 'on', true);
 
   update public.event_registrations
   set
@@ -541,8 +548,11 @@ begin
     coalesce(e.name, 'INNOVANTA Event'),
     coalesce(e.date_label, ''),
     coalesce(e.venue, ''),
-    r.attendee_name,
-    r.attendee_email,
+    case
+      when r.ticket_active is true and r.status <> 'cancelled' then r.attendee_name
+      else left(btrim(r.attendee_name), 1) || '***'
+    end,
+    regexp_replace(r.attendee_email, '(^.).*(@.*$)', '\1***\2'),
     r.ticket_code,
     r.status,
     r.payment_status,
@@ -584,8 +594,11 @@ as $$
     coalesce(e.name, 'INNOVANTA Event'),
     coalesce(e.date_label, ''),
     coalesce(e.venue, ''),
-    r.attendee_name,
-    r.attendee_email,
+    case
+      when r.ticket_active is true and r.status <> 'cancelled' then r.attendee_name
+      else left(btrim(r.attendee_name), 1) || '***'
+    end,
+    regexp_replace(r.attendee_email, '(^.).*(@.*$)', '\1***\2'),
     r.ticket_code,
     r.status,
     r.payment_status,

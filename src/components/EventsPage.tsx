@@ -1600,7 +1600,7 @@ export function EventsPage({
                           setPendingPayment({
                             id: lookupResult.id,
                             ticketCode: lookupResult.ticketCode,
-                            email: lookupResult.email,
+                            email: lookupEmail.trim().toLowerCase() || lookupResult.email,
                             amountPaise: lookupResult.amountPaise ?? 0,
                             eventName: lookupResult.eventName,
                           })

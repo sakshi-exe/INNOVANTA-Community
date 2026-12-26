@@ -419,6 +419,12 @@ describe('UPI payment RPC flows (publicData)', () => {
   it('rejects unauthorized admin actions and RPC failures instead of faking success', async () => {
     mockRpc(async () => ({
       data: null,
+      error: { message: 'Only pending payments can be approved or rejected.' },
+    }))
+    await expect(reviewEventUpiPayment(sampleRegId, true)).rejects.toThrow(/Only pending payments/i)
+
+    mockRpc(async () => ({
+      data: null,
       error: { message: 'Admin access is required to verify payments.' },
     }))
     await expect(reviewEventUpiPayment(sampleRegId, true)).rejects.toThrow(/Admin access is required/i)
