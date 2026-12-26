@@ -15,6 +15,7 @@ import { isAttendeeTicketActive, type Attendee } from '../data/attendees'
 import { formatInrFromPaise } from '../lib/upiPayments'
 import { QrCodeSvg } from './QrCodeSvg'
 import './DigitalPassCard.css'
+import './SubpagesAndModals.css'
 
 interface DigitalPassCardProps {
   attendee: Attendee

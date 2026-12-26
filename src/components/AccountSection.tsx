@@ -24,6 +24,7 @@ import { recoverAttendeePassesFromSupabase } from '../lib/ticketRecovery'
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
 import { maskPhoneNumber, PhoneOtpLogin } from './PhoneOtpLogin'
 import './AccountSection.css'
+import './SubpagesAndModals.css'
 
 interface AccountSectionProps {
   user: AuthUser

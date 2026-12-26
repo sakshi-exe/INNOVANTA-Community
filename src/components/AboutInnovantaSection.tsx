@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import './AboutInnovantaSection.css'
 
 const ECOSYSTEM_CATEGORIES = [
@@ -12,13 +11,7 @@ const ECOSYSTEM_CATEGORIES = [
 export function AboutInnovantaSection() {
   return (
     <section className="section about-innovanta" aria-labelledby="about-innovanta-heading">
-      <motion.div
-        className="about-innovanta__frame"
-        initial={{ opacity: 0, y: 20 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.2 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-      >
+      <div className="about-innovanta__frame">
         <div className="about-innovanta__top">
           <div className="about-innovanta__left">
             <div className="about-innovanta__eyebrow-row">
@@ -59,22 +52,18 @@ export function AboutInnovantaSection() {
         </div>
 
         <div className="about-innovanta__categories" role="list" aria-label="Community disciplines">
-          {ECOSYSTEM_CATEGORIES.map((category, index) => (
-            <motion.div
+          {ECOSYSTEM_CATEGORIES.map((category) => (
+            <div
               key={category.number}
               className="about-innovanta__cat"
               role="listitem"
-              initial={{ opacity: 0, y: 12 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.42, delay: index * 0.05, ease: [0.16, 1, 0.3, 1] }}
             >
               <span className="about-innovanta__cat-num">{category.number}</span>
               <span className="about-innovanta__cat-label">{category.label}</span>
-            </motion.div>
+            </div>
           ))}
         </div>
-      </motion.div>
+      </div>
     </section>
   )
 }

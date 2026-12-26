@@ -7,7 +7,7 @@ import type {
 } from './clubStore'
 import type { EventFeesMap, UpiPaymentConfig } from './upiPayments'
 import type { Json } from './database.types'
-import { getSupabaseClient, isSupabaseConfigured } from './supabase'
+import { getSupabaseClientAsync, isSupabaseConfigured } from './supabaseConfig'
 
 export const SITE_SETTINGS_UPDATED_EVENT = 'innovanta:site-settings-updated'
 
@@ -51,7 +51,8 @@ export async function fetchAllSiteSettings(): Promise<SiteSettingsBundle | null>
 
   inflightSiteSettings = (async () => {
     try {
-      const { data, error } = await getSupabaseClient()
+      const supabase = await getSupabaseClientAsync()
+      const { data, error } = await supabase
         .from('site_settings')
         .select('key, value')
 
@@ -108,7 +109,8 @@ export async function saveSiteSetting<T>(
   updatedBy?: string | null,
 ): Promise<void> {
   if (!isSupabaseConfigured()) return
-  const { error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { error } = await supabase
     .from('site_settings')
     .upsert(
       {
@@ -131,30 +133,41 @@ export async function saveSiteSetting<T>(
 }
 
 const siteSettingsSubscribers = new Set<() => void>()
-let sharedSiteSettingsChannel: ReturnType<ReturnType<typeof getSupabaseClient>['channel']> | null = null
+let sharedSiteSettingsChannel: { unsubscribe?: () => void } | null = null
+let sharedSiteSettingsChannelPending = false
 
 export function subscribeToSiteSettings(onChange: () => void): () => void {
   if (!isSupabaseConfigured()) return () => {}
   try {
     siteSettingsSubscribers.add(onChange)
-    if (!sharedSiteSettingsChannel) {
-      sharedSiteSettingsChannel = getSupabaseClient()
-        .channel('site-settings-sync-shared')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'site_settings' },
-          () => {
-            invalidateSiteSettingsCache()
-            for (const listener of siteSettingsSubscribers) {
-              try {
-                listener()
-              } catch {
-                // ignore individual subscriber failures
-              }
-            }
-          },
-        )
-        .subscribe()
+    if (!sharedSiteSettingsChannel && !sharedSiteSettingsChannelPending) {
+      sharedSiteSettingsChannelPending = true
+      void getSupabaseClientAsync()
+        .then((supabase) => {
+          sharedSiteSettingsChannelPending = false
+          if (siteSettingsSubscribers.size === 0 || sharedSiteSettingsChannel) return
+          const channel = supabase
+            .channel('site-settings-sync-shared')
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'site_settings' },
+              () => {
+                invalidateSiteSettingsCache()
+                for (const listener of siteSettingsSubscribers) {
+                  try {
+                    listener()
+                  } catch {
+                    // ignore individual subscriber failures
+                  }
+                }
+              },
+            )
+            .subscribe()
+          sharedSiteSettingsChannel = channel as unknown as { unsubscribe?: () => void }
+        })
+        .catch(() => {
+          sharedSiteSettingsChannelPending = false
+        })
     }
 
     return () => {
@@ -162,7 +175,11 @@ export function subscribeToSiteSettings(onChange: () => void): () => void {
       if (siteSettingsSubscribers.size === 0 && sharedSiteSettingsChannel) {
         const channelToRemove = sharedSiteSettingsChannel
         sharedSiteSettingsChannel = null
-        void getSupabaseClient().removeChannel(channelToRemove)
+        void getSupabaseClientAsync().then((supabase) => {
+          void supabase.removeChannel(
+            channelToRemove as unknown as Parameters<typeof supabase.removeChannel>[0],
+          )
+        })
       }
     }
   } catch {
@@ -174,14 +191,15 @@ export async function submitNewsletterToSupabase(email: string, source: string):
   if (!isSupabaseConfigured()) return
   const cleanEmail = email.trim().toLowerCase()
   if (!cleanEmail) return
-  const { error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { error } = await supabase
     .from('newsletter_subscribers')
     .upsert({ email: cleanEmail, source }, { onConflict: 'email', ignoreDuplicates: true })
 
   if (error) {
     // Fallback to normal insert if unique index isn't matched by onConflict name
     if (error.code === '42P10') {
-      const { error: insertErr } = await getSupabaseClient()
+      const { error: insertErr } = await supabase
         .from('newsletter_subscribers')
         .insert({ email: cleanEmail, source })
       if (insertErr && insertErr.code !== '23505') throw new Error(insertErr.message)
@@ -193,7 +211,8 @@ export async function submitNewsletterToSupabase(email: string, source: string):
 
 export async function fetchNewsletterSubscribersFromSupabase(): Promise<NewsletterSubscriber[]> {
   if (!isSupabaseConfigured()) return []
-  const { data, error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { data, error } = await supabase
     .from('newsletter_subscribers')
     .select('*')
     .order('created_at', { ascending: false })
@@ -209,7 +228,8 @@ export async function fetchNewsletterSubscribersFromSupabase(): Promise<Newslett
 
 export async function deleteNewsletterSubscriberFromSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return
-  const { error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { error } = await supabase
     .from('newsletter_subscribers')
     .delete()
     .eq('id', id)
@@ -220,7 +240,8 @@ export async function submitProjectProposalToSupabase(
   proposal: Omit<ProjectSubmission, 'id' | 'submittedAt' | 'reviewStatus'>,
 ): Promise<ProjectSubmission | null> {
   if (!isSupabaseConfigured()) return null
-  const { data, error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { data, error } = await supabase
     .from('project_submissions')
     .insert({
       title: proposal.title.trim(),
@@ -254,7 +275,8 @@ export async function submitProjectProposalToSupabase(
 
 export async function fetchProjectSubmissionsFromSupabase(): Promise<ProjectSubmission[]> {
   if (!isSupabaseConfigured()) return []
-  const { data, error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { data, error } = await supabase
     .from('project_submissions')
     .select('*')
     .order('submitted_at', { ascending: false })
@@ -279,7 +301,8 @@ export async function updateProjectSubmissionStatusInSupabase(
   reviewStatus: ProjectSubmission['reviewStatus'],
 ): Promise<void> {
   if (!isSupabaseConfigured()) return
-  const { error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { error } = await supabase
     .from('project_submissions')
     .update({ review_status: reviewStatus })
     .eq('id', id)
@@ -288,7 +311,8 @@ export async function updateProjectSubmissionStatusInSupabase(
 
 export async function deleteProjectSubmissionFromSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return
-  const { error } = await getSupabaseClient()
+  const supabase = await getSupabaseClientAsync()
+  const { error } = await supabase
     .from('project_submissions')
     .delete()
     .eq('id', id)

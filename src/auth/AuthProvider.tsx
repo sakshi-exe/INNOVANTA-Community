@@ -9,7 +9,7 @@ import {
 } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import type { Tables } from '../lib/database.types'
-import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase'
+import { getSupabaseClientAsync, isSupabaseConfigured } from '../lib/supabaseConfig'
 import { clearTicketRecoveryRefs } from '../lib/ticketRecovery'
 import { clearLocalAuthSession, purgeLegacyAuthStorage } from './identity'
 
@@ -62,42 +62,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true
-    let supabase
-    try {
-      supabase = getSupabaseClient()
-      setConfigurationError(null)
-    } catch (caught) {
-      setConfigurationError(errorMessage(caught))
-      setAuthLoading(false)
-      return
-    }
+    let unsubscribe: (() => void) | null = null
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!active) return
-      setSession(nextSession)
-      setError(null)
-      setProfile(null)
-    })
+    void getSupabaseClientAsync()
+      .then((supabase) => {
+        if (!active) return
+        setConfigurationError(null)
+        const {
+          data: { subscription },
+        } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+          if (!active) return
+          setSession(nextSession)
+          setError(null)
+          setProfile(null)
+        })
+        unsubscribe = () => subscription.unsubscribe()
 
-    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!active) return
-      if (sessionError) {
-        setError(sessionError.message)
-      } else {
-        setSession(data.session)
-      }
-      setAuthLoading(false)
-    }).catch((caught: unknown) => {
-      if (!active) return
-      setError(errorMessage(caught))
-      setAuthLoading(false)
-    })
+        return supabase.auth.getSession().then(({ data, error: sessionError }) => {
+          if (!active) return
+          if (sessionError) {
+            setError(sessionError.message)
+          } else {
+            setSession(data.session)
+          }
+          setAuthLoading(false)
+        })
+      })
+      .catch((caught: unknown) => {
+        if (!active) return
+        setConfigurationError(errorMessage(caught))
+        setAuthLoading(false)
+      })
 
     return () => {
       active = false
-      subscription.unsubscribe()
+      unsubscribe?.()
     }
   }, [configured])
 
@@ -114,7 +113,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null)
     void (async () => {
       try {
-        const { data, error: profileError } = await getSupabaseClient()
+        const supabase = await getSupabaseClientAsync()
+        const { data, error: profileError } = await supabase
           .from('profiles')
           .select('*')
           .eq('id', session.user.id)
@@ -153,7 +153,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
         async () => {
           if (!configured) return
-          await getSupabaseClient().auth.signOut({ scope: 'local' })
+          const supabase = await getSupabaseClientAsync()
+          await supabase.auth.signOut({ scope: 'local' })
         },
       )
     },
@@ -168,7 +169,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     configured: configured && !configurationError,
     error: configurationError ?? error,
     signUp: async (name, email, password) => {
-      const { data, error: signUpError } = await getSupabaseClient().auth.signUp({
+      const supabase = await getSupabaseClientAsync()
+      const { data, error: signUpError } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
@@ -180,14 +182,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return Boolean(data.session)
     },
     signIn: async (email, password) => {
-      const { error: signInError } = await getSupabaseClient().auth.signInWithPassword({
+      const supabase = await getSupabaseClientAsync()
+      const { error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       })
       if (signInError) throw signInError
     },
     sendPhoneOtp: async (phoneE164) => {
-      const { error: otpError } = await getSupabaseClient().auth.signInWithOtp({
+      const supabase = await getSupabaseClientAsync()
+      const { error: otpError } = await supabase.auth.signInWithOtp({
         phone: phoneE164.trim(),
         options: {
           shouldCreateUser: false,
@@ -196,7 +200,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (otpError) throw otpError
     },
     verifyPhoneOtp: async (phoneE164, token) => {
-      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+      const supabase = await getSupabaseClientAsync()
+      const { error: verifyError } = await supabase.auth.verifyOtp({
         phone: phoneE164.trim(),
         token: token.trim(),
         type: 'sms',
@@ -204,20 +209,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (verifyError) throw verifyError
     },
     signInWithGoogle: async () => {
-      const { error: oauthError } = await getSupabaseClient().auth.signInWithOAuth({
+      const supabase = await getSupabaseClientAsync()
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: `${window.location.origin}/login` },
       })
       if (oauthError) throw oauthError
     },
     requestPhoneLinkOtp: async (phoneE164) => {
-      const { error: linkError } = await getSupabaseClient().auth.updateUser({
+      const supabase = await getSupabaseClientAsync()
+      const { error: linkError } = await supabase.auth.updateUser({
         phone: phoneE164.trim(),
       })
       if (linkError) throw linkError
     },
     verifyPhoneLinkOtp: async (phoneE164, token) => {
-      const { error: verifyError } = await getSupabaseClient().auth.verifyOtp({
+      const supabase = await getSupabaseClientAsync()
+      const { error: verifyError } = await supabase.auth.verifyOtp({
         phone: phoneE164.trim(),
         token: token.trim(),
         type: 'phone_change',
@@ -226,19 +234,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     signOut: async () => {
       clearTicketRecoveryRefs()
-      const { error: signOutError } = await getSupabaseClient().auth.signOut()
+      const supabase = await getSupabaseClientAsync()
+      const { error: signOutError } = await supabase.auth.signOut()
       if (signOutError) throw signOutError
     },
     clearLocalAuthState,
     sendPasswordReset: async (email) => {
-      const { error: resetError } = await getSupabaseClient().auth.resetPasswordForEmail(
+      const supabase = await getSupabaseClientAsync()
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
         { redirectTo: `${window.location.origin}/reset-password` },
       )
       if (resetError) throw resetError
     },
     updatePassword: async (password) => {
-      const { error: updateError } = await getSupabaseClient().auth.updateUser({ password })
+      const supabase = await getSupabaseClientAsync()
+      const { error: updateError } = await supabase.auth.updateUser({ password })
       if (updateError) throw updateError
     },
   }), [authLoading, clearLocalAuthState, configurationError, configured, error, profile, profileLoading, session])

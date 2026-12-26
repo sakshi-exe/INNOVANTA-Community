@@ -6,7 +6,6 @@ import {
 } from '../data/communityDepartments'
 import {
   defaultPastEvents,
-  defaultUpcomingEvents,
   type PastEventHighlight,
   type UpcomingEvent,
 } from '../data/events'
@@ -19,6 +18,16 @@ import {
 } from '../data/projects'
 import { buildOfficialTeamMembers } from '../data/officialTeam'
 import { recruitmentStatus, type RecruitmentState } from '../data/recruitmentStatus'
+import {
+  defaultBroadcast as homeDefaultBroadcast,
+  loadNewsletterSubscribers as homeLoadNewsletterSubscribers,
+  saveNewsletterSubscribers as homeSaveNewsletterSubscribers,
+  addNewsletterSubscriber as homeAddNewsletterSubscriber,
+  loadUpcomingEvents as homeLoadUpcomingEvents,
+  loadClubBroadcast as homeLoadClubBroadcast,
+  type NewsletterSubscriber,
+  type ClubBroadcast,
+} from './homeStore'
 
 export const CLUB_KEYS = {
   upcomingEvents: 'innovanta-events-v1',
@@ -40,12 +49,7 @@ export const CLUB_KEYS = {
   newsletter: 'innovanta-newsletter-v1',
 } as const
 
-export interface NewsletterSubscriber {
-  id?: string
-  email: string
-  interest: string
-  subscribedAt: string
-}
+export type { NewsletterSubscriber, ClubBroadcast }
 
 export const TEAM_MEMBERS_UPDATED_EVENT = 'innovanta-team-members-updated'
 export const TEAMS_UPDATED_EVENT = 'innovanta-teams-updated'
@@ -104,16 +108,6 @@ export interface EventOpsData {
   budgetItems: EventBudgetItem[]
 }
 
-export interface ClubBroadcast {
-  active: boolean
-  tag: 'Announcement' | 'Recruitment' | 'Event Alert' | 'Showcase'
-  headline: string
-  message: string
-  ctaLabel: string
-  ctaPath: string
-  updatedAt: string
-}
-
 export interface RecruitmentConfig {
   state: RecruitmentState
   cohortLabel: string
@@ -130,15 +124,7 @@ export interface AdminAuditEntry {
   action: string
 }
 
-export const defaultBroadcast: ClubBroadcast = {
-  active: false,
-  tag: 'Announcement',
-  headline: 'Fall 2026 Build Season is live',
-  message: 'Explore upcoming gatherings, submit a prototype, or apply to join an INNOVANTA core pod.',
-  ctaLabel: 'Explore events',
-  ctaPath: '/events',
-  updatedAt: new Date().toISOString(),
-}
+export const defaultBroadcast = homeDefaultBroadcast
 
 export const defaultRecruitmentConfig: RecruitmentConfig = {
   state: recruitmentStatus.state,
@@ -156,26 +142,9 @@ export function saveOpenRoles(roles: OpenRole[]): void {
   writeJson(CLUB_KEYS.openRoles, roles)
 }
 
-export function loadNewsletterSubscribers(): NewsletterSubscriber[] {
-  const parsed = readJson<NewsletterSubscriber[]>(CLUB_KEYS.newsletter, [])
-  return Array.isArray(parsed) ? parsed : []
-}
-
-export function saveNewsletterSubscribers(subscribers: NewsletterSubscriber[]): void {
-  writeJson(CLUB_KEYS.newsletter, subscribers)
-}
-
-export function addNewsletterSubscriber(email: string, interest: string): NewsletterSubscriber[] {
-  const clean = email.trim().toLowerCase()
-  const existing = loadNewsletterSubscribers()
-  if (existing.some((s) => s.email === clean)) return existing
-  const next: NewsletterSubscriber[] = [
-    { email: clean, interest, subscribedAt: new Date().toISOString() },
-    ...existing,
-  ]
-  writeJson(CLUB_KEYS.newsletter, next)
-  return next
-}
+export const loadNewsletterSubscribers = homeLoadNewsletterSubscribers
+export const saveNewsletterSubscribers = homeSaveNewsletterSubscribers
+export const addNewsletterSubscriber = homeAddNewsletterSubscriber
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -196,10 +165,7 @@ function writeJson<T>(key: string, value: T): boolean {
   }
 }
 
-export function loadUpcomingEvents(): UpcomingEvent[] {
-  const parsed = readJson<UpcomingEvent[]>(CLUB_KEYS.upcomingEvents, defaultUpcomingEvents)
-  return Array.isArray(parsed) ? parsed : defaultUpcomingEvents
-}
+export const loadUpcomingEvents = homeLoadUpcomingEvents
 
 export function saveUpcomingEvents(events: UpcomingEvent[]): void {
   writeJson(CLUB_KEYS.upcomingEvents, events)
@@ -249,9 +215,7 @@ export function saveRecruitmentConfig(config: RecruitmentConfig): void {
   writeJson(CLUB_KEYS.recruitment, config)
 }
 
-export function loadClubBroadcast(): ClubBroadcast {
-  return readJson<ClubBroadcast>(CLUB_KEYS.clubUpdates, defaultBroadcast)
-}
+export const loadClubBroadcast = homeLoadClubBroadcast
 
 export function saveClubBroadcast(broadcast: ClubBroadcast): void {
   writeJson(CLUB_KEYS.clubUpdates, broadcast)

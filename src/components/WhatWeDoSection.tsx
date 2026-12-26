@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import './WhatWeDoSection.css'
 
@@ -57,13 +56,7 @@ export function WhatWeDoSection() {
 
   return (
     <section className="section what-we-do" aria-labelledby="what-we-do-heading">
-      <motion.div
-        className="what-we-do__intro"
-        initial={{ opacity: 0, y: 18 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.25 }}
-        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-      >
+      <div className="what-we-do__intro">
         <span className="what-we-do__eyebrow">What we do</span>
         <h2 id="what-we-do-heading" className="what-we-do__title">
           From curiosity to
@@ -73,7 +66,7 @@ export function WhatWeDoSection() {
         <p className="what-we-do__desc">
           Innovanta is a student community for building projects, exploring research, and creating opportunities.
         </p>
-      </motion.div>
+      </div>
 
       <div className="what-we-do__accordion">
         {WHAT_WE_DO_ITEMS.map((item, index) => {
@@ -101,22 +94,17 @@ export function WhatWeDoSection() {
                 </span>
               </button>
 
-              <AnimatePresence initial={false}>
-                {isOpen && (
-                  <motion.div
-                    id={panelId}
-                    role="region"
-                    aria-labelledby={triggerId}
-                    className="what-we-do__panel"
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                  >
-                    <p className="what-we-do__item-desc">{item.description}</p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <div
+                id={panelId}
+                role="region"
+                aria-labelledby={triggerId}
+                className={`what-we-do__panel${isOpen ? ' is-open' : ''}`}
+                hidden={!isOpen}
+              >
+                <div className="what-we-do__panel-inner">
+                  <p className="what-we-do__item-desc">{item.description}</p>
+                </div>
+              </div>
             </div>
           )
         })}

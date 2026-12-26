@@ -1,9 +1,40 @@
-import { motion, useScroll, useSpring } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
 
 export function ScrollProgressBar() {
-  const { scrollYProgress } = useScroll()
-  const scaleX = useSpring(scrollYProgress, { stiffness: 160, damping: 28, restDelta: 0.001 })
-  return <motion.div className="scroll-progress-bar" style={{ scaleX }} aria-hidden="true" />
+  const barRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    let rafId = 0
+    const update = () => {
+      rafId = 0
+      const el = barRef.current
+      if (!el) return
+      const doc = document.documentElement
+      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight)
+      const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll))
+      el.style.transform = `scaleX(${ratio})`
+    }
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll, { passive: true })
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [])
+
+  return (
+    <div
+      ref={barRef}
+      className="scroll-progress-bar"
+      style={{ transform: 'scaleX(0)' }}
+      aria-hidden="true"
+    />
+  )
 }
 
 export function TiltCard({
@@ -17,20 +48,37 @@ export function TiltCard({
   delay?: number
   interactive?: boolean
 }) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [visible, setVisible] = useState(() => {
+    if (typeof window === 'undefined') return true
+    if (typeof IntersectionObserver === 'undefined') return true
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  })
+
+  useEffect(() => {
+    if (visible) return
+    const node = ref.current
+    if (!node) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true)
+          io.disconnect()
+        }
+      },
+      { threshold: 0.12 },
+    )
+    io.observe(node)
+    return () => io.disconnect()
+  }, [visible])
+
   return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y: 16, scale: 0.988 }}
-      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-      whileHover={
-        interactive
-          ? { y: -3, transition: { duration: 0.24, ease: [0.16, 1, 0.3, 1] } }
-          : undefined
-      }
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{ duration: 0.5, delay: Math.min(delay, 0.3), ease: [0.16, 1, 0.3, 1] }}
+    <div
+      ref={ref}
+      className={`${className} motion-reveal${visible ? ' is-visible' : ''}${interactive ? ' is-interactive' : ''}`.trim()}
+      style={delay ? { transitionDelay: `${Math.min(delay, 0.3)}s` } : undefined}
     >
       {children}
-    </motion.div>
+    </div>
   )
 }

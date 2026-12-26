@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getSupabaseClient, isSupabaseConfigured } from './supabase'
+import { getSupabaseClientAsync, isSupabaseConfigured } from './supabaseConfig'
 
 export type SiteFeatureKey =
   | 'introSplash'
@@ -327,7 +327,8 @@ function notifySiteControlUpdated(): void {
 export async function refreshRemoteSiteFlags(): Promise<void> {
   if (!isSupabaseConfigured()) return
   try {
-    const { data, error } = await getSupabaseClient()
+    const supabase = await getSupabaseClientAsync()
+    const { data, error } = await supabase
       .from('site_feature_flags')
       .select('key, enabled')
     if (error || !Array.isArray(data)) return
@@ -350,21 +351,22 @@ export function initSiteControlSync(): void {
   remoteSyncStarted = true
   void refreshRemoteSiteFlags()
 
-  try {
-    const supabase = getSupabaseClient()
-    supabase
-      .channel('site_feature_flags_sync')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'site_feature_flags' },
-        () => {
-          void refreshRemoteSiteFlags()
-        },
-      )
-      .subscribe()
-  } catch {
-    // Fail silently if Realtime subscription cannot start
-  }
+  void getSupabaseClientAsync()
+    .then((supabase) => {
+      supabase
+        .channel('site_feature_flags_sync')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'site_feature_flags' },
+          () => {
+            void refreshRemoteSiteFlags()
+          },
+        )
+        .subscribe()
+    })
+    .catch(() => {
+      // Fail silently if Realtime subscription cannot start
+    })
 }
 
 export async function setSiteFeatureFlag(
@@ -382,7 +384,8 @@ export async function setSiteFeatureFlag(
 
   try {
     const meta = SITE_FEATURE_CATALOG.find((item) => item.key === key)
-    const { error } = await getSupabaseClient()
+    const supabase = await getSupabaseClientAsync()
+    const { error } = await supabase
       .from('site_feature_flags')
       .upsert(
         {
@@ -417,7 +420,8 @@ export async function resetAllSiteFeatureFlags(userId?: string | null): Promise<
       description: meta.description,
       updated_by: userId ?? null,
     }))
-    const { error } = await getSupabaseClient()
+    const supabase = await getSupabaseClientAsync()
+    const { error } = await supabase
       .from('site_feature_flags')
       .upsert(rows, { onConflict: 'key' })
     if (error) return { syncedRemote: false }

@@ -274,8 +274,6 @@ export async function fetchPublicOpportunities() {
   return data
 }
 
-export { fetchPublicCommunityMembers } from './communityMembers'
-
 // SAVE EVENT MEDIA
 export async function saveEventMedia(
   eventId: string,

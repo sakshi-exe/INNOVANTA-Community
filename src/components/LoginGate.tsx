@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { BrandLogo } from './BrandLogo'
+import './SubpagesAndModals.css'
 
 interface LoginGateProps {
   open: boolean

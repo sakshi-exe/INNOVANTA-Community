@@ -21,6 +21,9 @@ import { isSupabaseConfigured } from '../lib/supabase'
 import { ExecutiveIdentityCard, FounderIdentityCard } from './LeadershipCards'
 import { TiltCard } from './MotionPrimitives'
 import { PageTitle } from './PagePrimitives'
+import './ProjectsHero.css'
+import './CreativeHeroes.css'
+import './SubpagesAndModals.css'
 
 export function AboutPage() {
   return (

@@ -1,10 +1,9 @@
 
 import { useEffect, useState } from 'react'
-import { motion } from 'framer-motion'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { loadUpcomingEvents } from '../lib/clubStore'
-import { fetchFeaturedUpcomingEvents } from '../lib/publicData'
+import { loadUpcomingEvents } from '../lib/homeStore'
+import { fetchFeaturedUpcomingEvents } from '../lib/featuredEventsData'
 import { isSupabaseConfigured } from '../lib/supabase'
 import './FeaturedEventsSection.css'
 
@@ -118,16 +117,7 @@ export function FeaturedEventsSection() {
           </span>
         </header>
 
-        <motion.article
-          className="event-ticket"
-          initial={{ opacity: 0, y: 28, rotate: -0.5 }}
-          whileInView={{ opacity: 1, y: 0, rotate: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{
-            duration: 0.7,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-        >
+        <article className="event-ticket">
           {/* Decorative paper layers */}
           <div className="event-ticket__layer event-ticket__layer--one" />
           <div className="event-ticket__layer event-ticket__layer--two" />
@@ -285,7 +275,7 @@ export function FeaturedEventsSection() {
               </span>
             </div>
           </div>
-        </motion.article>
+        </article>
 
         <footer className="featured-events__footer">
           <span className="featured-events__note">

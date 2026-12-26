@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
-import { CLUB_KEYS } from './clubStore'
 import {
   resolveAllSiteFeatures,
   SITE_CONTROL_STORAGE_KEY,
   SITE_FEATURE_CATALOG,
   type SiteFeatureKey,
 } from './siteControl'
-import { getSupabaseClient, isSupabaseConfigured } from './supabase'
+import { getSupabaseClientAsync, isSupabaseConfigured } from './supabaseConfig'
 
 export type SiteErrorSource = 'boundary' | 'window.error' | 'unhandledrejection' | 'healthcheck'
 
@@ -227,10 +226,10 @@ export async function runSiteHealthChecks(): Promise<HealthCheckResult[]> {
 
     const keysToInspect = [
       SITE_CONTROL_STORAGE_KEY,
-      CLUB_KEYS.upcomingEvents,
-      CLUB_KEYS.projects,
-      CLUB_KEYS.teams,
-      CLUB_KEYS.teamMembers,
+      'innovanta-events-v1',
+      'innovanta-projects-v1',
+      'innovanta-teams-v2',
+      'innovanta-team-members-v5',
     ]
     const corrupted: string[] = []
     for (const k of keysToInspect) {
@@ -342,7 +341,7 @@ export async function runSiteHealthChecks(): Promise<HealthCheckResult[]> {
   }
 
   try {
-    const supabase = getSupabaseClient()
+    const supabase = await getSupabaseClientAsync()
     const { error: sessionError } = await supabase.auth.getSession()
     results.push(
       sessionError

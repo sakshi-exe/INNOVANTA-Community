@@ -110,6 +110,25 @@
   overflow: hidden;
 }
 
+.what-we-do__panel[hidden] {
+  display: none;
+}
+
+.what-we-do__panel.is-open {
+  animation: accordionFadeIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes accordionFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .what-we-do__item-desc {
   margin: 0;
   padding: 0 28px 22px 64px;

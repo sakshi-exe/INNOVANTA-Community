@@ -96,7 +96,7 @@
 }
 
 .hero-studio__tag-manifest {
-  color: #864AE2;
+  color: #7538CF;
 }
 
 .hero-studio__tag-build {
@@ -104,7 +104,7 @@
 }
 
 .hero-studio__tag-impact {
-  color: #E89A2C;
+  color: #935605;
 }
 
 .hero-studio__label-row {
@@ -141,7 +141,7 @@
 }
 
 .hero-studio__accent {
-  color: #E68619;
+  color: #B55800;
 }
 
 .hero-studio__desc {
@@ -250,7 +250,7 @@
 }
 
 .hero-studio__dot {
-  color: #E68619;
+  color: #9A4D00;
   font-size: 14px;
   line-height: 1;
 }
@@ -345,7 +345,7 @@
 }
 
 :root[data-theme='dark'] .hero-studio__accent {
-  color: #E68619;
+  color: #B55800;
 }
 
 :root[data-theme='dark'] .hero-studio__desc {

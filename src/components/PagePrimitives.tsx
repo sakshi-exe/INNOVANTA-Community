@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { motion } from 'framer-motion'
 
 export function Blueprint({
   children,
@@ -76,17 +75,12 @@ export function PageTitle({
 }) {
   return (
     <Blueprint className={className ? `page-title ${className}` : 'page-title'}>
-      <motion.div
-        className="page-title-inner"
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      >
+      <div className="page-title-inner">
         <span className="eyebrow">{eyebrow}</span>
         {script && <span className="script">{script}</span>}
         <h1>{title}</h1>
         <p>{intro}</p>
-      </motion.div>
+      </div>
       {children && (
         <main id="main-content" tabIndex={-1} className="page-content">
           {children}

@@ -43,7 +43,7 @@
   display: block;
   margin-bottom: 15px;
 
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font: 500 10px/1.5 var(--mono);
   letter-spacing: .18em;
 }
@@ -57,7 +57,7 @@
 }
 
 .featured-events__title span {
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font-family: var(--serif);
   font-style: italic;
   font-weight: 500;
@@ -174,7 +174,7 @@
   padding: 24px 0;
 
   background: var(--gold);
-  color: var(--bg);
+  color: #251912;
 }
 
 .event-ticket__spine span {
@@ -218,7 +218,7 @@
   align-items: center;
   gap: 8px;
 
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font: 600 9px/1.4 var(--mono);
   letter-spacing: .13em;
 }
@@ -252,7 +252,7 @@
 }
 
 .event-ticket__amp {
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font-family: var(--serif);
   font-style: italic;
 }
@@ -267,7 +267,7 @@
   max-width: 340px;
   margin-top: 19px;
 
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font: 500 9px/1 var(--mono);
   letter-spacing: .15em;
 }
@@ -308,7 +308,7 @@
 }
 
 .event-ticket__meta-label {
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font: 600 9px/1 var(--mono);
   letter-spacing: .16em;
 }
@@ -408,7 +408,7 @@
 }
 
 .event-ticket__day {
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font: 700 62px/.9 var(--heading);
   letter-spacing: -.06em;
 }
@@ -442,7 +442,7 @@
 }
 
 .event-ticket__tba-text {
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
   font: 700 clamp(21px, 2vw, 26px)/1 var(--heading);
   letter-spacing: -.045em;
 }
@@ -497,7 +497,7 @@
   border-radius: 3px;
 
   background: var(--gold);
-  color: var(--bg);
+  color: #251912;
 
   font: 600 9px/1 var(--mono);
   letter-spacing: .1em;

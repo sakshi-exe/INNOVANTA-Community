@@ -201,6 +201,7 @@ import {
 import { BrandLogo } from '../BrandLogo'
 import { CertificateCard } from '../CertificateCard'
 import { CheckInDesk } from '../CheckInDesk'
+import '../SubpagesAndModals.css'
 import './admin.css'
 
 type StudioTab =

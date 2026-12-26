@@ -47,6 +47,7 @@ import {
 import { isSupabaseConfigured } from '../lib/supabase'
 import './ProjectsHero.css'
 import './CreativeHeroes.css'
+import './SubpagesAndModals.css'
 
 const STATUS_LABELS: Record<RoleRecruitmentStatus, string> = {
   open: 'Recruiting Now',

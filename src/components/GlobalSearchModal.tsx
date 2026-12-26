@@ -14,6 +14,7 @@ import {
 import { loadAllPublicFromSupabase } from '../lib/adminSync'
 import { fetchAllSiteSettings } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
+import './SubpagesAndModals.css'
 
 interface SearchHit {
   id: string

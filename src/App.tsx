@@ -1,10 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from 'react'
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import {
   ArrowRight, ArrowUp, Cpu, FlaskConical, GraduationCap,
-  Lock, Mail, Menu, Moon, Search, Sun, Rocket, Users, Briefcase,
+  Lock, Mail, Menu, MessageSquare, Moon, Search, Sun, Rocket, Users, Briefcase,
   X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
@@ -121,7 +120,7 @@ const CertificateVerifyPage = lazyWithRetry(() =>
 import {
   addNewsletterSubscriber,
   loadClubBroadcast,
-} from './lib/clubStore'
+} from './lib/homeStore'
 import {
   fetchNotices,
   isNoticeActive,
@@ -135,7 +134,7 @@ import {
   submitNewsletterToSupabase,
   subscribeToSiteSettings,
 } from './lib/siteSettings'
-import { isSupabaseConfigured } from './lib/supabase'
+import { isSupabaseConfigured } from './lib/supabaseConfig'
 import {
   endAuthenticatedSession,
   formatRoleLabel,
@@ -149,19 +148,13 @@ import {
 import { ScrollProgressBar, TiltCard } from './components/MotionPrimitives'
 import { nav } from './data/nav'
 import './App.css'
-import './components/ProjectsHero.css'
-import './components/CreativeHeroes.css'
 
 function Logo() {
   return (
     <Link className="logo" to="/" aria-label="INNOVANTA home">
-      <motion.span
-        className="logo-motion"
-        whileHover={{ rotate: 8, scale: 1.06 }}
-        transition={{ type: 'spring', stiffness: 320, damping: 18 }}
-      >
+      <span className="logo-motion">
         <BrandLogo variant="symbol" className="logo-brand" decorative />
-      </motion.span>
+      </span>
     </Link>
   )
 }
@@ -284,25 +277,15 @@ function Navbar({
               <Search size={16} strokeWidth={1.6} />
             </button>
           )}
-          <motion.button
+          <button
             className="icon-button theme-toggle"
             onClick={toggleTheme}
             aria-label="Toggle theme"
-            whileTap={{ scale: 0.9 }}
           >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.span
-                key={dark ? 'sun' : 'moon'}
-                initial={{ opacity: 0, rotate: -45, scale: 0.7 }}
-                animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                exit={{ opacity: 0, rotate: 45, scale: 0.7 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                style={{ display: 'inline-flex' }}
-              >
-                {dark ? <Sun size={17} strokeWidth={1.5} /> : <Moon size={17} strokeWidth={1.5} />}
-              </motion.span>
-            </AnimatePresence>
-          </motion.button>
+            <span style={{ display: 'inline-flex' }}>
+              {dark ? <Sun size={17} strokeWidth={1.5} /> : <Moon size={17} strokeWidth={1.5} />}
+            </span>
+          </button>
           {user ? (
             <>
               <Link
@@ -342,53 +325,43 @@ function Navbar({
           </button>
         </div>
       </header>
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <>
-            <motion.div
-              className="nav-drawer-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              onClick={() => setMobileMenuPath(null)}
-              aria-hidden="true"
-            />
-            <motion.nav
-              id="mobile-nav-drawer"
-              className="nav-drawer"
-              aria-label="Mobile navigation"
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            >
-              {visibleNavItems.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
-                  onClick={() => setMobileMenuPath(null)}
-                >
-                  <span>{item.label}</span>
-                  <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
-                </NavLink>
-              ))}
-              {user && (
-                <NavLink
-                  to="/account"
-                  className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
-                  onClick={() => setMobileMenuPath(null)}
-                >
-                  <span>Account &amp; Verification</span>
-                  <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
-                </NavLink>
-              )}
-            </motion.nav>
-          </>
-        )}
-      </AnimatePresence>
+      {mobileMenuOpen && (
+        <>
+          <div
+            className="nav-drawer-backdrop"
+            onClick={() => setMobileMenuPath(null)}
+            aria-hidden="true"
+          />
+          <nav
+            id="mobile-nav-drawer"
+            className="nav-drawer"
+            aria-label="Mobile navigation"
+          >
+            {visibleNavItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
+                onClick={() => setMobileMenuPath(null)}
+              >
+                <span>{item.label}</span>
+                <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
+              </NavLink>
+            ))}
+            {user && (
+              <NavLink
+                to="/account"
+                className={({ isActive }) => `nav-drawer-link${isActive ? ' active' : ''}`}
+                onClick={() => setMobileMenuPath(null)}
+              >
+                <span>Account &amp; Verification</span>
+                <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
+              </NavLink>
+            )}
+          </nav>
+        </>
+      )}
       {authMode !== null && (
         <Suspense fallback={null}>
           <AuthModal
@@ -417,17 +390,11 @@ const pillars = [
 
 function SectionHeading({ eyebrow, title, script }: { eyebrow: string; title: string; script?: string }) {
   return (
-    <motion.div
-      className="section-heading"
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.25 }}
-      transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-    >
+    <div className="section-heading">
       {script && <span className="script">{script}</span>}
       <span className="eyebrow">{eyebrow}</span>
       <h2>{title}</h2>
-    </motion.div>
+    </div>
   )
 }
 
@@ -495,13 +462,9 @@ function Home() {
               <Link className="pillar-card is-clickable" key={title} to={to}>
                 <TiltCard delay={i * 0.05}>
                   <span className="card-index">0{i + 1}</span>
-                  <motion.div
-                    className="pillar-icon-wrap"
-                    whileHover={{ rotate: 10, scale: 1.12 }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 18 }}
-                  >
+                  <div className="pillar-icon-wrap">
                     <IconComponent size={24} strokeWidth={1.5} />
-                  </motion.div>
+                  </div>
                   <h3>{title}</h3>
                   <ArrowRight className="card-arrow" size={18} />
                 </TiltCard>
@@ -518,18 +481,13 @@ function Home() {
       <section className="join-banner">
         <div className="home-join-frame">
           <InfinityArt compact />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.65 }}
-          >
+          <div>
             <span className="eyebrow">Join the movement</span>
             <h2>Your ideas deserve<br />a platform</h2>
             <div style={{ display: 'inline-block' }}>
               <Link className="solid-button" to="/community">Join INNOVANTA <ArrowRight size={16} strokeWidth={1.5} /></Link>
             </div>
-          </motion.div>
+          </div>
         </div>
       </section>
     </main>
@@ -661,8 +619,8 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
         <div className="footer-connect">
           <span>Connect</span>
           <div className="socials">
-            <motion.a
-              whileHover={{ y: -3, scale: 1.06 }}
+            <a
+              className="footer-social-link"
               href="https://www.instagram.com/"
               target="_blank"
               rel="noreferrer"
@@ -674,9 +632,9 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
                 <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
                 <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
               </svg>
-            </motion.a>
-            <motion.a
-              whileHover={{ y: -3, scale: 1.06 }}
+            </a>
+            <a
+              className="footer-social-link"
               href="https://www.linkedin.com/"
               target="_blank"
               rel="noreferrer"
@@ -688,15 +646,15 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
                 <rect x="2" y="9" width="4" height="12" />
                 <circle cx="4" cy="4" r="2" />
               </svg>
-            </motion.a>
-            <motion.a
-              whileHover={{ y: -3, scale: 1.06 }}
+            </a>
+            <a
+              className="footer-social-link"
               href="mailto:hello@innovanta.org"
               aria-label="Email INNOVANTA"
               title="Email INNOVANTA"
             >
               <Mail size={16} strokeWidth={1.7} />
-            </motion.a>
+            </a>
           </div>
           <button
             type="button"
@@ -923,12 +881,7 @@ function AnimatedRoutes({
   const location = useLocation()
   const isAdmin = adminAccess.allowed
   return (
-    <motion.div
-      key={location.pathname}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-    >
+    <div key={location.pathname} className="route-stage">
       <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
           <Routes location={location}>
             <Route path="/" element={<Home />} />
@@ -1044,7 +997,7 @@ function AnimatedRoutes({
             />
           </Routes>
         </Suspense>
-      </motion.div>
+      </div>
   )
 }
 
@@ -1053,6 +1006,7 @@ function AppShellContent() {
   const navigate = useNavigate()
   const [introDone, setIntroDone] = useState(false)
   const [idleEnhancementsReady, setIdleEnhancementsReady] = useState(false)
+  const [assistantLoaded, setAssistantLoaded] = useState(false)
   const [loginRequested, setLoginRequested] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -1245,12 +1199,27 @@ function AppShellContent() {
           </FeatureBoundary>
         </div>
       )}
-      {idleEnhancementsReady && !showMaintenanceScreen && (
-        <FeatureBoundary feature="siteAssistant" silent>
-          <Suspense fallback={null}>
-            <SiteAssistant isAdmin={isAdmin} />
-          </Suspense>
-        </FeatureBoundary>
+      {!showMaintenanceScreen && siteFlags.siteAssistant.enabled && (
+        assistantLoaded ? (
+          <FeatureBoundary feature="siteAssistant" silent>
+            <Suspense fallback={null}>
+              <SiteAssistant isAdmin={isAdmin} defaultOpen />
+            </Suspense>
+          </FeatureBoundary>
+        ) : (
+          <div className="site-assistant">
+            <button
+              type="button"
+              className="assistant-trigger"
+              aria-label="Open INNOVANTA Guide"
+              aria-expanded={false}
+              onClick={() => setAssistantLoaded(true)}
+            >
+              <MessageSquare size={18} strokeWidth={1.6} />
+              <span>Ask Guide</span>
+            </button>
+          </div>
+        )
       )}
       {showMaintenanceScreen ? (
         <main id="main-content" tabIndex={-1} className="maintenance-screen" role="status">
@@ -1291,11 +1260,9 @@ function AppShell() {
 
 function App() {
   return (
-    <MotionConfig reducedMotion="user" transition={{ ease: [0.22, 1, 0.36, 1] }}>
-      <AuthProvider>
-        <AppShell />
-      </AuthProvider>
-    </MotionConfig>
+    <AuthProvider>
+      <AppShell />
+    </AuthProvider>
   )
 }
 

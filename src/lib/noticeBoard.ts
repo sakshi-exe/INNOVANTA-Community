@@ -1,5 +1,5 @@
 import { fetchSiteSetting, saveSiteSetting } from './siteSettings'
-import { isSupabaseConfigured } from './supabase'
+import { isSupabaseConfigured } from './supabaseConfig'
 
 export type NoticeCategory = 'Announcement' | 'Event' | 'Recruitment' | 'Deadline'
 

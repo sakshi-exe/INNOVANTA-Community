@@ -13,6 +13,7 @@ import {
 import { loadAllPublicFromSupabase } from '../lib/adminSync'
 import { fetchAllSiteSettings } from '../lib/siteSettings'
 import { isSupabaseConfigured } from '../lib/supabase'
+import './SubpagesAndModals.css'
 
 interface ChatMessage {
   id: string
@@ -134,8 +135,14 @@ function buildAssistantReply(
   }
 }
 
-export function SiteAssistant({ isAdmin = false }: { isAdmin?: boolean }) {
-  const [open, setOpen] = useState(false)
+export function SiteAssistant({
+  isAdmin = false,
+  defaultOpen = false,
+}: {
+  isAdmin?: boolean
+  defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(defaultOpen)
   const [hidden, setHidden] = useState(false)
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([
