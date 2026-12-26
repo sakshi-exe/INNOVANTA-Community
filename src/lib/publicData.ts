@@ -441,11 +441,15 @@ export async function setEventAttendeeCheckIn(
   registrationId: string,
   checkedIn: boolean,
 ) {
+  if (checkedIn !== true) {
+    throw new Error('Check-in is single-use and cannot be reversed once recorded.')
+  }
+
   const { data, error } = await getSupabaseClient().rpc(
     'set_event_attendee_check_in',
     {
       p_registration_id: registrationId,
-      p_checked_in: checkedIn,
+      p_checked_in: true,
     },
   )
 

@@ -290,10 +290,17 @@ export function CheckInDesk({
   }
 
   const toggleAttendee = async (attendee: Attendee) => {
+    if (attendee.status === 'CHECKED_IN') {
+      setScanFeedback({
+        ok: false,
+        text: 'This ticket has already been checked in and cannot be reversed.',
+      })
+      return
+    }
     setBusyAction(attendee.id)
     setScanFeedback(null)
     try {
-      await onToggleCheckIn(attendee.id, attendee.status !== 'CHECKED_IN')
+      await onToggleCheckIn(attendee.id, true)
     } catch (caught) {
       setScanFeedback({
         ok: false,
@@ -601,9 +608,13 @@ export function CheckInDesk({
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
                           onClick={() => void toggleAttendee(att)}
-                          disabled={busyAction === att.id || (att.status !== 'CHECKED_IN' && !isAttendeeTicketActive(att))}
+                          disabled={
+                            busyAction === att.id ||
+                            att.status === 'CHECKED_IN' ||
+                            !isAttendeeTicketActive(att)
+                          }
                         >
-                          {att.status === 'CHECKED_IN' ? 'Undo' : 'Check in'}
+                          {att.status === 'CHECKED_IN' ? 'Checked in' : 'Check in'}
                         </button>
                       </div>
                     </div>

@@ -41,9 +41,11 @@ export interface AttendeeEvent {
 export function isAttendeeTicketActive(attendee: Pick<Attendee, 'status' | 'paymentStatus' | 'ticketActive'>): boolean {
   if (attendee.status === 'CANCELLED') return false
   if (attendee.ticketActive !== undefined) {
-    if (!attendee.ticketActive) return false
+    if (attendee.ticketActive !== true) return false
   }
-  if (!attendee.paymentStatus) return true
+  if (attendee.paymentStatus === undefined) {
+    return attendee.ticketActive === undefined || attendee.ticketActive === true
+  }
   return attendee.paymentStatus === 'paid' || attendee.paymentStatus === 'not_required'
 }
 
@@ -62,7 +64,7 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
   const computedTicketActive =
     row.status !== 'cancelled' &&
     (paymentStatus === 'paid' || paymentStatus === 'not_required') &&
-    (row.ticket_active ?? true)
+    (row.ticket_active === undefined ? true : row.ticket_active === true)
 
   return {
     id: row.id,

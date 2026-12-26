@@ -1,3 +1,4 @@
+import migration20261226Sql from '../../supabase/migrations/20261226120000_enforce_irreversible_checkin_and_guards.sql?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isAttendeeTicketActive, ticketStatusToAttendee, toAttendee } from '../data/attendees'
 import type { AttendeeTicketStatus, EventRegistrationRecord, UpiPaymentReceipt } from './database.types'
@@ -6,6 +7,7 @@ import {
   fetchMyEventPasses,
   lookupEventTicketStatus,
   reviewEventUpiPayment,
+  setEventAttendeeCheckIn,
   submitEventUpiUtr,
 } from './publicData'
 import * as supabaseModule from './supabase'
@@ -519,5 +521,329 @@ describe('UPI payment RPC flows (publicData)', () => {
     if (freeOutcome.kind === 'free_pass') {
       expect(freeOutcome.pass.ticketActive).toBe(true)
     }
+  })
+
+  it('enforces single-use irreversible check-in and rejects false or replay attempts', async () => {
+    const rpcSpy = mockRpc(async () => ({ data: null, error: null }))
+
+    await expect(setEventAttendeeCheckIn(sampleRegId, false)).rejects.toThrow(
+      /single-use and cannot be reversed/i,
+    )
+    expect(rpcSpy).not.toHaveBeenCalled()
+
+    mockRpc(async () => ({
+      data: null,
+      error: { message: 'This ticket has already been checked in and cannot be reused.' },
+    }))
+    await expect(setEventAttendeeCheckIn(sampleRegId, true)).rejects.toThrow(/already been checked in/i)
+    await expect(checkInEventAttendee(sampleTicket)).rejects.toThrow(/already been checked in/i)
+
+    mockRpc(async () => ({
+      data: null,
+      error: { message: 'Payment verification is still pending. Entry ticket is inactive.' },
+    }))
+    await expect(setEventAttendeeCheckIn(sampleRegId, true)).rejects.toThrow(/pending/i)
+
+    const checkedInRecord: EventRegistrationRecord = {
+      id: sampleRegId,
+      event_id: '22222222-3333-4444-8555-666666666666',
+      attendee_name: 'Aarav Mehta',
+      attendee_email: 'aarav@example.com',
+      attendee_phone: null,
+      college: null,
+      city: null,
+      course: null,
+      academic_year: null,
+      linkedin_url: null,
+      interest: null,
+      referral_source: null,
+      ticket_code: sampleTicket,
+      ticket_active: true,
+      ticket_issued_at: '2026-12-25T00:05:00Z',
+      status: 'checked_in',
+      payment_status: 'paid',
+      payment_provider: 'upi_qr',
+      payment_order_id: null,
+      payment_id: '435912345678',
+      upi_transaction_ref: '435912345678',
+      payment_submitted_at: '2026-12-25T00:00:00Z',
+      payment_reviewed_at: '2026-12-25T00:05:00Z',
+      payment_reviewed_by: '33333333-4444-4555-8666-777777777777',
+      amount_paise: 19900,
+      currency: 'INR',
+      paid_at: '2026-12-25T00:05:00Z',
+      registered_at: '2026-12-24T23:55:00Z',
+      checked_in_at: '2026-12-26T10:00:00Z',
+      checked_in_by: '33333333-4444-4555-8666-777777777777',
+    }
+    const validRpcSpy = mockRpc(async () => ({ data: checkedInRecord, error: null }))
+    const updated = await setEventAttendeeCheckIn(sampleRegId, true)
+    expect(validRpcSpy).toHaveBeenCalledWith('set_event_attendee_check_in', {
+      p_registration_id: sampleRegId,
+      p_checked_in: true,
+    })
+    expect(updated.status).toBe('checked_in')
+  })
+
+  it('rejects null payment_status, non-boolean reversal, concurrent scans, and concurrent cross-column UTRs', async () => {
+    // 1. NULL payment status must never be treated as active or eligible for check-in
+    expect(
+      isAttendeeTicketActive({
+        status: 'CONFIRMED',
+        paymentStatus: null as unknown as EventRegistrationRecord['payment_status'],
+        ticketActive: undefined,
+      }),
+    ).toBe(false)
+
+    expect(
+      isAttendeeTicketActive(
+        toAttendee(
+          {
+            id: sampleRegId,
+            event_id: '22222222-3333-4444-8555-666666666666',
+            attendee_name: 'Null Status',
+            attendee_email: 'null@example.com',
+            attendee_phone: null,
+            college: null,
+            city: null,
+            course: null,
+            academic_year: null,
+            linkedin_url: null,
+            interest: null,
+            referral_source: null,
+            ticket_code: sampleTicket,
+            ticket_active: null as unknown as boolean,
+            ticket_issued_at: null,
+            status: 'confirmed',
+            payment_status: null as unknown as EventRegistrationRecord['payment_status'],
+            payment_provider: null,
+            payment_order_id: null,
+            payment_id: null,
+            upi_transaction_ref: null,
+            payment_submitted_at: null,
+            payment_reviewed_at: null,
+            payment_reviewed_by: null,
+            amount_paise: null,
+            currency: 'INR',
+            paid_at: null,
+            registered_at: '2026-12-26T00:00:00Z',
+            checked_in_at: null,
+            checked_in_by: null,
+          },
+          {
+            id: '22222222-3333-4444-8555-666666666666',
+            name: 'After Hours',
+            date: 'TBA',
+            venue: 'TBA',
+          },
+        ),
+      ),
+    ).toBe(false)
+
+    // 8. Non-true values (false or null) passed to setEventAttendeeCheckIn must reject client-side
+    const nullSpy = mockRpc(async () => ({ data: null, error: null }))
+    await expect(
+      setEventAttendeeCheckIn(sampleRegId, null as unknown as boolean),
+    ).rejects.toThrow(/single-use and cannot be reversed/i)
+    expect(nullSpy).not.toHaveBeenCalled()
+
+    // 10 & 11. Concurrent QR check-in scans settle with at most one success and reject replay
+    let alreadyCheckedIn = false
+    mockRpc(async (fn) => {
+      expect(fn).toBe('check_in_event_attendee')
+      if (alreadyCheckedIn) {
+        return {
+          data: null,
+          error: { message: 'This ticket has already been checked in and cannot be reused.' },
+        }
+      }
+      alreadyCheckedIn = true
+      return {
+        data: {
+          id: sampleRegId,
+          event_id: '22222222-3333-4444-8555-666666666666',
+          attendee_name: 'Aarav Mehta',
+          attendee_email: 'aarav@example.com',
+          attendee_phone: null,
+          college: null,
+          city: null,
+          course: null,
+          academic_year: null,
+          linkedin_url: null,
+          interest: null,
+          referral_source: null,
+          ticket_code: sampleTicket,
+          ticket_active: true,
+          ticket_issued_at: '2026-12-25T00:05:00Z',
+          status: 'checked_in',
+          payment_status: 'paid',
+          payment_provider: 'upi_qr',
+          payment_order_id: null,
+          payment_id: '435912345678',
+          upi_transaction_ref: '435912345678',
+          payment_submitted_at: '2026-12-25T00:00:00Z',
+          payment_reviewed_at: '2026-12-25T00:05:00Z',
+          payment_reviewed_by: '33333333-4444-4555-8666-777777777777',
+          amount_paise: 19900,
+          currency: 'INR',
+          paid_at: '2026-12-25T00:05:00Z',
+          registered_at: '2026-12-24T23:55:00Z',
+          checked_in_at: '2026-12-26T10:00:00Z',
+          checked_in_by: '33333333-4444-4555-8666-777777777777',
+        },
+        error: null,
+      }
+    })
+    const concurrentCheckIns = await Promise.allSettled([
+      checkInEventAttendee(sampleTicket),
+      checkInEventAttendee(sampleTicket),
+    ])
+    expect(concurrentCheckIns.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    expect(concurrentCheckIns.filter((r) => r.status === 'rejected')).toHaveLength(1)
+
+    // 13. Concurrent cross-column UTR submissions reject duplicates with 23505
+    const usedRefs = new Set<string>(['LEGACYUTR123'])
+    mockRpc(async (fn, params) => {
+      expect(fn).toBe('submit_event_upi_utr')
+      const utr = String(params.p_utr ?? '').toUpperCase()
+      if (usedRefs.has(utr)) {
+        return {
+          data: null,
+          error: {
+            code: '23505',
+            message: 'This UPI transaction reference has already been submitted for another registration.',
+          },
+        }
+      }
+      usedRefs.add(utr)
+      return {
+        data: {
+          id: sampleRegId,
+          event_id: '22222222-3333-4444-8555-666666666666',
+          ticket_code: String(params.p_ticket_code),
+          payment_status: 'payment_pending',
+          payment_provider: 'upi_qr',
+          upi_transaction_ref: utr,
+          amount_paise: 19900,
+          currency: 'INR',
+          payment_submitted_at: '2026-12-26T10:00:00Z',
+        },
+        error: null,
+      }
+    })
+    await expect(
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 'aarav@example.com',
+        utr: 'LEGACYUTR123',
+        expectedAmountPaise: 19900,
+      }),
+    ).rejects.toThrow(/already been submitted/i)
+
+    const concurrentUtrs = await Promise.allSettled([
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 'aarav@example.com',
+        utr: 'CONCURRENTUTR99',
+        expectedAmountPaise: 19900,
+      }),
+      submitEventUpiUtr({
+        ticketCode: '88888888-3b7d-4bad-9bdd-2b0d7b3dcb6d',
+        email: 'other@example.com',
+        utr: 'CONCURRENTUTR99',
+        expectedAmountPaise: 19900,
+      }),
+    ])
+    expect(concurrentUtrs.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    expect(concurrentUtrs.filter((r) => r.status === 'rejected')).toHaveLength(1)
+
+    // 16. Normal free-event check-in succeeds once and rejects replay
+    let freeCheckedIn = false
+    mockRpc(async () => {
+      if (freeCheckedIn) {
+        return {
+          data: null,
+          error: { message: 'This ticket has already been checked in and cannot be reused.' },
+        }
+      }
+      freeCheckedIn = true
+      return {
+        data: {
+          id: sampleRegId,
+          event_id: '22222222-3333-4444-8555-666666666666',
+          attendee_name: 'Free Attendee',
+          attendee_email: 'free@example.com',
+          attendee_phone: null,
+          college: null,
+          city: null,
+          course: null,
+          academic_year: null,
+          linkedin_url: null,
+          interest: null,
+          referral_source: null,
+          ticket_code: sampleTicket,
+          ticket_active: true,
+          ticket_issued_at: '2026-12-26T09:00:00Z',
+          status: 'checked_in',
+          payment_status: 'not_required',
+          payment_provider: null,
+          payment_order_id: null,
+          payment_id: null,
+          upi_transaction_ref: null,
+          payment_submitted_at: null,
+          payment_reviewed_at: null,
+          payment_reviewed_by: null,
+          amount_paise: 0,
+          currency: 'INR',
+          paid_at: null,
+          registered_at: '2026-12-26T09:00:00Z',
+          checked_in_at: '2026-12-26T10:00:00Z',
+          checked_in_by: '33333333-4444-4555-8666-777777777777',
+        },
+        error: null,
+      }
+    })
+    const freePassScan = await checkInEventAttendee(sampleTicket)
+    expect(freePassScan.payment_status).toBe('not_required')
+    expect(freePassScan.status).toBe('checked_in')
+    await expect(checkInEventAttendee(sampleTicket)).rejects.toThrow(/cannot be reused/i)
+  })
+
+  it('verifies PostgreSQL hardening invariants in 20261226120000 migration SQL', () => {
+    const sql = migration20261226Sql
+
+    // NULL-safe payment checks (never use `payment_status not in (...)`)
+    expect(sql).not.toMatch(/payment_status\s+not\s+in\s*\(/i)
+    expect(sql).toMatch(/payment_status\s+is\s+distinct\s+from\s+'not_required'/i)
+    expect(sql).toMatch(/payment_status\s+is\s+distinct\s+from\s+'paid'/i)
+    expect(sql).toMatch(/ticket_active\s+is\s+distinct\s+from\s+true/i)
+
+    // Pre-checked-in insert block BEFORE paid/free fee branch in prepare_event_registration_payment()
+    const prepareMatch = sql.match(
+      /create or replace function public\.prepare_event_registration_payment\(\)([\s\S]*?)create or replace function/i,
+    )
+    expect(prepareMatch).toBeTruthy()
+    const prepareBody = prepareMatch?.[1] ?? ''
+    const preCheckIdx = prepareBody.indexOf("New registrations cannot be created in a checked-in state")
+    const feeBranchIdx = prepareBody.indexOf("if coalesce(fee, 0) > 0")
+    expect(preCheckIdx).toBeGreaterThan(-1)
+    expect(feeBranchIdx).toBeGreaterThan(preCheckIdx)
+    expect(prepareBody).toContain('new.checked_in_at is not null')
+    expect(prepareBody).toContain('new.checked_in_by is not null')
+
+    // Irreversible check-in & metadata tampering guard
+    expect(sql).toContain('if p_checked_in is distinct from true then')
+    expect(sql).toContain('new.checked_in_at is distinct from old.checked_in_at')
+    expect(sql).toContain('new.checked_in_by is distinct from old.checked_in_by')
+
+    // Deterministic advisory lock ordering in enforce_unique_cross_column_upi_utr()
+    expect(sql).toContain("least('upi_utr:' || lower(norm_upi), 'upi_utr:' || lower(norm_pay_id))")
+    expect(sql).toContain("greatest('upi_utr:' || lower(norm_upi), 'upi_utr:' || lower(norm_pay_id))")
+
+    // Fail-closed admin checks & search_path protection
+    expect(sql).toContain('not coalesce((select public.is_admin()), false)')
+    expect(sql).not.toContain('pg_catalog.')
+    expect(sql).toContain("set search_path = ''")
+    expect(sql).not.toMatch(/current_setting\(\s*'innovanta\./i)
   })
 })

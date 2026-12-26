@@ -577,19 +577,32 @@ export function EventsPage({
   }
 
   const handleToggleCheckIn = async (id: string, checkedIn: boolean): Promise<Attendee> => {
+    if (!checkedIn) {
+      throw new Error('Check-in is single-use and cannot be reversed once recorded.')
+    }
     if (supabaseEnabled) {
       if (!isAdmin) throw new Error('Admin access is required to update attendee check-in.')
-      const record = await setEventAttendeeCheckIn(id, checkedIn)
+      const record = await setEventAttendeeCheckIn(id, true)
       const attendee = toAttendee(record, eventDetails(record.event_id))
       setAttendees((current) => current.map((item) => item.id === attendee.id ? attendee : item))
       return attendee
     }
     const currentAttendee = attendees.find((attendee) => attendee.id === id)
     if (!currentAttendee) throw new Error('Attendee record was not found.')
+    if (currentAttendee.status === 'CANCELLED' || currentAttendee.status === 'CHECKED_IN') {
+      throw new Error(
+        currentAttendee.status === 'CANCELLED'
+          ? 'Cancelled registrations cannot be checked in.'
+          : 'This ticket has already been checked in.',
+      )
+    }
+    if (!isAttendeeTicketActive(currentAttendee)) {
+      throw new Error('Payment is not verified. This ticket is inactive.')
+    }
     const updated = {
       ...currentAttendee,
-      status: checkedIn ? 'CHECKED_IN' as const : 'CONFIRMED' as const,
-      checkedInAt: checkedIn ? new Date().toISOString() : undefined,
+      status: 'CHECKED_IN' as const,
+      checkedInAt: new Date().toISOString(),
     }
     setAttendees((prev) =>
       prev.map((attendee) => attendee.id === id ? updated : attendee),

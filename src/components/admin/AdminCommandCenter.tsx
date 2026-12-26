@@ -1380,43 +1380,43 @@ export function AdminCommandCenter() {
   }
 
   const handleToggleCheckIn = async (attendeeId: string, checkedIn: boolean): Promise<Attendee> => {
+    if (!checkedIn) {
+      throw new Error('Check-in is single-use and cannot be reversed once recorded.')
+    }
     if (supabaseReady) {
-      const record = await setEventAttendeeCheckIn(attendeeId, checkedIn)
+      const record = await setEventAttendeeCheckIn(attendeeId, true)
       const updated = toAttendee(record, resolveEventMeta(record.event_id))
       setAttendees((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
       notify(
-        `${updated.name}: ${updated.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'}`,
+        `${updated.name}: Checked in`,
         'Check-In',
-        `Toggled check-in for ${updated.name} (${updated.ticketCode})`,
+        `Checked in ${updated.name} (${updated.ticketCode})`,
       )
       return updated
     }
     const currentAttendee = attendees.find((attendee) => attendee.id === attendeeId)
     if (!currentAttendee) throw new Error('Attendee record was not found.')
-    if (checkedIn && (currentAttendee.status === 'CANCELLED' || currentAttendee.status === 'CHECKED_IN')) {
+    if (currentAttendee.status === 'CANCELLED' || currentAttendee.status === 'CHECKED_IN') {
       throw new Error(currentAttendee.status === 'CANCELLED' ? 'Cancelled registrations cannot be checked in.' : 'This ticket has already been checked in.')
     }
-    if (checkedIn && !isAttendeeTicketActive(currentAttendee)) {
+    if (!isAttendeeTicketActive(currentAttendee)) {
       throw new Error('Payment is not verified. This attendee cannot be checked in.')
     }
     const updated = {
       ...currentAttendee,
-      status: (checkedIn ? 'CHECKED_IN' : 'CONFIRMED') as Attendee['status'],
-      checkedInAt: checkedIn ? new Date().toISOString() : undefined,
+      status: 'CHECKED_IN' as Attendee['status'],
+      checkedInAt: new Date().toISOString(),
     }
     const next = attendees.map((a) =>
       a.id === attendeeId ? updated : a,
     )
     setAttendees(next)
     saveAttendees(next)
-    const target = next.find((a) => a.id === attendeeId)
-    if (target) {
-      notify(
-        `${target.name}: ${target.status === 'CHECKED_IN' ? 'Checked in' : 'Confirmed'}`,
-        'Check-In',
-        `Toggled check-in for ${target.name} (${target.ticketCode})`,
-      )
-    }
+    notify(
+      `${updated.name}: Checked in`,
+      'Check-In',
+      `Checked in ${updated.name} (${updated.ticketCode})`,
+    )
     return updated
   }
 
@@ -3251,14 +3251,14 @@ export function AdminCommandCenter() {
                         <button
                           type="button"
                           className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                          disabled={isUnverifiedPayment}
+                          disabled={isUnverifiedPayment || att.status === 'CHECKED_IN'}
                           onClick={() =>
-                            void handleToggleCheckIn(att.id, att.status !== 'CHECKED_IN').catch((err) =>
+                            void handleToggleCheckIn(att.id, true).catch((err) =>
                               setToast(err instanceof Error ? err.message : 'Check-in update failed.'),
                             )
                           }
                         >
-                          {att.status === 'CHECKED_IN' ? 'Checked in (Undo)' : 'Check in'}
+                          {att.status === 'CHECKED_IN' ? 'Checked in' : 'Check in'}
                         </button>
                         <button
                           type="button"
