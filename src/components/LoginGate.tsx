@@ -83,9 +83,12 @@ export function LoginGate({ open, onSuccess: _onSuccess, onSkip }: LoginGateProp
             )}
 
             <div className="login-gate-brand">
-              <span className="login-gate-mark">
-                <BrandLogo variant="mark" />
-              </span>
+              <BrandLogo
+                variant="mark"
+                className="auth-modal-logo"
+                alt="INNOVANTA"
+                priority
+              />
               <div>
                 <span className="eyebrow">INNOVANTA ecosystem</span>
                 <h2>Manifest · Build · Impact</h2>

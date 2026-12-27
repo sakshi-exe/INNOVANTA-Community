@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CheckCircle2, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
+import { BrandLogo } from './BrandLogo'
 import './SubpagesAndModals.css'
 
 interface AuthModalProps {
@@ -105,6 +106,14 @@ export function AuthModal({
             </div>
           ) : (
             <div className="modal-form">
+              <div className="auth-modal-brand">
+                <BrandLogo
+                  variant="mark"
+                  className="auth-modal-logo"
+                  alt="INNOVANTA"
+                  priority
+                />
+              </div>
               <span className="eyebrow">GOOGLE ACCOUNT</span>
               <h3>{mode === 'signup' ? 'Join INNOVANTA with Google' : 'Sign in to INNOVANTA'}</h3>
               <p className="studio-muted" style={{ margin: '0 0 8px' }}>
