@@ -1,5 +1,6 @@
 import migration20261226Sql from '../../supabase/migrations/20261226120000_enforce_irreversible_checkin_and_guards.sql?raw'
 import migration20261227Sql from '../../supabase/migrations/20261227160000_enforce_mandatory_upi_utr.sql?raw'
+import adminCommandCenterSource from '../components/admin/AdminCommandCenter.tsx?raw'
 import eventsPageSource from '../components/EventsPage.tsx?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isAttendeeTicketActive, ticketStatusToAttendee, toAttendee } from '../data/attendees'
@@ -59,6 +60,8 @@ describe('UPI QR helpers & UTR validation', () => {
     expect(decoded.searchParams.get('pa')).toBe('thakaretushar5260-3@oksbi')
     expect(eventsPageSource).toContain('OFFICIAL_EVENT_UPI_ID')
     expect(eventsPageSource).not.toContain('9226084811@ptyes')
+    expect(adminCommandCenterSource).toContain('Official collection ID is locked to <strong>{OFFICIAL_EVENT_UPI_ID}</strong>')
+    expect(adminCommandCenterSource).not.toContain('9226084811@ptyes')
 
     expect(formatInrFromPaise(16900)).toBe('₹169')
     expect(formatInrFromPaise(0)).toBe('Free')
@@ -904,5 +907,50 @@ describe('UPI payment RPC flows (publicData)', () => {
     expect(migration20261227Sql).toContain(
       "perform pg_advisory_xact_lock(hashtext('upi_utr:' || lower(clean_utr)));",
     )
+  })
+
+  it('prevents HTML5 pattern blocking trimmed UTRs and rejects masked recovery emails cleanly', async () => {
+    // 1. UTR form uses noValidate so pasted whitespace doesn't silently block submit before trimming
+    expect(eventsPageSource).toContain('<form noValidate onSubmit={(event) => {')
+    expect(eventsPageSource).toContain('needsEmailConfirmation')
+
+    // 2. Masked recovery emails are blocked client-side before sending an impossible ownership match to RPC
+    const rpcSpy = mockRpc(async () => ({ data: null, error: null }))
+    await expect(
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 's***@sbjit.edu.in',
+        utr: '435912345678',
+        expectedAmountPaise: 16900,
+      }),
+    ).rejects.toThrow('Registration email is required (full unmasked email) to verify ticket ownership.')
+    expect(rpcSpy).not.toHaveBeenCalled()
+
+    // 3. Pasted whitespace around a valid UTR trims & normalizes to uppercase before hitting RPC
+    const validReceipt: UpiPaymentReceipt = {
+      id: sampleRegId,
+      event_id: '22222222-3333-4444-8555-666666666666',
+      ticket_code: sampleTicket,
+      payment_status: 'payment_pending',
+      payment_provider: 'upi_qr',
+      upi_transaction_ref: 'UPI4359123456',
+      amount_paise: 16900,
+      currency: 'INR',
+      payment_submitted_at: '2026-12-27T15:00:00Z',
+    }
+    rpcSpy.mockResolvedValueOnce({ data: [validReceipt], error: null })
+    const saved = await submitEventUpiUtr({
+      ticketCode: sampleTicket,
+      email: '  Sakshi@Sbjit.Edu.In ',
+      utr: '  upi4359123456  ',
+      expectedAmountPaise: 16900,
+    })
+    expect(saved.upi_transaction_ref).toBe('UPI4359123456')
+    expect(rpcSpy).toHaveBeenCalledWith('submit_event_upi_utr', {
+      p_ticket_code: sampleTicket,
+      p_email: 'sakshi@sbjit.edu.in',
+      p_utr: 'UPI4359123456',
+      p_expected_amount_paise: 16900,
+    })
   })
 })

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -13,34 +13,7 @@ import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
 import { FeaturedEventsSection } from './components/FeaturedEventsSection'
 import { Blueprint, InfinityArt, PageTitle } from './components/PagePrimitives'
-const CHUNK_RELOAD_KEY = 'innovanta-chunk-reload-ts'
-
-function isChunkLoadError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error ?? '')
-  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk .* failed/i.test(
-    msg,
-  )
-}
-
-function lazyWithRetry<T extends ComponentType<any>>(
-  loader: () => Promise<{ default: T }>,
-) {
-  return lazy(async () => {
-    try {
-      return await loader()
-    } catch (error) {
-      if (typeof window !== 'undefined' && isChunkLoadError(error)) {
-        const lastReload = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0')
-        if (!Number.isFinite(lastReload) || Date.now() - lastReload > 15_000) {
-          window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
-          window.location.reload()
-          return new Promise<{ default: T }>(() => {})
-        }
-      }
-      throw error
-    }
-  })
-}
+import { lazyWithRetry } from './lib/chunkReload'
 
 const GlobalSearchModal = lazyWithRetry(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),

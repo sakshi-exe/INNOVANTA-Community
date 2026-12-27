@@ -485,6 +485,10 @@ export async function createAdminEventRegistration(input: {
   return data
 }
 
+export function isMaskedEmail(email: string): boolean {
+  return email.includes('***')
+}
+
 // SUBMIT UPI UTR FOR MANUAL ADMIN VERIFICATION
 export async function submitEventUpiUtr(input: {
   ticketCode: string
@@ -499,6 +503,9 @@ export async function submitEventUpiUtr(input: {
   }
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Registration email is required to verify ownership.')
+  }
+  if (isMaskedEmail(cleanEmail)) {
+    throw new Error('Registration email is required (full unmasked email) to verify ticket ownership.')
   }
   const utrError = validateUpiUtr(cleanUtr)
   if (utrError) {

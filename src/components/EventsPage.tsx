@@ -46,6 +46,7 @@ import {
   createAdminEventRegistration,
   fetchEventRegistrations,
   fetchPublicEvents,
+  isMaskedEmail,
   lookupEventTicketStatus,
   registerEventAttendee,
   saveEventMedia,
@@ -185,6 +186,7 @@ export function EventsPage({
   const [selectedEvent, setSelectedEvent] = useState<UpcomingEvent | null>(null)
   const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
   const [pendingPayment, setPendingPayment] = useState<PendingUpiPaymentState | null>(null)
+  const [pendingPaymentEmail, setPendingPaymentEmail] = useState('')
   const [upiTransactionRef, setUpiTransactionRef] = useState('')
   const [upiFieldTouched, setUpiFieldTouched] = useState(false)
   const [upiSubmitted, setUpiSubmitted] = useState(false)
@@ -547,6 +549,7 @@ export function EventsPage({
       setExternalPrompt(null)
       setIssuedPass(null)
       setPendingPayment(null)
+      setPendingPaymentEmail('')
       setUpiTransactionRef('')
       setUpiFieldTouched(false)
       setUpiSubmitted(false)
@@ -639,6 +642,7 @@ export function EventsPage({
     setSelectedEvent(null)
     setIssuedPass(null)
     setPendingPayment(null)
+    setPendingPaymentEmail('')
     setUpiTransactionRef('')
     setUpiFieldTouched(false)
     setUpiSubmitted(false)
@@ -1724,22 +1728,42 @@ export function EventsPage({
                     </div>
                   ) : (() => {
                     const upiUtrValidationError = validateUpiUtr(upiTransactionRef)
+                    const needsEmailConfirmation =
+                      !pendingPayment.email.trim() || isMaskedEmail(pendingPayment.email)
+                    const resolvedPaymentEmail = (
+                      needsEmailConfirmation ? pendingPaymentEmail : pendingPayment.email
+                    )
+                      .trim()
+                      .toLowerCase()
                     const visibleUtrError =
                       registrationError || (upiFieldTouched ? (upiUtrValidationError ?? '') : '')
                     return (
-                      <form onSubmit={(event) => {
+                      <form noValidate onSubmit={(event) => {
                         event.preventDefault()
                         if (upiSubmitting) return
                         setUpiFieldTouched(true)
-                        const validationError = validateUpiUtr(upiTransactionRef)
+                        const trimmedUtr = upiTransactionRef.trim().toUpperCase()
+                        if (trimmedUtr !== upiTransactionRef) {
+                          setUpiTransactionRef(trimmedUtr)
+                        }
+                        const validationError = validateUpiUtr(trimmedUtr)
                         if (validationError) {
                           setRegistrationError(validationError)
+                          return
+                        }
+                        if (
+                          !resolvedPaymentEmail ||
+                          isMaskedEmail(resolvedPaymentEmail) ||
+                          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resolvedPaymentEmail)
+                        ) {
+                          setRegistrationError(
+                            'Please enter the full registered email address used for this registration.',
+                          )
                           return
                         }
                         setUpiSubmitting(true)
                         setRegistrationError('')
                         if (!supabaseEnabled) {
-                          const cleanUtr = upiTransactionRef.trim().toUpperCase()
                           setAttendees((prev) =>
                             prev.map((item) =>
                               item.id === pendingPayment.id
@@ -1747,31 +1771,33 @@ export function EventsPage({
                                     ...item,
                                     paymentStatus: 'payment_pending',
                                     ticketActive: false,
-                                    upiTransactionRef: cleanUtr,
-                                    paymentId: cleanUtr,
+                                    upiTransactionRef: trimmedUtr,
+                                    paymentId: trimmedUtr,
                                     paymentSubmittedAt: new Date().toISOString(),
                                   }
                                 : item,
                             ),
                           )
-                          setPendingPayment((prev) => (prev ? { ...prev, submittedUtr: cleanUtr } : prev))
+                          setPendingPayment((prev) =>
+                            prev ? { ...prev, email: resolvedPaymentEmail, submittedUtr: trimmedUtr } : prev,
+                          )
                           setUpiSubmitted(true)
                           setUpiSubmitting(false)
                           return
                         }
                         void submitEventUpiUtr({
                           ticketCode: pendingPayment.ticketCode,
-                          email: pendingPayment.email,
-                          utr: upiTransactionRef,
+                          email: resolvedPaymentEmail,
+                          utr: trimmedUtr,
                           expectedAmountPaise: pendingPayment.amountPaise,
                         })
                           .then((receipt) => {
-                            const recordedUtr = receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase()
+                            const recordedUtr = receipt.upi_transaction_ref ?? trimmedUtr
                             saveTicketRecoveryRef({
                               registrationId: pendingPayment.id,
                               eventId: selectedEvent.id,
                               ticketCode: pendingPayment.ticketCode,
-                              email: pendingPayment.email,
+                              email: resolvedPaymentEmail,
                               ownerUserId: user?.id,
                             })
                             setAttendees((prev) =>
@@ -1792,6 +1818,7 @@ export function EventsPage({
                               prev
                                 ? {
                                     ...prev,
+                                    email: resolvedPaymentEmail,
                                     amountPaise: receipt.amount_paise ?? prev.amountPaise,
                                     submittedUtr: recordedUtr,
                                   }
@@ -1805,6 +1832,23 @@ export function EventsPage({
                           })
                           .finally(() => setUpiSubmitting(false))
                       }}>
+                        {needsEmailConfirmation && (
+                          <label>Registered email address
+                            <input
+                              type="email"
+                              required
+                              autoComplete="email"
+                              value={pendingPaymentEmail}
+                              style={{ fontSize: '16px' }}
+                              onChange={(event) => {
+                                setRegistrationError('')
+                                setPendingPaymentEmail(event.target.value)
+                              }}
+                              placeholder="Enter the email used during registration"
+                              disabled={upiSubmitting}
+                            />
+                          </label>
+                        )}
                         <label>UPI transaction reference / UTR
                           <input
                             required
