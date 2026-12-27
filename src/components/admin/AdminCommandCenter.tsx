@@ -1568,6 +1568,16 @@ export function AdminCommandCenter() {
       throw new Error('Payment verification requires the connected Supabase database.')
     }
 
+    const target = attendees.find((item) => item.id === attendeeId)
+    if (
+      approve &&
+      target &&
+      authUser?.email &&
+      target.email.trim().toLowerCase() === authUser.email.trim().toLowerCase()
+    ) {
+      throw new Error('You cannot approve your own event payment. Another verified admin must review it.')
+    }
+
     const record = await reviewEventUpiPayment(attendeeId, approve)
     const updated = toAttendee(record, resolveEventMeta(record.event_id))
     setAttendees((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
@@ -3538,12 +3548,22 @@ export function AdminCommandCenter() {
                         </small>
                       </div>
                       <div className="studio-item-actions">
-                        {att.paymentStatus === 'payment_pending' && submittedUtr && (
+                        {att.paymentStatus === 'payment_pending' && submittedUtr && (() => {
+                          const isSelfRegistration = Boolean(
+                            authUser?.email &&
+                              att.email.trim().toLowerCase() === authUser.email.trim().toLowerCase(),
+                          )
+                          return (
                           <>
                             <button
                               type="button"
                               className="solid-button"
-                              disabled={verifyingPaymentId === att.id}
+                              disabled={verifyingPaymentId === att.id || isSelfRegistration}
+                              title={
+                                isSelfRegistration
+                                  ? 'Admins cannot approve their own event payment'
+                                  : undefined
+                              }
                               onClick={() => {
                                 setVerifyingPaymentId(att.id)
                                 void handleReviewPayment(att.id, true)
@@ -3551,7 +3571,7 @@ export function AdminCommandCenter() {
                                   .finally(() => setVerifyingPaymentId(null))
                               }}
                             >
-                              Approve Paid
+                              {isSelfRegistration ? 'Self-approval blocked' : 'Approve Paid'}
                             </button>
                             <button
                               type="button"
@@ -3567,7 +3587,8 @@ export function AdminCommandCenter() {
                               Reject
                             </button>
                           </>
-                        )}
+                          )
+                        })()}
                         {att.status === 'CHECKED_IN' && (
                           <button
                             type="button"

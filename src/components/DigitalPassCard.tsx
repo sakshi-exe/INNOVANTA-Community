@@ -14,6 +14,7 @@ import {
 import { isAttendeeTicketActive, type Attendee } from '../data/attendees'
 import { formatInrFromPaise } from '../lib/upiPayments'
 import { QrCodeSvg } from './QrCodeSvg'
+import { SupportContactBlock } from './SupportContactBlock'
 import './DigitalPassCard.css'
 import './SubpagesAndModals.css'
 
@@ -344,6 +345,14 @@ export function DigitalPassCard({
             Done
           </button>
         )}
+      </div>
+
+      <div className="pass-support-strip">
+        <SupportContactBlock
+          variant="inline"
+          heading="Ticket or QR help?"
+          summary="Reach INNOVANTA support for pass, UTR, or check-in assistance:"
+        />
       </div>
     </div>
   )

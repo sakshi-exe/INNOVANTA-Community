@@ -584,14 +584,26 @@ export async function lookupEventTicketStatus(ticketCode: string, email: string)
   return record
 }
 
-// FETCH AUTHENTICATED MEMBER'S OWN EVENT PASSES
-export async function fetchMyEventPasses() {
+let inflightMyPasses: Promise<Awaited<ReturnType<typeof fetchMyEventPassesUncached>>> | null = null
+
+async function fetchMyEventPassesUncached() {
   const { data, error } = await getSupabaseClient().rpc('get_my_event_passes')
   throwAttendeeOperationError(
     error,
     'Pass lookup is unavailable because the latest ticket migration has not been applied.',
   )
   return Array.isArray(data) ? data : []
+}
+
+// FETCH AUTHENTICATED MEMBER'S OWN EVENT PASSES (INFLIGHT-DEDUPLICATED)
+export async function fetchMyEventPasses() {
+  if (inflightMyPasses) {
+    return inflightMyPasses
+  }
+  inflightMyPasses = fetchMyEventPassesUncached().finally(() => {
+    inflightMyPasses = null
+  })
+  return inflightMyPasses
 }
 
 // CHECK IN EVENT ATTENDEE

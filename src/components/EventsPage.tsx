@@ -95,8 +95,13 @@ import { EventCalendar } from './EventCalendar'
 import type { GalleryTarget } from './EventGalleryModal'
 import { FeatureBoundary } from './FeatureBoundary'
 import { PastEventSlideshow } from './PastEventSlideshow'
+import { SupportContactBlock } from './SupportContactBlock'
 import { TurnstileChallenge } from './TurnstileChallenge'
 import { UpcomingEventShowcase } from './UpcomingEventShowcase'
+import {
+  formatUserFacingPaymentError,
+  formatUserFacingRegistrationError,
+} from '../lib/support'
 
 const CheckInDesk = lazy(() =>
   import('./CheckInDesk').then((m) => ({ default: m.CheckInDesk })),
@@ -768,11 +773,7 @@ export function EventsPage({
       setRegLinkedIn('')
       setRegReferral('')
     } catch (caught) {
-      setRegistrationError(
-        caught instanceof Error
-          ? caught.message
-          : 'Registration could not be saved. Please try again later.',
-      )
+      setRegistrationError(formatUserFacingRegistrationError(caught))
       setTurnstileToken('')
       setTurnstileResetKey((current) => current + 1)
     } finally {
@@ -1537,6 +1538,8 @@ export function EventsPage({
               </div>
             </section>
           )}
+
+          <SupportContactBlock variant="section" />
         </div>
       </PageTitle>
 
@@ -1725,6 +1728,11 @@ export function EventsPage({
                           Done
                         </button>
                       </div>
+                      <SupportContactBlock
+                        variant="inline"
+                        heading="Payment verification help?"
+                        summary="Contact INNOVANTA support with your UTR if you need verification assistance:"
+                      />
                     </div>
                   ) : (() => {
                     const upiUtrValidationError = validateUpiUtr(upiTransactionRef)
@@ -1828,7 +1836,7 @@ export function EventsPage({
                           })
                           .catch((error: unknown) => {
                             setUpiSubmitted(false)
-                            setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.')
+                            setRegistrationError(formatUserFacingPaymentError(error))
                           })
                           .finally(() => setUpiSubmitting(false))
                       }}>
@@ -1888,6 +1896,11 @@ export function EventsPage({
                         >
                           {upiSubmitting ? 'Submitting…' : 'Submit payment reference'}
                         </button>
+                        <SupportContactBlock
+                          variant="inline"
+                          heading="Having trouble with UPI or UTR?"
+                          summary="Contact INNOVANTA support directly:"
+                        />
                       </form>
                     )
                   })()}
@@ -1912,7 +1925,12 @@ export function EventsPage({
                   <p className="modal-meta">
                     {selectedEvent.date} · {selectedEvent.time}
                   </p>
-                  {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
+                  {registrationError && (
+                    <>
+                      <p className="registration-error" role="alert">{registrationError}</p>
+                      <SupportContactBlock variant="inline" />
+                    </>
+                  )}
                   <label>
                     Full name
                     <input
@@ -2191,7 +2209,12 @@ export function EventsPage({
                     Enter your Registration Reference / Ticket ID and registered email to inspect your payment status or
                     view your verified QR pass.
                   </p>
-                  {lookupError && <p className="registration-error" role="alert">{lookupError}</p>}
+                  {lookupError && (
+                    <>
+                      <p className="registration-error" role="alert">{lookupError}</p>
+                      <SupportContactBlock variant="inline" />
+                    </>
+                  )}
                   <label>
                     Ticket ID / Reference ID
                     <input

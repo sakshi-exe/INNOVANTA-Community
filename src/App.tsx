@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowRight, ArrowUp, Cpu, FlaskConical, GraduationCap,
-  Lock, Mail, Menu, MessageSquare, Moon, Search, Sun, Rocket, Users, Briefcase,
+  Lock, Mail, Menu, MessageSquare, Moon, Phone, Search, Sun, Rocket, Users, Briefcase,
   X
 } from 'lucide-react'
 import { IntroSplash } from './components/IntroSplash'
@@ -14,6 +14,12 @@ import { WhatWeDoSection } from './components/WhatWeDoSection'
 import { FeaturedEventsSection } from './components/FeaturedEventsSection'
 import { Blueprint, InfinityArt, PageTitle } from './components/PagePrimitives'
 import { checkForUpdatedDeployment, lazyWithRetry } from './lib/chunkReload'
+import {
+  INNOVANTA_SUPPORT_EMAIL,
+  INNOVANTA_SUPPORT_MAILTO,
+  INNOVANTA_SUPPORT_PHONE,
+  INNOVANTA_SUPPORT_PHONE_HREF,
+} from './lib/support'
 
 const GlobalSearchModal = lazyWithRetry(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
@@ -608,11 +614,19 @@ function Footer({ onOpenSearch }: { onOpenSearch?: () => void }) {
             </a>
             <a
               className="footer-social-link"
-              href="mailto:hello@innovanta.org"
-              aria-label="Email INNOVANTA"
-              title="Email INNOVANTA"
+              href={INNOVANTA_SUPPORT_MAILTO}
+              aria-label="Email INNOVANTA Support"
+              title={`Email ${INNOVANTA_SUPPORT_EMAIL}`}
             >
               <Mail size={16} strokeWidth={1.7} />
+            </a>
+          </div>
+          <div className="footer-support-links" aria-label="INNOVANTA support contact">
+            <a href={INNOVANTA_SUPPORT_PHONE_HREF}>
+              <Phone size={13} strokeWidth={1.7} aria-hidden="true" /> {INNOVANTA_SUPPORT_PHONE}
+            </a>
+            <a href={INNOVANTA_SUPPORT_MAILTO}>
+              <Mail size={13} strokeWidth={1.7} aria-hidden="true" /> {INNOVANTA_SUPPORT_EMAIL}
             </a>
           </div>
           <button
@@ -926,7 +940,7 @@ function AnimatedRoutes({
                 <FeatureBoundary
                   feature="contactForms"
                   title="Collaboration form paused"
-                  message="Online collaboration enquiries are temporarily paused. Email hello@innovanta.org instead."
+                  message={`Online collaboration enquiries are temporarily paused. Email ${INNOVANTA_SUPPORT_EMAIL} or call ${INNOVANTA_SUPPORT_PHONE} instead.`}
                 >
                   <ContactFormPage type="collaboration" />
                 </FeatureBoundary>
@@ -968,7 +982,7 @@ function AnimatedRoutes({
                 <FeatureBoundary
                   feature="contactForms"
                   title="Contact form paused"
-                  message="Online contact enquiries are temporarily paused. Email hello@innovanta.org instead."
+                  message={`Online contact enquiries are temporarily paused. Email ${INNOVANTA_SUPPORT_EMAIL} or call ${INNOVANTA_SUPPORT_PHONE} instead.`}
                 >
                   <ContactFormPage type="contact" />
                 </FeatureBoundary>

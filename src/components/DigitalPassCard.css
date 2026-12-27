@@ -516,7 +516,12 @@
     box-shadow: none !important;
   }
 
-  .pass-actions {
+  .pass-actions,
+  .pass-support-strip {
     display: none !important;
   }
+}
+
+.pass-support-strip {
+  margin-top: 10px;
 }
