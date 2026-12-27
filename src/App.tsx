@@ -48,9 +48,7 @@ const GlobalSearchModal = lazyWithRetry(() =>
 const SiteAssistant = lazyWithRetry(() =>
   import('./components/SiteAssistant').then((m) => ({ default: m.SiteAssistant })),
 )
-const LoginGate = lazyWithRetry(() =>
-  import('./components/LoginGate').then((m) => ({ default: m.LoginGate })),
-)
+import { clearPendingEventRegistration } from './lib/registrationFlow'
 import { FeatureBoundary } from './components/FeatureBoundary'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { useSiteControl, useSiteFeature } from './lib/siteControl'
@@ -162,20 +160,19 @@ function Logo() {
 function Navbar({
   user,
   isAdmin,
-  onAuthSuccess,
+  onOpenAuthModal,
   onLogout,
   onOpenSearch,
 }: {
   user: AuthUser | null
   isAdmin: boolean
-  onAuthSuccess: () => void
+  onOpenAuthModal: (mode: 'login' | 'signup') => void
   onLogout: () => void
   onOpenSearch: () => void
 }) {
   const visibleNavItems = nav.filter((item) => item.to !== '/admin' || isAdmin)
   const location = useLocation()
   const [dark, setDark] = useState(() => localStorage.getItem('innovanta-theme') === 'dark')
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null)
   const { enabled: globalSearchEnabled } = useSiteFeature('globalSearch')
   const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null)
   const mobileMenuOpen = mobileMenuPath === location.pathname
@@ -305,10 +302,10 @@ function Navbar({
             </>
           ) : (
             <>
-              <button type="button" className="text-button" onClick={() => setAuthMode('login')}>
+              <button type="button" className="text-button" onClick={() => onOpenAuthModal('login')}>
                 Log in
               </button>
-              <button type="button" className="outline-button" onClick={() => setAuthMode('signup')}>
+              <button type="button" className="outline-button" onClick={() => onOpenAuthModal('signup')}>
                 Sign up
               </button>
             </>
@@ -361,19 +358,6 @@ function Navbar({
             )}
           </nav>
         </>
-      )}
-      {authMode !== null && (
-        <Suspense fallback={null}>
-          <AuthModal
-            mode={authMode}
-            onClose={() => setAuthMode(null)}
-            onSwitchMode={setAuthMode}
-            onSuccess={() => {
-              setAuthMode(null)
-              onAuthSuccess()
-            }}
-          />
-        </Suspense>
       )}
     </>
   )
@@ -499,7 +483,7 @@ function Events({
   onRequireLogin,
 }: {
   isAuthenticated?: boolean
-  onRequireLogin?: () => void
+  onRequireLogin?: (event?: { id: string; name: string }) => void
 }) {
   return (
     <EventsPage
@@ -820,7 +804,7 @@ function ProtectedRoute({
           <Lock size={32} strokeWidth={1.5} />
           <h2>Admin workspace unavailable</h2>
           <p>{access.message}</p>
-          <button type="button" className="solid-button" onClick={onOpenLogin}>
+          <button type="button" className="solid-button" onClick={() => onOpenLogin()}>
             Log in or sign up <ArrowRight size={15} strokeWidth={1.5} />
           </button>
         </div>
@@ -839,7 +823,7 @@ function ProtectedRoute({
           <Lock size={32} strokeWidth={1.5} />
           <h2>Authentication required</h2>
           <p>Log in with Google or create an account to access this workspace.</p>
-          <button type="button" className="solid-button" onClick={onOpenLogin}>
+          <button type="button" className="solid-button" onClick={() => onOpenLogin()}>
             Log in or sign up <ArrowRight size={15} strokeWidth={1.5} />
           </button>
         </div>
@@ -876,7 +860,7 @@ function AnimatedRoutes({
   user: AuthUser | null
   adminAccess: AdminAccess
   authLoading: boolean
-  onOpenLogin: () => void
+  onOpenLogin: (targetEvent?: { id: string; name: string }) => void
 }) {
   const location = useLocation()
   const isAdmin = adminAccess.allowed
@@ -1004,10 +988,10 @@ function AnimatedRoutes({
 function AppShellContent() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [introDone, setIntroDone] = useState(false)
   const [idleEnhancementsReady, setIdleEnhancementsReady] = useState(false)
   const [assistantLoaded, setAssistantLoaded] = useState(false)
-  const [loginRequested, setLoginRequested] = useState(false)
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup' | null>(null)
+  const [authModalSubtitle, setAuthModalSubtitle] = useState<string | undefined>(undefined)
   const [searchOpen, setSearchOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const logoutNotice = logoutError
@@ -1081,6 +1065,15 @@ function AppShellContent() {
 
   const user: AuthUser | null = resolveIdentity(supaAuth.user, supaAuth.profile)
   const isAdmin = adminAccess.allowed
+  const activeAuthModalMode = user ? null : authModalMode
+
+  const openAuthModal = useCallback(
+    (mode: 'login' | 'signup' = 'login', subtitle?: string) => {
+      setAuthModalSubtitle(subtitle)
+      setAuthModalMode(mode)
+    },
+    [],
+  )
 
   const [broadcast, setBroadcast] = useState(() => loadClubBroadcast())
 
@@ -1107,7 +1100,8 @@ function AppShellContent() {
   }, [])
 
   const handleAuthSuccess = () => {
-    setLoginRequested(false)
+    setAuthModalMode(null)
+    setAuthModalSubtitle(undefined)
   }
 
   const handleLogout = async () => {
@@ -1127,10 +1121,6 @@ function AppShellContent() {
     }
   }
 
-  const handleIntroComplete = useCallback(() => {
-    setIntroDone(true)
-  }, [])
-
   return (
     <>
       <a href="#main-content" className="skip-link">
@@ -1145,16 +1135,54 @@ function AppShellContent() {
         </div>
       )}
       <FeatureBoundary feature="introSplash" silent>
-        <IntroSplash onComplete={handleIntroComplete} />
+        <IntroSplash />
       </FeatureBoundary>
-      {loginRequested && !showMaintenanceScreen && (introDone || !siteFlags.introSplash.enabled) && !supaAuth.loading && !user && (
-        <Suspense fallback={null}>
-          <LoginGate
-            open
-            onSuccess={handleAuthSuccess}
-            onSkip={() => {
-              setLoginRequested(false)
+      {activeAuthModalMode !== null && !showMaintenanceScreen && (
+        <Suspense
+          fallback={
+            <div
+              className="modal-backdrop"
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 120,
+                background: 'rgba(12, 10, 14, 0.76)',
+                display: 'grid',
+                placeItems: 'center',
+                padding: 16,
+              }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Opening Google sign-in"
+            >
+              <div
+                className="event-modal auth-modal"
+                style={{
+                  width: 'min(480px, 100%)',
+                  background: 'var(--card, #f7f1e6)',
+                  color: 'var(--text, #1d1816)',
+                  border: '1px solid var(--border, #d8cab6)',
+                  borderRadius: 16,
+                  padding: 32,
+                }}
+              >
+                <p style={{ margin: 0 }}>Opening Google sign-in…</p>
+              </div>
+            </div>
+          }
+        >
+          <AuthModal
+            mode={activeAuthModalMode}
+            subtitle={authModalSubtitle}
+            onClose={() => {
+              setAuthModalMode(null)
+              setAuthModalSubtitle(undefined)
             }}
+            onDismiss={() => {
+              clearPendingEventRegistration()
+            }}
+            onSwitchMode={(nextMode) => setAuthModalMode(nextMode)}
+            onSuccess={handleAuthSuccess}
           />
         </Suspense>
       )}
@@ -1163,7 +1191,7 @@ function AppShellContent() {
       <Navbar
         user={user}
         isAdmin={isAdmin}
-        onAuthSuccess={handleAuthSuccess}
+        onOpenAuthModal={(mode) => openAuthModal(mode)}
         onLogout={() => { void handleLogout() }}
         onOpenSearch={() => setSearchOpen(true)}
       />
@@ -1240,8 +1268,13 @@ function AppShellContent() {
           user={user}
           adminAccess={adminAccess}
           authLoading={supaAuth.loading}
-          onOpenLogin={() => {
-            setLoginRequested(true)
+          onOpenLogin={(targetEvent) => {
+            openAuthModal(
+              'login',
+              targetEvent?.name
+                ? `Sign in with Google to continue registering for ${targetEvent.name}.`
+                : undefined,
+            )
           }}
         />
       )}

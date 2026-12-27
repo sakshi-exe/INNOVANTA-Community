@@ -6,7 +6,9 @@ import './SubpagesAndModals.css'
 
 interface AuthModalProps {
   mode: 'login' | 'signup' | null
+  subtitle?: string
   onClose: () => void
+  onDismiss?: () => void
   onSwitchMode: (mode: 'login' | 'signup') => void
   onSuccess: () => void
 }
@@ -22,7 +24,14 @@ function GoogleMark() {
   )
 }
 
-export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSuccess: _onSuccess }: AuthModalProps) {
+export function AuthModal({
+  mode,
+  subtitle,
+  onClose,
+  onDismiss,
+  onSwitchMode: _onSwitchMode,
+  onSuccess: _onSuccess,
+}: AuthModalProps) {
   const { signInWithGoogle, configured } = useAuth()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -32,9 +41,16 @@ export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSucces
     setError('')
     setDone(false)
     setSubmitting(false)
-  }, [mode])
+  }, [mode, subtitle])
 
   if (!mode) return null
+
+  const handleDismiss = () => {
+    if (!submitting) {
+      onDismiss?.()
+    }
+    onClose()
+  }
 
   const handleGoogle = async () => {
     if (submitting) return
@@ -56,7 +72,7 @@ export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSucces
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.2 }}
-        onClick={onClose}
+        onClick={handleDismiss}
       >
         <motion.div
           className="event-modal auth-modal"
@@ -72,7 +88,7 @@ export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSucces
           <button
             className="modal-close"
             type="button"
-            onClick={onClose}
+            onClick={handleDismiss}
             aria-label="Close authentication modal"
           >
             <X size={16} strokeWidth={1.5} />
@@ -92,7 +108,7 @@ export function AuthModal({ mode, onClose, onSwitchMode: _onSwitchMode, onSucces
               <span className="eyebrow">GOOGLE ACCOUNT</span>
               <h3>{mode === 'signup' ? 'Join INNOVANTA with Google' : 'Sign in to INNOVANTA'}</h3>
               <p className="studio-muted" style={{ margin: '0 0 8px' }}>
-                Sign in securely with your Google account to continue.
+                {subtitle || 'Sign in securely with your Google account to continue.'}
               </p>
 
               <button

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
@@ -73,9 +73,13 @@ import {
   validateUpiUtr,
 } from '../lib/upiPayments'
 import {
+  clearPendingEventRegistration,
   EVENT_OCCUPATION_OPTIONS,
   normalizeReferralCode,
+  readPendingEventRegistration,
+  resolveEventRegistrationTarget,
   resolveRegistrationOutcome,
+  savePendingEventRegistration,
   type PendingUpiPaymentState,
 } from '../lib/registrationFlow'
 import {
@@ -121,11 +125,16 @@ export function EventsPage({
     children?: React.ReactNode
   }>
   isAuthenticated?: boolean
-  onRequireLogin?: () => void
+  onRequireLogin?: (event?: UpcomingEvent) => void
 }) {
   const supabaseEnabled = isSupabaseConfigured()
   const { profile, user, loading: authLoading, configured, error: authError } = useAuth()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const canRegister = isAuthenticated !== undefined ? isAuthenticated : Boolean(user)
+  const pendingAuthEventIdRef = useRef<string | null>(null)
+  const [externalPrompt, setExternalPrompt] = useState<{ event: UpcomingEvent; url: string } | null>(null)
+  const [registrationNotice, setRegistrationNotice] = useState<{ eventId: string; message: string } | null>(null)
   const [upcoming, setUpcoming] = useState<UpcomingEvent[]>(() => {
     if (supabaseEnabled) return defaultUpcomingEvents
     try {
@@ -229,13 +238,22 @@ export function EventsPage({
       if (galleryTarget) setGalleryTarget(null)
       else if (checkInOpen) setCheckInOpen(false)
       else if (statusLookupOpen) setStatusLookupOpen(false)
+      else if (externalPrompt) setExternalPrompt(null)
       else if (selectedEvent) closeRegistration()
       else if (adminDrawerOpen) setAdminDrawerOpen(false)
       else if (adminOpen) setAdminOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [galleryTarget, checkInOpen, statusLookupOpen, selectedEvent, adminDrawerOpen, adminOpen])
+  }, [
+    galleryTarget,
+    checkInOpen,
+    statusLookupOpen,
+    externalPrompt,
+    selectedEvent,
+    adminDrawerOpen,
+    adminOpen,
+  ])
 
   useEffect(() => {
     let cancelled = false
@@ -502,17 +520,108 @@ export function EventsPage({
 
   const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() ?? ''
 
-  const openRegistrationModal = (ev: UpcomingEvent) => {
-    setIssuedPass(null)
-    setPendingPayment(null)
-    setUpiTransactionRef('')
-    setUpiSubmitted(false)
-    setUpiCopied(false)
-    setRegistrationError('')
-    setTurnstileError('')
-    setRegReferralCode('')
-    setSelectedEvent(ev)
-  }
+  const openRegistrationModal = useCallback(
+    (ev: UpcomingEvent) => {
+      const target = resolveEventRegistrationTarget(ev)
+      if (target.kind === 'external') {
+        setRegistrationNotice(null)
+        setExternalPrompt({ event: ev, url: target.url })
+        return
+      }
+      if (target.kind === 'invalid_external') {
+        setRegistrationNotice({ eventId: ev.id, message: target.message })
+        return
+      }
+      setRegistrationNotice(null)
+      setExternalPrompt(null)
+      setIssuedPass(null)
+      setPendingPayment(null)
+      setUpiTransactionRef('')
+      setUpiSubmitted(false)
+      setUpiCopied(false)
+      setRegistrationError('')
+      setTurnstileError('')
+      setRegReferralCode('')
+      const defaultName =
+        profile?.full_name?.trim() ||
+        (typeof user?.user_metadata?.full_name === 'string'
+          ? user.user_metadata.full_name.trim()
+          : '')
+      const defaultEmail = user?.email?.trim() || ''
+      setRegName((current) => current || defaultName)
+      setRegEmail((current) => current || defaultEmail)
+      setSelectedEvent(ev)
+    },
+    [profile?.full_name, user?.email, user?.user_metadata],
+  )
+
+  const handleRequireLoginForEvent = useCallback(
+    (targetEvent?: UpcomingEvent) => {
+      if (targetEvent) {
+        savePendingEventRegistration({
+          eventId: targetEvent.id,
+          eventName: targetEvent.name,
+          returnPath: '/events',
+        })
+        pendingAuthEventIdRef.current = targetEvent.id
+      }
+      if (onRequireLogin) {
+        onRequireLogin(targetEvent)
+        return
+      }
+      setRegistrationNotice({
+        eventId: targetEvent?.id ?? '',
+        message: 'Please sign in with Google to continue registering for this event.',
+      })
+    },
+    [onRequireLogin],
+  )
+
+  useEffect(() => {
+    if (!canRegister) {
+      void import('./AuthModal')
+    }
+  }, [canRegister])
+
+  useEffect(() => {
+    if (!canRegister || eventsLoading) return
+    const queryEventId = searchParams.get('register')?.trim() || ''
+    const storedIntent = readPendingEventRegistration()
+    const targetId =
+      queryEventId || pendingAuthEventIdRef.current || storedIntent?.eventId || ''
+    if (!targetId) return
+
+    clearPendingEventRegistration()
+    pendingAuthEventIdRef.current = null
+    if (queryEventId) {
+      navigate('/events', { replace: true })
+    }
+
+    const matched =
+      upcoming.find((ev) => ev.id === targetId) ??
+      (storedIntent?.eventName
+        ? upcoming.find(
+            (ev) => ev.name.trim().toLowerCase() === storedIntent.eventName!.trim().toLowerCase(),
+          )
+        : undefined)
+
+    if (!matched) return
+    if (matched.status !== 'OPEN') {
+      setRegistrationNotice({
+        eventId: matched.id,
+        message: `${matched.name} is currently ${matched.status === 'CLOSED' ? 'closed for registration' : 'opening soon'}.`,
+      })
+      return
+    }
+    openRegistrationModal(matched)
+  }, [
+    canRegister,
+    eventsLoading,
+    navigate,
+    openRegistrationModal,
+    searchParams,
+    upcoming,
+  ])
 
   const closeRegistration = () => {
     setSelectedEvent(null)
@@ -1144,9 +1253,11 @@ export function EventsPage({
             <EventCalendar
               upcoming={upcoming}
               past={past}
+              canRegister={canRegister}
+              onRequireLogin={(ev) => handleRequireLoginForEvent(ev)}
               onRegister={(ev) => {
                 if (!canRegister) {
-                  onRequireLogin?.()
+                  handleRequireLoginForEvent(ev)
                   return
                 }
                 openRegistrationModal(ev)
@@ -1219,7 +1330,12 @@ export function EventsPage({
                           isAdmin={isAdmin}
                           canRegister={canRegister}
                           hasExistingPass={Boolean(existingPass)}
-                          onRequireLogin={onRequireLogin}
+                          registrationNotice={
+                            registrationNotice?.eventId === event.id
+                              ? registrationNotice.message
+                              : undefined
+                          }
+                          onRequireLogin={(targetEvent) => handleRequireLoginForEvent(targetEvent)}
                           onRegisterModal={(targetEvent) => {
                             openRegistrationModal(targetEvent)
                           }}
@@ -1406,6 +1522,68 @@ export function EventsPage({
           )}
         </div>
       </PageTitle>
+
+      {/* External Registration Continuation Modal */}
+      <AnimatePresence>
+        {externalPrompt && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setExternalPrompt(null)}
+          >
+            <motion.div
+              className="event-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Continue registration for ${externalPrompt.event.name}`}
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                className="modal-close"
+                type="button"
+                onClick={() => setExternalPrompt(null)}
+                aria-label="Close modal"
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+              <div className="modal-form">
+                <span className="eyebrow">External registration</span>
+                <h3>{externalPrompt.event.name}</h3>
+                <p>
+                  You are signed in. Continue to the official external registration page below to
+                  complete your entry.
+                </p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+                  <a
+                    className="solid-button"
+                    href={externalPrompt.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setExternalPrompt(null)}
+                  >
+                    <span>Open registration link</span>
+                    <ExternalLink size={15} strokeWidth={1.5} />
+                  </a>
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() => setExternalPrompt(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Registration Modal */}
       <AnimatePresence>

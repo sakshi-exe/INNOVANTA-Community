@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useAuth } from './AuthProvider'
 import { resolveAdminAccess } from './identity'
+import { readPendingEventRegistration, resolvePostLoginDestination } from '../lib/registrationFlow'
 import './auth.css'
 
 function AuthShell({
@@ -69,7 +70,15 @@ export function LoginPage() {
   const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
 
   if (loading) return <AuthLoading />
-  if (user && profile) return <Navigate to={adminAccess.allowed ? '/admin' : destination} replace />
+  const pendingEvent = readPendingEventRegistration()
+  if (user && profile) {
+    const target = resolvePostLoginDestination({
+      adminAllowed: adminAccess.allowed,
+      fallbackDestination: destination,
+      pendingEvent,
+    })
+    return <Navigate to={target} replace />
+  }
 
   async function handleGoogle() {
     if (submitting) return

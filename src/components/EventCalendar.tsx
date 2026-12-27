@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { isTbaValue, type PastEventHighlight, type RegistrationStatus, type UpcomingEvent } from '../data/events'
 import { getDriveSizedImageUrl } from '../lib/driveGallery'
+import { resolveEventRegistrationTarget } from '../lib/registrationFlow'
 import type { GalleryTarget } from './EventGalleryModal'
 
 type CalendarEntry =
@@ -22,6 +23,8 @@ type CalendarEntry =
 interface EventCalendarProps {
   upcoming: UpcomingEvent[]
   past: PastEventHighlight[]
+  canRegister?: boolean
+  onRequireLogin?: (event: UpcomingEvent) => void
   onRegister: (event: UpcomingEvent) => void
   onOpenGallery: (target: GalleryTarget) => void
 }
@@ -131,8 +134,19 @@ const monthSlideVariants = {
   }),
 }
 
-export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: EventCalendarProps) {
+export function EventCalendar({
+  upcoming,
+  past,
+  canRegister = true,
+  onRequireLogin,
+  onRegister,
+  onOpenGallery,
+}: EventCalendarProps) {
   const [today, setToday] = useState<TodaySnapshot>(() => getTodaySnapshot())
+  const [calendarUrlErrorState, setCalendarUrlErrorState] = useState<{
+    dateKey: string
+    message: string
+  } | null>(null)
   const prevTodayRef = useRef<TodaySnapshot>(today)
 
   const entries = useMemo<CalendarEntry[]>(() => {
@@ -160,6 +174,10 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
   const [viewMonth, setViewMonth] = useState(today.month)
   const [direction, setDirection] = useState(1)
   const [selectedKey, setSelectedKey] = useState<string>(today.dateKey)
+  const calendarUrlError =
+    calendarUrlErrorState && calendarUrlErrorState.dateKey === selectedKey
+      ? calendarUrlErrorState.message
+      : ''
 
   useEffect(() => {
     let midnightTimer: number | undefined
@@ -498,6 +516,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                 {selectedEntries.map((entry) => {
                   if (entry.kind === 'upcoming') {
                     const ev = entry.event
+                    const registrationTarget = resolveEventRegistrationTarget(ev)
                     const statusCls =
                       ev.status === 'OPEN' ? 'open' : ev.status === 'CLOSED' ? 'closed' : 'soon'
                     return (
@@ -512,7 +531,7 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                         </div>
 
                         <h3>{ev.name}</h3>
-                        <p className="spotlight-desc">{ev.description}</p>
+                        <p className="spotlight-desc">{ev.shortDescription || ev.description}</p>
 
                         <div className="spotlight-meta">
                           <div>
@@ -535,15 +554,36 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
 
                         <div className="spotlight-actions">
                           {ev.status === 'OPEN' ? (
-                            ev.registrationUrl && ev.registrationUrl !== 'https://forms.gle/' ? (
+                            !canRegister ? (
+                              <button
+                                type="button"
+                                className="spotlight-cta"
+                                onClick={() => onRequireLogin?.(ev)}
+                              >
+                                Log in to register <ArrowRight size={15} strokeWidth={1.5} />
+                              </button>
+                            ) : registrationTarget.kind === 'external' ? (
                               <a
                                 className="spotlight-cta"
-                                href={ev.registrationUrl}
+                                href={registrationTarget.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
                               >
                                 Register now <ExternalLink size={15} strokeWidth={1.5} />
                               </a>
+                            ) : registrationTarget.kind === 'invalid_external' ? (
+                              <button
+                                type="button"
+                                className="spotlight-cta"
+                                onClick={() =>
+                                  setCalendarUrlErrorState({
+                                    dateKey: selectedKey,
+                                    message: registrationTarget.message,
+                                  })
+                                }
+                              >
+                                Register now <ArrowRight size={15} strokeWidth={1.5} />
+                              </button>
                             ) : (
                               <button
                                 type="button"
@@ -576,6 +616,11 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
                             <span className="spotlight-platform">via {ev.registrationPlatform}</span>
                           )}
                         </div>
+                        {calendarUrlError && (
+                          <p className="registration-error" role="alert" style={{ marginTop: 10 }}>
+                            {calendarUrlError}
+                          </p>
+                        )}
                       </div>
                     )
                   }

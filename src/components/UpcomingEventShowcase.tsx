@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
@@ -11,6 +12,7 @@ import {
   Ticket,
 } from 'lucide-react'
 import { isTbaValue, type RegistrationStatus, type UpcomingEvent } from '../data/events'
+import { resolveEventRegistrationTarget } from '../lib/registrationFlow'
 import { EventPosterVisual } from './EventPosterVisual'
 
 interface UpcomingEventShowcaseProps {
@@ -19,7 +21,8 @@ interface UpcomingEventShowcaseProps {
   isAdmin: boolean
   canRegister: boolean
   hasExistingPass: boolean
-  onRequireLogin?: () => void
+  registrationNotice?: string
+  onRequireLogin?: (event: UpcomingEvent) => void
   onRegisterModal: (event: UpcomingEvent) => void
   onViewPass: (event: UpcomingEvent) => void
   onOpenGallery: (event: UpcomingEvent) => void
@@ -57,14 +60,27 @@ export function UpcomingEventShowcase({
   isAdmin,
   canRegister,
   hasExistingPass,
+  registrationNotice,
   onRequireLogin,
   onRegisterModal,
   onViewPass,
   onOpenGallery,
 }: UpcomingEventShowcaseProps) {
   const prefersReducedMotion = useReducedMotion()
+  const [urlErrorState, setUrlErrorState] = useState<{
+    eventId: string
+    registrationUrl?: string
+    message: string
+  } | null>(null)
+  const urlError =
+    urlErrorState &&
+    urlErrorState.eventId === event.id &&
+    urlErrorState.registrationUrl === event.registrationUrl
+      ? urlErrorState.message
+      : ''
   const theme = resolveShowcaseTheme(event)
   const isReversed = index % 2 === 1
+  const registrationTarget = resolveEventRegistrationTarget(event)
   const hasFee = Boolean(event.entryFeePaise && event.entryFeePaise > 0)
   const formattedFee = hasFee
     ? `₹${(event.entryFeePaise! / 100).toFixed(event.entryFeePaise! % 100 === 0 ? 0 : 2)}`
@@ -169,21 +185,36 @@ export function UpcomingEventShowcase({
                 <button
                   type="button"
                   className="solid-button ev-showcase-cta"
-                  onClick={() => onRequireLogin?.()}
+                  onClick={() => onRequireLogin?.(event)}
                 >
                   <span>Log in to register</span>
                   <ArrowRight size={15} strokeWidth={1.6} className="ev-cta-arrow" />
                 </button>
-              ) : event.registrationUrl && event.registrationUrl !== 'https://forms.gle/' ? (
+              ) : registrationTarget.kind === 'external' ? (
                 <a
                   className="solid-button ev-showcase-cta"
-                  href={event.registrationUrl}
+                  href={registrationTarget.url}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <span>Register now</span>
                   <ExternalLink size={15} strokeWidth={1.6} className="ev-cta-arrow" />
                 </a>
+              ) : registrationTarget.kind === 'invalid_external' ? (
+                <button
+                  type="button"
+                  className="solid-button ev-showcase-cta"
+                  onClick={() =>
+                    setUrlErrorState({
+                      eventId: event.id,
+                      registrationUrl: event.registrationUrl,
+                      message: registrationTarget.message,
+                    })
+                  }
+                >
+                  <span>Register now</span>
+                  <ArrowRight size={15} strokeWidth={1.6} className="ev-cta-arrow" />
+                </button>
               ) : (
                 <button
                   type="button"
@@ -231,6 +262,11 @@ export function UpcomingEventShowcase({
               )}
             </div>
           </div>
+          {(urlError || registrationNotice) && (
+            <p className="registration-error" role="alert" style={{ marginTop: 10 }}>
+              {urlError || registrationNotice}
+            </p>
+          )}
         </div>
       </div>
     </motion.article>
