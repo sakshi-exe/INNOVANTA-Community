@@ -11,7 +11,7 @@ export interface EventFeeEntry {
 
 export type EventFeesMap = Record<string, EventFeeEntry>
 
-export const OFFICIAL_EVENT_UPI_ID = '9226084811@ptyes'
+export const OFFICIAL_EVENT_UPI_ID = 'thakaretushar5260-3@oksbi'
 export const OFFICIAL_EVENT_PAYEE_NAME = 'INNOVANTA'
 // Drop-in path if an official static UPI QR image asset (e.g. '/assets/official-upi-qr.png') is added later.
 export const OFFICIAL_EVENT_UPI_QR_ASSET: string | null = null

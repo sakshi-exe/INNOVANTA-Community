@@ -37,19 +37,30 @@ afterEach(() => {
 })
 
 describe('UPI QR helpers & UTR validation', () => {
-  it('builds a valid NPCI UPI payment URI with official UPI ID 9226084811@ptyes', () => {
+  it('builds a valid NPCI UPI payment URI with official UPI ID thakaretushar5260-3@oksbi', () => {
+    expect(OFFICIAL_EVENT_UPI_ID).toBe('thakaretushar5260-3@oksbi')
+
     const uri = buildUpiPaymentUri({
       upiId: OFFICIAL_EVENT_UPI_ID,
       payeeName: OFFICIAL_EVENT_PAYEE_NAME,
-      amountInr: 199,
-      transactionNote: 'Brew & Build',
+      amountInr: 169,
+      transactionNote: 'AFTER HOURS',
       transactionRef: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
     })
-    expect(uri).toContain('pa=9226084811%40ptyes')
+    expect(uri).toContain('upi://pay?')
+    expect(uri).toContain('pa=thakaretushar5260-3%40oksbi')
     expect(uri).toContain('pn=INNOVANTA')
-    expect(uri).toContain('am=199.00')
+    expect(uri).toContain('am=169.00')
     expect(uri).toContain('cu=INR')
-    expect(formatInrFromPaise(19900)).toBe('₹199')
+    expect(uri).toContain('tn=AFTER+HOURS')
+    expect(uri).toContain('tr=9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6')
+
+    const decoded = new URL(uri)
+    expect(decoded.searchParams.get('pa')).toBe('thakaretushar5260-3@oksbi')
+    expect(eventsPageSource).toContain('OFFICIAL_EVENT_UPI_ID')
+    expect(eventsPageSource).not.toContain('9226084811@ptyes')
+
+    expect(formatInrFromPaise(16900)).toBe('₹169')
     expect(formatInrFromPaise(0)).toBe('Free')
   })
 

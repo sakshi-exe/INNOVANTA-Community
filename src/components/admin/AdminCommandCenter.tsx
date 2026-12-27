@@ -161,12 +161,10 @@ import {
   setEventAttendeeCheckIn,
 } from '../../lib/publicData'
 import {
-  defaultUpiPaymentConfig,
   formatInrFromPaise,
   OFFICIAL_EVENT_PAYEE_NAME,
   OFFICIAL_EVENT_UPI_ID,
   type EventFeesMap,
-  type UpiPaymentConfig,
 } from '../../lib/upiPayments'
 import {
   fetchNotices,
@@ -410,7 +408,6 @@ export function AdminCommandCenter() {
   const [budgetActual, setBudgetActual] = useState('')
   const [budgetSponsor, setBudgetSponsor] = useState('')
   const [notices, setNotices] = useState<NoticeItem[]>(loadLocalNotices)
-  const [upiConfig, setUpiConfig] = useState<UpiPaymentConfig>(defaultUpiPaymentConfig)
   const [eventFees, setEventFees] = useState<EventFeesMap>({})
   const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null)
   const [paymentReviewFilter, setPaymentReviewFilter] = useState<'all' | 'pending' | 'paid' | 'rejected'>('all')
@@ -722,9 +719,6 @@ export function AdminCommandCenter() {
       if (settingsBundle?.open_roles) {
         setOpenRoles(settingsBundle.open_roles)
         saveOpenRoles(settingsBundle.open_roles)
-      }
-      if (settingsBundle?.upi_payment_config) {
-        setUpiConfig(settingsBundle.upi_payment_config)
       }
       if (settingsBundle?.event_fees) {
         setEventFees(settingsBundle.event_fees)
@@ -3167,12 +3161,12 @@ export function AdminCommandCenter() {
                       <input
                         readOnly
                         aria-label="Official INNOVANTA UPI ID"
-                        value={upiConfig.upiId || OFFICIAL_EVENT_UPI_ID}
+                        value={OFFICIAL_EVENT_UPI_ID}
                       />
                       <input
                         readOnly
                         aria-label="Official INNOVANTA payee name"
-                        value={upiConfig.payeeName || OFFICIAL_EVENT_PAYEE_NAME}
+                        value={OFFICIAL_EVENT_PAYEE_NAME}
                       />
                     </div>
                     <small style={{ color: 'var(--muted)' }}>
