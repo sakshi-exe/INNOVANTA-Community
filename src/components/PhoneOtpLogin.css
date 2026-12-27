@@ -106,13 +106,23 @@
   cursor: pointer;
 }
 
-.otp-phone-row input {
+.otp-phone-row input,
+.otp-email-input {
   width: 100%;
   min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font: 400 14px var(--heading);
+  outline: none;
 }
 
 .otp-country-select:focus,
-.otp-phone-row input:focus {
+.otp-phone-row input:focus,
+.otp-email-input:focus {
   border-color: var(--gold);
 }
 

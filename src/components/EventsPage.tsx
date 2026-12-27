@@ -73,6 +73,8 @@ import {
   validateUpiUtr,
 } from '../lib/upiPayments'
 import {
+  EVENT_OCCUPATION_OPTIONS,
+  normalizeReferralCode,
   resolveRegistrationOutcome,
   type PendingUpiPaymentState,
 } from '../lib/registrationFlow'
@@ -178,6 +180,8 @@ export function EventsPage({
   const [regYear, setRegYear] = useState('')
   const [regLinkedIn, setRegLinkedIn] = useState('')
   const [regReferral, setRegReferral] = useState('')
+  const [regOccupation, setRegOccupation] = useState('')
+  const [regReferralCode, setRegReferralCode] = useState('')
   const [registrationError, setRegistrationError] = useState('')
   const [registering, setRegistering] = useState(false)
   const [turnstileToken, setTurnstileToken] = useState('')
@@ -506,6 +510,7 @@ export function EventsPage({
     setUpiCopied(false)
     setRegistrationError('')
     setTurnstileError('')
+    setRegReferralCode('')
     setSelectedEvent(ev)
   }
 
@@ -543,6 +548,7 @@ export function EventsPage({
     try {
       if (supabaseEnabled) {
         const cleanEmail = regEmail.trim().toLowerCase()
+        const isStudent = regOccupation === 'Student'
         const record = await registerEventAttendee({
           eventId: selectedEvent.id,
           name: regName.trim(),
@@ -550,12 +556,14 @@ export function EventsPage({
           interest: regInterest.trim(),
           details: {
             phone: trimmedPhone,
-            college: regCollege.trim(),
+            occupation: regOccupation.trim(),
+            college: isStudent ? regCollege.trim() : '',
             city: regCity.trim(),
-            course: regCourse.trim(),
-            academic_year: regYear.trim(),
+            course: isStudent ? regCourse.trim() : '',
+            academic_year: isStudent ? regYear.trim() : '',
             linkedin_url: regLinkedIn.trim(),
             referral_source: regReferral.trim(),
+            referral_code: normalizeReferralCode(regReferralCode),
           },
           turnstileToken,
         })
@@ -1670,20 +1678,39 @@ export function EventsPage({
                     <input type="tel" maxLength={30} autoComplete="tel" placeholder="+91 ..." value={regPhone} onChange={(e) => setRegPhone(e.target.value)} />
                   </label>
                   <label>
-                    College / Institution
-                    <input maxLength={180} autoComplete="organization" placeholder="Your college" value={regCollege} onChange={(e) => setRegCollege(e.target.value)} />
+                    Profile / Occupation
+                    <select
+                      required
+                      value={regOccupation}
+                      onChange={(e) => setRegOccupation(e.target.value)}
+                    >
+                      <option value="">Select your profile</option>
+                      {EVENT_OCCUPATION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
+                  {regOccupation === 'Student' && (
+                    <>
+                      <label>
+                        College / Institution
+                        <input maxLength={180} autoComplete="organization" placeholder="Your college (if applicable)" value={regCollege} onChange={(e) => setRegCollege(e.target.value)} />
+                      </label>
+                      <label>
+                        Course / Branch
+                        <input maxLength={160} placeholder="e.g. CSE - AI & ML" value={regCourse} onChange={(e) => setRegCourse(e.target.value)} />
+                      </label>
+                      <label>
+                        Academic year
+                        <input maxLength={40} placeholder="e.g. 2nd Year" value={regYear} onChange={(e) => setRegYear(e.target.value)} />
+                      </label>
+                    </>
+                  )}
                   <label>
                     City
                     <input maxLength={120} autoComplete="address-level2" placeholder="Your city" value={regCity} onChange={(e) => setRegCity(e.target.value)} />
-                  </label>
-                  <label>
-                    Course / Branch
-                    <input maxLength={160} placeholder="e.g. CSE - AI & ML" value={regCourse} onChange={(e) => setRegCourse(e.target.value)} />
-                  </label>
-                  <label>
-                    Academic year
-                    <input maxLength={40} placeholder="e.g. 2nd Year" value={regYear} onChange={(e) => setRegYear(e.target.value)} />
                   </label>
                   <label>
                     LinkedIn profile
@@ -1691,7 +1718,17 @@ export function EventsPage({
                   </label>
                   <label>
                     How did you hear about INNOVANTA?
-                    <input maxLength={160} placeholder="Instagram, friends, college..." value={regReferral} onChange={(e) => setRegReferral(e.target.value)} />
+                    <input maxLength={160} placeholder="Instagram, friends, community..." value={regReferral} onChange={(e) => setRegReferral(e.target.value)} />
+                  </label>
+                  <label>
+                    Referral Code
+                    <input
+                      maxLength={64}
+                      placeholder="Enter referral code (if any)"
+                      autoCapitalize="characters"
+                      value={regReferralCode}
+                      onChange={(e) => setRegReferralCode(e.target.value.toUpperCase())}
+                    />
                   </label>
                   <label>
                     What are you excited to build

@@ -124,11 +124,13 @@ export type EventRegistrationRecord = {
   interest: string | null
   attendee_phone: string | null
   college: string | null
+  occupation?: string | null
   city: string | null
   course: string | null
   academic_year: string | null
   linkedin_url: string | null
   referral_source: string | null
+  referral_code?: string | null
   ticket_code: string
   ticket_active: boolean
   ticket_issued_at: string | null
@@ -347,6 +349,7 @@ export interface Database {
           attendee_name: string
           attendee_email: string
           attendee_phone?: string | null
+          occupation?: string | null
           college?: string | null
           city?: string | null
           course?: string | null
@@ -354,6 +357,7 @@ export interface Database {
           linkedin_url?: string | null
           interest?: string | null
           referral_source?: string | null
+          referral_code?: string | null
           ticket_code?: string
           ticket_active?: boolean
           ticket_issued_at?: string | null
@@ -377,6 +381,7 @@ export interface Database {
           attendee_name?: string
           attendee_email?: string
           attendee_phone?: string | null
+          occupation?: string | null
           college?: string | null
           city?: string | null
           course?: string | null
@@ -384,6 +389,7 @@ export interface Database {
           linkedin_url?: string | null
           interest?: string | null
           referral_source?: string | null
+          referral_code?: string | null
           status?: EventAttendeeStatus
           payment_status?: EventPaymentStatus
           payment_provider?: string | null

@@ -37,13 +37,32 @@ Deno.serve(async (request) => {
   const interest = typeof input.interest === 'string' ? input.interest.trim() : ''
   const token = typeof input.turnstileToken === 'string' ? input.turnstileToken : ''
   const rawDetails = isRecord(input.details) ? input.details : {}
-  const allowedDetailKeys = ['phone', 'college', 'city', 'course', 'academic_year', 'linkedin_url', 'referral_source']
+  const allowedDetailKeys = [
+    'phone',
+    'occupation',
+    'college',
+    'city',
+    'course',
+    'academic_year',
+    'linkedin_url',
+    'referral_source',
+    'referral_code',
+  ]
   const details: Record<string, string> = {}
   for (const key of allowedDetailKeys) {
     const value = rawDetails[key]
     if (value !== undefined && value !== null) {
       if (typeof value !== 'string' || value.length > 500) return jsonResponse({ error: 'Registration details are invalid.' }, 400)
-      details[key] = value.trim()
+      const trimmed = value.trim()
+      if (key === 'referral_code') {
+        if (trimmed.length > 64) return jsonResponse({ error: 'Registration details are invalid.' }, 400)
+        details[key] = trimmed.toUpperCase()
+      } else if (key === 'occupation') {
+        if (trimmed.length > 80) return jsonResponse({ error: 'Registration details are invalid.' }, 400)
+        details[key] = trimmed
+      } else {
+        details[key] = trimmed
+      }
     }
   }
 

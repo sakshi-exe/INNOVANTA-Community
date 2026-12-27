@@ -1,6 +1,19 @@
 import { toAttendee, type Attendee } from '../data/attendees'
 import type { EventRegistrationRecord } from './database.types'
 
+export const EVENT_OCCUPATION_OPTIONS = [
+  { value: 'Student', label: 'Student' },
+  { value: 'Working professional', label: 'Working professional' },
+  { value: 'Entrepreneur', label: 'Entrepreneur' },
+  { value: 'Freelancer', label: 'Freelancer' },
+  { value: 'Homemaker / household member', label: 'Homemaker / household member' },
+  { value: 'Other', label: 'Other interested individual' },
+] as const
+
+export function normalizeReferralCode(raw: string): string {
+  return raw.trim().toUpperCase()
+}
+
 export interface PendingUpiPaymentState {
   id: string
   ticketCode: string
