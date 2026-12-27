@@ -186,6 +186,7 @@ export function EventsPage({
   const [issuedPass, setIssuedPass] = useState<Attendee | null>(null)
   const [pendingPayment, setPendingPayment] = useState<PendingUpiPaymentState | null>(null)
   const [upiTransactionRef, setUpiTransactionRef] = useState('')
+  const [upiFieldTouched, setUpiFieldTouched] = useState(false)
   const [upiSubmitted, setUpiSubmitted] = useState(false)
   const [upiSubmitting, setUpiSubmitting] = useState(false)
   const [upiCopied, setUpiCopied] = useState(false)
@@ -547,6 +548,7 @@ export function EventsPage({
       setIssuedPass(null)
       setPendingPayment(null)
       setUpiTransactionRef('')
+      setUpiFieldTouched(false)
       setUpiSubmitted(false)
       setUpiCopied(false)
       setRegistrationError('')
@@ -638,6 +640,7 @@ export function EventsPage({
     setIssuedPass(null)
     setPendingPayment(null)
     setUpiTransactionRef('')
+    setUpiFieldTouched(false)
     setUpiSubmitted(false)
     setUpiCopied(false)
     setRegistrationError('')
@@ -1719,53 +1722,24 @@ export function EventsPage({
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <form onSubmit={(event) => {
-                      event.preventDefault()
-                      if (upiSubmitting) return
-                      const validationError = validateUpiUtr(upiTransactionRef)
-                      if (validationError) {
-                        setRegistrationError(validationError)
-                        return
-                      }
-                      setUpiSubmitting(true)
-                      setRegistrationError('')
-                      if (!supabaseEnabled) {
-                        const cleanUtr = upiTransactionRef.trim().toUpperCase()
-                        setAttendees((prev) =>
-                          prev.map((item) =>
-                            item.id === pendingPayment.id
-                              ? {
-                                  ...item,
-                                  paymentStatus: 'payment_pending',
-                                  ticketActive: false,
-                                  upiTransactionRef: cleanUtr,
-                                  paymentId: cleanUtr,
-                                  paymentSubmittedAt: new Date().toISOString(),
-                                }
-                              : item,
-                          ),
-                        )
-                        setPendingPayment((prev) => (prev ? { ...prev, submittedUtr: cleanUtr } : prev))
-                        setUpiSubmitted(true)
-                        setUpiSubmitting(false)
-                        return
-                      }
-                      void submitEventUpiUtr({
-                        ticketCode: pendingPayment.ticketCode,
-                        email: pendingPayment.email,
-                        utr: upiTransactionRef,
-                        expectedAmountPaise: pendingPayment.amountPaise,
-                      })
-                        .then((receipt) => {
-                          const recordedUtr = receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase()
-                          saveTicketRecoveryRef({
-                            registrationId: pendingPayment.id,
-                            eventId: selectedEvent.id,
-                            ticketCode: pendingPayment.ticketCode,
-                            email: pendingPayment.email,
-                            ownerUserId: user?.id,
-                          })
+                  ) : (() => {
+                    const upiUtrValidationError = validateUpiUtr(upiTransactionRef)
+                    const visibleUtrError =
+                      registrationError || (upiFieldTouched ? (upiUtrValidationError ?? '') : '')
+                    return (
+                      <form onSubmit={(event) => {
+                        event.preventDefault()
+                        if (upiSubmitting) return
+                        setUpiFieldTouched(true)
+                        const validationError = validateUpiUtr(upiTransactionRef)
+                        if (validationError) {
+                          setRegistrationError(validationError)
+                          return
+                        }
+                        setUpiSubmitting(true)
+                        setRegistrationError('')
+                        if (!supabaseEnabled) {
+                          const cleanUtr = upiTransactionRef.trim().toUpperCase()
                           setAttendees((prev) =>
                             prev.map((item) =>
                               item.id === pendingPayment.id
@@ -1773,51 +1747,106 @@ export function EventsPage({
                                     ...item,
                                     paymentStatus: 'payment_pending',
                                     ticketActive: false,
-                                    upiTransactionRef: recordedUtr,
-                                    paymentId: recordedUtr,
-                                    paymentSubmittedAt: receipt.payment_submitted_at ?? new Date().toISOString(),
+                                    upiTransactionRef: cleanUtr,
+                                    paymentId: cleanUtr,
+                                    paymentSubmittedAt: new Date().toISOString(),
                                   }
                                 : item,
                             ),
                           )
-                          setPendingPayment((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  amountPaise: receipt.amount_paise ?? prev.amountPaise,
-                                  submittedUtr: recordedUtr,
-                                }
-                              : prev,
-                          )
+                          setPendingPayment((prev) => (prev ? { ...prev, submittedUtr: cleanUtr } : prev))
                           setUpiSubmitted(true)
+                          setUpiSubmitting(false)
+                          return
+                        }
+                        void submitEventUpiUtr({
+                          ticketCode: pendingPayment.ticketCode,
+                          email: pendingPayment.email,
+                          utr: upiTransactionRef,
+                          expectedAmountPaise: pendingPayment.amountPaise,
                         })
-                        .catch((error: unknown) => {
-                          setUpiSubmitted(false)
-                          setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.')
-                        })
-                        .finally(() => setUpiSubmitting(false))
-                    }}>
-                      <label>UPI transaction reference / UTR
-                        <input
-                          required
-                          minLength={8}
-                          maxLength={35}
-                          pattern="[A-Za-z0-9]{8,35}"
-                          value={upiTransactionRef}
-                          onChange={(event) => {
-                            setRegistrationError('')
-                            setUpiTransactionRef(event.target.value)
-                          }}
-                          placeholder="Enter 12-digit UTR or transaction reference"
-                          disabled={upiSubmitting}
-                        />
-                      </label>
-                      {registrationError && <p className="registration-error" role="alert">{registrationError}</p>}
-                      <button type="submit" className="solid-button" disabled={upiSubmitting || !upiTransactionRef.trim()}>
-                        {upiSubmitting ? 'Submitting…' : 'Submit payment reference'}
-                      </button>
-                    </form>
-                  )}
+                          .then((receipt) => {
+                            const recordedUtr = receipt.upi_transaction_ref ?? upiTransactionRef.trim().toUpperCase()
+                            saveTicketRecoveryRef({
+                              registrationId: pendingPayment.id,
+                              eventId: selectedEvent.id,
+                              ticketCode: pendingPayment.ticketCode,
+                              email: pendingPayment.email,
+                              ownerUserId: user?.id,
+                            })
+                            setAttendees((prev) =>
+                              prev.map((item) =>
+                                item.id === pendingPayment.id
+                                  ? {
+                                      ...item,
+                                      paymentStatus: 'payment_pending',
+                                      ticketActive: false,
+                                      upiTransactionRef: recordedUtr,
+                                      paymentId: recordedUtr,
+                                      paymentSubmittedAt: receipt.payment_submitted_at ?? new Date().toISOString(),
+                                    }
+                                  : item,
+                              ),
+                            )
+                            setPendingPayment((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    amountPaise: receipt.amount_paise ?? prev.amountPaise,
+                                    submittedUtr: recordedUtr,
+                                  }
+                                : prev,
+                            )
+                            setUpiSubmitted(true)
+                          })
+                          .catch((error: unknown) => {
+                            setUpiSubmitted(false)
+                            setRegistrationError(error instanceof Error ? error.message : 'Could not submit the UPI reference.')
+                          })
+                          .finally(() => setUpiSubmitting(false))
+                      }}>
+                        <label>UPI transaction reference / UTR
+                          <input
+                            required
+                            minLength={8}
+                            maxLength={35}
+                            pattern="[A-Za-z0-9]{8,35}"
+                            inputMode="text"
+                            autoCapitalize="characters"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            value={upiTransactionRef}
+                            aria-invalid={upiFieldTouched && Boolean(upiUtrValidationError)}
+                            aria-describedby="upi-utr-validation-msg"
+                            style={{ fontSize: '16px' }}
+                            onChange={(event) => {
+                              setUpiFieldTouched(true)
+                              setRegistrationError('')
+                              setUpiTransactionRef(event.target.value)
+                            }}
+                            onBlur={() => {
+                              setUpiFieldTouched(true)
+                              setUpiTransactionRef((prev) => prev.trim())
+                            }}
+                            placeholder="Enter UTR or UPI transaction reference"
+                            disabled={upiSubmitting}
+                          />
+                        </label>
+                        {visibleUtrError && (
+                          <p id="upi-utr-validation-msg" className="registration-error" role="alert">
+                            {visibleUtrError}
+                          </p>
+                        )}
+                        <button
+                          type="submit"
+                          className="solid-button"
+                          disabled={upiSubmitting || Boolean(upiUtrValidationError)}
+                        >
+                          {upiSubmitting ? 'Submitting…' : 'Submit payment reference'}
+                        </button>
+                      </form>
+                    )
+                  })()}
                 </div>
               ) : issuedPass ? (
                 <Suspense fallback={<div className="route-loading" role="status">Loading event pass…</div>}>

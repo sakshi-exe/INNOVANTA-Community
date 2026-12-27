@@ -1,4 +1,6 @@
 import migration20261226Sql from '../../supabase/migrations/20261226120000_enforce_irreversible_checkin_and_guards.sql?raw'
+import migration20261227Sql from '../../supabase/migrations/20261227160000_enforce_mandatory_upi_utr.sql?raw'
+import eventsPageSource from '../components/EventsPage.tsx?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isAttendeeTicketActive, ticketStatusToAttendee, toAttendee } from '../data/attendees'
 import type { AttendeeTicketStatus, EventRegistrationRecord, UpiPaymentReceipt } from './database.types'
@@ -845,5 +847,51 @@ describe('UPI payment RPC flows (publicData)', () => {
     expect(sql).not.toContain('pg_catalog.')
     expect(sql).toContain("set search_path = ''")
     expect(sql).not.toMatch(/current_setting\(\s*'innovanta\./i)
+  })
+
+  it('enforces mandatory non-empty UTR across frontend, RPC client, and 20261227160000 SQL migration', async () => {
+    // 1. Frontend inline validation rejects empty and whitespace-only UTR with required prompt
+    expect(validateUpiUtr('')).toBe('Please enter your UPI transaction reference / UTR number.')
+    expect(validateUpiUtr('   \t\n  ')).toBe(
+      'Please enter your UPI transaction reference / UTR number.',
+    )
+
+    // Supports diverse valid UPI provider UTR lengths (8 to 35 alphanumeric characters)
+    expect(validateUpiUtr('  43591234  ')).toBeNull()
+    expect(validateUpiUtr('  UPI202612279876543210  ')).toBeNull()
+
+    // 2. Client RPC guard rejects empty/whitespace UTR without invoking Supabase
+    const rpcSpy = mockRpc(async () => ({ data: null, error: null }))
+    await expect(
+      submitEventUpiUtr({
+        ticketCode: sampleTicket,
+        email: 'builder@example.com',
+        utr: '   ',
+        expectedAmountPaise: 16900,
+      }),
+    ).rejects.toThrow('Please enter your UPI transaction reference / UTR number.')
+    expect(rpcSpy).not.toHaveBeenCalled()
+
+    // 3. EventsPage disables payment submission until validateUpiUtr passes
+    expect(eventsPageSource).toContain('disabled={upiSubmitting || Boolean(upiUtrValidationError)}')
+    expect(eventsPageSource).toContain('aria-invalid={upiFieldTouched && Boolean(upiUtrValidationError)}')
+
+    // 4. Backend SQL migration rejects null/empty/whitespace UTR, preserves payment_pending, requires admin approval,
+    //    preserves duplicate UTR lock/check, and keeps free events working without UTR
+    expect(migration20261227Sql).toContain("if p_utr is null or clean_utr = '' then")
+    expect(migration20261227Sql).toContain(
+      "raise exception 'Please enter your UPI transaction reference / UTR number.';",
+    )
+    expect(migration20261227Sql).toContain("payment_status = 'payment_pending'")
+    expect(migration20261227Sql).toContain('ticket_active = false')
+    expect(migration20261227Sql).toContain(
+      "raise exception 'Cannot approve payment without a valid UPI transaction reference / UTR number.';",
+    )
+    expect(migration20261227Sql).toContain(
+      "elsif new.payment_status is not distinct from 'not_required'::public.event_payment_status then",
+    )
+    expect(migration20261227Sql).toContain(
+      "perform pg_advisory_xact_lock(hashtext('upi_utr:' || lower(clean_utr)));",
+    )
   })
 })

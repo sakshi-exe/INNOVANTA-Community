@@ -51,13 +51,14 @@ export function buildUpiPaymentUri(params: {
 }
 
 /**
- * Validates a UPI UTR / transaction reference ID (8–35 alphanumeric chars, rejecting repeated identical characters).
+ * Validates a mandatory UPI UTR / transaction reference ID (8–35 alphanumeric chars,
+ * trimmed of leading/trailing whitespace, rejecting empty/whitespace-only values and repeated characters).
  */
 export function validateUpiUtr(raw: string): string | null {
   const trimmed = raw.trim()
-  if (!trimmed) return 'Please enter your UPI UTR / Transaction Reference ID.'
+  if (!trimmed) return 'Please enter your UPI transaction reference / UTR number.'
   if (!/^[A-Za-z0-9]{8,35}$/.test(trimmed) || /^(.)\1+$/i.test(trimmed)) {
-    return 'UTR / Reference ID must be 8–35 valid letters or digits (usually a 12-digit number).'
+    return 'UTR / Reference ID must be 8–35 valid letters or digits (no spaces or special characters).'
   }
   return null
 }
