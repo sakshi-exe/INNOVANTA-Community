@@ -8,6 +8,7 @@ import {
   fetchPublicEvents,
   fetchPublicOpportunities,
   fetchPublicProjects,
+  invalidatePublicEventsCache,
 } from './publicData'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
@@ -126,6 +127,7 @@ export async function createEventInSupabase(
     .select('id')
     .single()
   if (error) throw new Error(error.message)
+  invalidatePublicEventsCache()
   return { ...ev, id: data.id }
 }
 
@@ -139,6 +141,7 @@ export async function updateEventStatusInSupabase(
     .update({ registration_status: toDbRegistrationStatus(status) })
     .eq('id', id)
   if (error) throw new Error(error.message)
+  invalidatePublicEventsCache()
 }
 
 export async function updateEventFeeInSupabase(
@@ -154,6 +157,7 @@ export async function updateEventFeeInSupabase(
     .select('entry_fee_paise')
     .single()
   if (error) throw new Error(error.message)
+  invalidatePublicEventsCache()
   return data.entry_fee_paise ?? cleanPaise
 }
 
@@ -161,6 +165,7 @@ export async function deleteEventInSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return
   const { error } = await getSupabaseClient().from('events').delete().eq('id', id)
   if (error) throw new Error(error.message)
+  invalidatePublicEventsCache()
 }
 
 export async function createProjectInSupabase(

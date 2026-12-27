@@ -1,10 +1,13 @@
 
-import type {
-  EventMediaItem,
-  PastEventHighlight,
-  RegistrationStatus,
-  UpcomingEvent,
+import {
+  formatEventTimeRange,
+  formatEventVenueLine,
+  type EventMediaItem,
+  type PastEventHighlight,
+  type RegistrationStatus,
+  type UpcomingEvent,
 } from '../data/events'
+import { invalidateFeaturedEventsCache } from './featuredEventsData'
 import type {
   EventRegistrationRecord,
   Json,
@@ -70,12 +73,18 @@ function publicEvent(row: Tables<'events'>) {
     posterImage: row.poster_image ?? undefined,
     calendarDate: row.calendar_date,
     date: row.date_label,
-    time: row.start_time,
+    time: formatEventTimeRange(row.start_time, row.end_time),
+    endTime: row.end_time ?? undefined,
     format: row.format,
-    venue: row.venue,
+    venue: formatEventVenueLine(row.venue, row.location),
+    location: row.location ?? undefined,
+    shortDescription: row.short_description ?? undefined,
     description: row.description,
+    registrationOpensAt: row.registration_opens_at ?? undefined,
     registrationDeadline: row.registration_deadline ?? undefined,
+    capacity: row.capacity ?? undefined,
     entryFeePaise: row.entry_fee_paise ?? 0,
+    contentStatus: row.content_status,
     registrationUrl: row.registration_url ?? undefined,
     registrationPlatform: row.registration_platform ?? undefined,
     media: readMedia(row.media),
@@ -90,6 +99,9 @@ let inflightPublicEvents: Promise<EventCatalog | null> | null = null
 export function invalidatePublicEventsCache(): void {
   cachedPublicEvents = null
   cachedPublicEventsAt = 0
+  cachedFeaturedUpcoming = null
+  cachedFeaturedUpcomingAt = 0
+  invalidateFeaturedEventsCache()
 }
 
 function getTodayKey(): string {

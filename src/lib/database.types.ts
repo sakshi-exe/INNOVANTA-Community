@@ -229,15 +229,20 @@ export interface Database {
           id: string
           name: string
           category: string
+          short_description?: string | null
           description: string
           calendar_date: string
           date_label: string
           start_time: string
+          end_time?: string | null
           format: 'In-Person' | 'Online' | 'Hybrid'
           venue: string
+          location?: string | null
           content_status: ContentStatus
           registration_status: EventRegistrationStatus
+          registration_opens_at?: string | null
           registration_deadline: string | null
+          capacity?: number | null
           registration_url: string | null
           registration_platform: string | null
           registration_fields: Json
@@ -258,15 +263,20 @@ export interface Database {
           id?: string
           name: string
           category?: string
+          short_description?: string | null
           description: string
           calendar_date: string
           date_label: string
           start_time?: string
+          end_time?: string | null
           format?: 'In-Person' | 'Online' | 'Hybrid'
           venue?: string
+          location?: string | null
           content_status?: ContentStatus
           registration_status?: EventRegistrationStatus
+          registration_opens_at?: string | null
           registration_deadline?: string | null
+          capacity?: number | null
           registration_url?: string | null
           registration_platform?: string | null
           registration_fields?: Json
@@ -286,15 +296,20 @@ export interface Database {
         {
           name?: string
           category?: string
+          short_description?: string | null
           description?: string
           calendar_date?: string
           date_label?: string
           start_time?: string
+          end_time?: string | null
           format?: 'In-Person' | 'Online' | 'Hybrid'
           venue?: string
+          location?: string | null
           content_status?: ContentStatus
           registration_status?: EventRegistrationStatus
+          registration_opens_at?: string | null
           registration_deadline?: string | null
+          capacity?: number | null
           registration_url?: string | null
           registration_platform?: string | null
           entry_fee_paise?: number

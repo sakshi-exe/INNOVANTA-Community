@@ -18,12 +18,18 @@ export interface UpcomingEvent {
   calendarDate: string
   date: string
   time: string
+  endTime?: string
   format: 'In-Person' | 'Online' | 'Hybrid'
   venue: string
+  location?: string
+  shortDescription?: string
   description: string
+  registrationOpensAt?: string
   registrationDeadline?: string
+  capacity?: number
   entryFeePaise?: number
   status: RegistrationStatus
+  contentStatus?: 'draft' | 'published' | 'archived'
   registrationUrl?: string
   registrationPlatform?: string
   media?: EventMediaItem[]
@@ -42,6 +48,36 @@ export interface PastEventHighlight {
   communities: string[]
   outcomes: string[]
   media: EventMediaItem[]
+}
+
+const TBA_TEXT_PATTERN =
+  /^(tba|tbd|to be announced|date to be announced|time to be announced|venue to be announced|location to be announced|coming soon)?$/i
+
+export function isTbaValue(value?: string | null): boolean {
+  if (!value) return true
+  return TBA_TEXT_PATTERN.test(value.trim())
+}
+
+export function formatEventTimeRange(startTime?: string | null, endTime?: string | null): string {
+  if (isTbaValue(startTime)) return 'To Be Announced'
+  const start = (startTime ?? '').trim()
+  const end = (endTime ?? '').trim()
+  if (!end || isTbaValue(end)) return start
+  return `${start} – ${end}`
+}
+
+export function formatEventVenueLine(venue?: string | null, location?: string | null): string {
+  if (isTbaValue(venue)) {
+    const cleanLocation = (location ?? '').trim()
+    return cleanLocation && !isTbaValue(cleanLocation)
+      ? `${cleanLocation} — Venue to be announced`
+      : 'Venue to be announced'
+  }
+  const cleanVenue = (venue ?? '').trim()
+  const cleanLocation = (location ?? '').trim()
+  if (!cleanLocation || isTbaValue(cleanLocation)) return cleanVenue
+  if (cleanVenue.toLowerCase().includes(cleanLocation.toLowerCase())) return cleanVenue
+  return `${cleanVenue}, ${cleanLocation}`
 }
 
 /**

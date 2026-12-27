@@ -17,6 +17,7 @@ import {
   LayoutDashboard,
   Mail,
   Megaphone,
+  Pencil,
   Pin,
   Plus,
   QrCode,
@@ -142,6 +143,14 @@ import {
   updateProjectStatusInSupabase,
 } from '../../lib/adminSync'
 import type { EnquiryStatus, Tables } from '../../lib/database.types'
+import { fetchAdminEvents } from '../../lib/adminData'
+import {
+  buildEventEditDraft,
+  updateEventInSupabase,
+  validateAndBuildEventUpdatePayload,
+  type EventEditDraft,
+} from '../../lib/eventEditing'
+import { AdminEventEditModal } from './AdminEventEditModal'
 import {
   checkInEventAttendee,
   fetchEventRegistrations,
@@ -406,6 +415,11 @@ export function AdminCommandCenter() {
   const [paymentsLoading, setPaymentsLoading] = useState(false)
   const [paymentsError, setPaymentsError] = useState('')
   const [savingFeeEventId, setSavingFeeEventId] = useState<string | null>(null)
+  const [adminEventRows, setAdminEventRows] = useState<Tables<'events'>[]>([])
+  const [editingEventModal, setEditingEventModal] = useState<{
+    draft: EventEditDraft
+    row?: Tables<'events'> | null
+  } | null>(null)
   const [noticeTitle, setNoticeTitle] = useState('')
   const [noticeCategory, setNoticeCategory] = useState<NoticeCategory>('Announcement')
   const [noticeBody, setNoticeBody] = useState('')
@@ -650,6 +664,13 @@ export function AdminCommandCenter() {
   useEffect(() => {
     if (!supabaseReady) return
     let active = true
+    if (isSuperAdmin) {
+      void fetchAdminEvents()
+        .then((rows) => {
+          if (active) setAdminEventRows(rows)
+        })
+        .catch(() => {})
+    }
     void loadAllPublicFromSupabase({ includeRegistrations: true })
       .then((catalog) => {
         if (!active || !catalog) return
@@ -718,7 +739,7 @@ export function AdminCommandCenter() {
     return () => {
       active = false
     }
-  }, [supabaseReady])
+  }, [supabaseReady, isSuperAdmin])
 
   const eventCatalogRef = useRef({ upcoming, past })
   useEffect(() => {
@@ -915,6 +936,134 @@ export function AdminCommandCenter() {
     } catch (caught) {
       setToast(caught instanceof Error ? caught.message : 'Failed to publish event to Supabase')
     }
+  }
+
+  const openEditEventModal = (source: Tables<'events'> | UpcomingEvent | PastEventHighlight) => {
+    const matchedRow =
+      'date_label' in source
+        ? source
+        : adminEventRows.find((row) => row.id === source.id) ?? null
+    const draft = buildEventEditDraft(matchedRow ?? source)
+    setEditingEventModal({ draft, row: matchedRow })
+  }
+
+  const handleSaveEditedEvent = async (
+    draft: EventEditDraft,
+    previousRow?: Tables<'events'> | null,
+  ) => {
+    if (!isSuperAdmin) {
+      throw new Error('Only authorized administrators can edit events.')
+    }
+    const {
+      update,
+      resolvedDateLabel,
+      resolvedCalendarDate,
+      resolvedTimeDisplay,
+      resolvedVenueDisplay,
+    } = validateAndBuildEventUpdatePayload(draft, {
+      previousPosterTag: previousRow?.poster_tag,
+      previousDateLabel: previousRow?.date_label,
+    })
+
+    if (supabaseReady) {
+      const savedRow = await updateEventInSupabase(draft.id, update, isSuperAdmin)
+      setAdminEventRows((prev) => {
+        const exists = prev.some((item) => item.id === savedRow.id)
+        return exists
+          ? prev.map((item) => (item.id === savedRow.id ? savedRow : item))
+          : [savedRow, ...prev]
+      })
+
+      const freshCatalog = await loadAllPublicFromSupabase({ includeRegistrations: false }).catch(
+        () => null,
+      )
+      if (freshCatalog) {
+        setUpcoming(freshCatalog.upcoming)
+        setPast(freshCatalog.past)
+        saveUpcomingEvents(freshCatalog.upcoming)
+        savePastEvents(freshCatalog.past)
+      }
+      setEventFees((prev) => ({
+        ...prev,
+        [savedRow.id]: { feeInr: Math.round((savedRow.entry_fee_paise ?? 0) / 100) },
+      }))
+      notify(
+        `Updated "${savedRow.name}" (${savedRow.content_status})`,
+        'Events',
+        `Edited event "${savedRow.name}" (${savedRow.date_label}, ${savedRow.venue})`,
+      )
+      setEditingEventModal(null)
+      return
+    }
+
+    // Local/demo fallback when Supabase is not configured
+    const mappedStatus: RegistrationStatus =
+      draft.registrationStatus === 'open'
+        ? 'OPEN'
+        : draft.registrationStatus === 'closed'
+          ? 'CLOSED'
+          : 'COMING SOON'
+    const feePaise = update.entry_fee_paise ?? 0
+
+    if (draft.registrationStatus === 'completed') {
+      const updatedPast: PastEventHighlight = {
+        id: draft.id,
+        name: update.name ?? draft.name,
+        calendarDate: resolvedCalendarDate,
+        date: resolvedDateLabel,
+        venue: resolvedVenueDisplay,
+        description: update.description ?? draft.description,
+        highlights: [],
+        speakers: [],
+        collaborators: [],
+        communities: ['INNOVANTA'],
+        outcomes: [],
+        media: [],
+      }
+      const nextPast = past.some((p) => p.id === draft.id)
+        ? past.map((p) => (p.id === draft.id ? { ...p, ...updatedPast, media: p.media, highlights: p.highlights, speakers: p.speakers, collaborators: p.collaborators, communities: p.communities, outcomes: p.outcomes } : p))
+        : [updatedPast, ...past]
+      const nextUp = upcoming.filter((u) => u.id !== draft.id)
+      setPast(nextPast)
+      setUpcoming(nextUp)
+      savePastEvents(nextPast)
+      saveUpcomingEvents(nextUp)
+    } else {
+      const nextUp: UpcomingEvent[] = upcoming.map((item) =>
+        item.id === draft.id
+          ? {
+              ...item,
+              name: update.name ?? item.name,
+              category: update.category ?? item.category,
+              shortDescription: update.short_description ?? undefined,
+              description: update.description ?? item.description,
+              calendarDate: resolvedCalendarDate,
+              date: resolvedDateLabel,
+              time: resolvedTimeDisplay,
+              endTime: update.end_time ?? undefined,
+              format: draft.format,
+              venue: resolvedVenueDisplay,
+              location: update.location ?? undefined,
+              posterImage: update.poster_image ?? undefined,
+              posterTag: update.poster_tag ?? resolvedDateLabel,
+              registrationOpensAt: update.registration_opens_at ?? undefined,
+              registrationDeadline: update.registration_deadline ?? undefined,
+              capacity: update.capacity ?? undefined,
+              entryFeePaise: feePaise,
+              status: mappedStatus,
+              contentStatus: draft.contentStatus,
+            }
+          : item,
+      )
+      setUpcoming(nextUp)
+      saveUpcomingEvents(nextUp)
+    }
+    notify(
+      `Updated "${draft.name.trim()}"`,
+      'Events',
+      `Edited event "${draft.name.trim()}"`,
+    )
+    setEditingEventModal(null)
   }
 
   const handleBannerUpload = async (file: File) => {
@@ -2956,6 +3105,13 @@ export function AdminCommandCenter() {
                           <div className="studio-item-actions">
                             <button
                               type="button"
+                              className="outline-button"
+                              onClick={() => openEditEventModal(ev)}
+                            >
+                              <Pencil size={14} /> Edit Event
+                            </button>
+                            <button
+                              type="button"
                               className={budgetEventId === ev.id ? 'solid-button' : 'outline-button'}
                               onClick={() => {
                                 setBudgetEventId(ev.id)
@@ -3062,14 +3218,23 @@ export function AdminCommandCenter() {
                                 <strong>{p.name} <span className="ticket-pill">{(p.media ?? []).length} media</span></strong>
                                 <small>{p.date} · {p.venue}</small>
                               </div>
-                              <button
-                                type="button"
-                                className="icon-button"
-                                aria-label={`Delete past event ${p.name}`}
-                                onClick={() => removePastEvent(p.id, p.name)}
-                              >
-                                <Trash2 size={15} />
-                              </button>
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                <button
+                                  type="button"
+                                  className="outline-button"
+                                  onClick={() => openEditEventModal(p)}
+                                >
+                                  <Pencil size={14} /> Edit Event
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  aria-label={`Delete past event ${p.name}`}
+                                  onClick={() => removePastEvent(p.id, p.name)}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
                             </div>
                             {(p.media ?? []).length > 0 && (
                               <div className="studio-item-list">
@@ -3093,6 +3258,37 @@ export function AdminCommandCenter() {
                       </div>
                     )}
                   </div>
+
+                  {(() => {
+                    const hiddenRows = adminEventRows.filter((row) => row.content_status !== 'published')
+                    if (hiddenRows.length === 0) return null
+                    return (
+                      <div className="studio-subform" style={{ marginTop: 16 }}>
+                        <span className="eyebrow">DRAFTS &amp; ARCHIVED EVENTS ({hiddenRows.length})</span>
+                        <div className="studio-item-list" style={{ marginTop: 8 }}>
+                          {hiddenRows.map((row) => (
+                            <div key={row.id} className="studio-item-row">
+                              <div>
+                                <strong>
+                                  {row.name} <span className="ticket-pill">{row.content_status}</span>
+                                </strong>
+                                <small>{row.date_label} · {row.venue}</small>
+                              </div>
+                              <div className="studio-item-actions">
+                                <button
+                                  type="button"
+                                  className="outline-button"
+                                  onClick={() => openEditEventModal(row)}
+                                >
+                                  <Pencil size={14} /> Edit Event
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })()}
                 </div>
               </div>
 
@@ -4712,6 +4908,16 @@ export function AdminCommandCenter() {
           )}
         </div>
       </div>
+      {editingEventModal && (
+        <AdminEventEditModal
+          initialDraft={editingEventModal.draft}
+          previousRow={editingEventModal.row}
+          supabaseReady={supabaseReady}
+          isAuthorizedAdmin={isSuperAdmin}
+          onClose={() => setEditingEventModal(null)}
+          onSave={handleSaveEditedEvent}
+        />
+      )}
     </main>
   )
 }

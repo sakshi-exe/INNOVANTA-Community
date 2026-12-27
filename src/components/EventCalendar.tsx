@@ -11,7 +11,7 @@ import {
   Globe,
   MapPin,
 } from 'lucide-react'
-import type { PastEventHighlight, RegistrationStatus, UpcomingEvent } from '../data/events'
+import { isTbaValue, type PastEventHighlight, type RegistrationStatus, type UpcomingEvent } from '../data/events'
 import { getDriveSizedImageUrl } from '../lib/driveGallery'
 import type { GalleryTarget } from './EventGalleryModal'
 
@@ -136,16 +136,20 @@ export function EventCalendar({ upcoming, past, onRegister, onOpenGallery }: Eve
   const prevTodayRef = useRef<TodaySnapshot>(today)
 
   const entries = useMemo<CalendarEntry[]>(() => {
-    const up = upcoming.map((e) => ({
-      kind: 'upcoming' as const,
-      event: e,
-      dateKey: e.calendarDate || '2026-10-18',
-    }))
-    const pa = past.map((e) => ({
-      kind: 'past' as const,
-      event: e,
-      dateKey: e.calendarDate || '2026-08-22',
-    }))
+    const up = upcoming
+      .filter((e) => !isTbaValue(e.date) && Boolean(e.calendarDate))
+      .map((e) => ({
+        kind: 'upcoming' as const,
+        event: e,
+        dateKey: e.calendarDate,
+      }))
+    const pa = past
+      .filter((e) => !isTbaValue(e.date) && Boolean(e.calendarDate))
+      .map((e) => ({
+        kind: 'past' as const,
+        event: e,
+        dateKey: e.calendarDate,
+      }))
     return [...up, ...pa].sort((a, b) => (a.dateKey || '').localeCompare(b.dateKey || ''))
   }, [upcoming, past])
 

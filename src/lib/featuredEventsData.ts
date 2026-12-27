@@ -7,6 +7,11 @@ let cachedFeaturedUpcoming: UpcomingEvent[] | null = null
 let cachedFeaturedUpcomingAt = 0
 let inflightFeaturedUpcoming: Promise<UpcomingEvent[] | null> | null = null
 
+export function invalidateFeaturedEventsCache(): void {
+  cachedFeaturedUpcoming = null
+  cachedFeaturedUpcomingAt = 0
+}
+
 function registrationStatus(
   status: Tables<'events'>['registration_status'],
 ): RegistrationStatus {

@@ -10,7 +10,7 @@ import {
   QrCode,
   Ticket,
 } from 'lucide-react'
-import type { RegistrationStatus, UpcomingEvent } from '../data/events'
+import { isTbaValue, type RegistrationStatus, type UpcomingEvent } from '../data/events'
 import { EventPosterVisual } from './EventPosterVisual'
 
 interface UpcomingEventShowcaseProps {
@@ -71,17 +71,16 @@ export function UpcomingEventShowcase({
     : ''
   const canOpenPhotos = (event.media?.length ?? 0) > 0 || isAdmin
   const scheduleValue =
-    event.date === 'TBA' && (!event.time || event.time === 'TBA')
+    isTbaValue(event.date) && isTbaValue(event.time)
       ? 'Date to be announced'
-      : event.time && event.time !== 'TBA'
+      : !isTbaValue(event.time)
         ? `${event.date} · ${event.time}`
         : event.date
-  const venueValue = event.venue === 'TBA' ? 'Venue to be announced' : event.venue
+  const venueValue = isTbaValue(event.venue) ? 'Venue to be announced' : event.venue
   const showCustomTag =
     Boolean(event.posterTag) &&
     event.posterTag.toUpperCase() !== event.status &&
-    event.posterTag.toLowerCase() !== 'tba' &&
-    event.posterTag.toLowerCase() !== 'coming soon'
+    !isTbaValue(event.posterTag)
 
   return (
     <motion.article
@@ -133,7 +132,7 @@ export function UpcomingEventShowcase({
             {event.name}
           </h2>
 
-          <p className="ev-showcase-desc">{event.description}</p>
+          <p className="ev-showcase-desc">{event.shortDescription || event.description}</p>
 
           <dl className="ev-showcase-details">
             <div className="ev-showcase-detail-item">
