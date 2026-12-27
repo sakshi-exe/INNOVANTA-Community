@@ -13,7 +13,7 @@ import { AboutInnovantaSection } from './components/AboutInnovantaSection'
 import { WhatWeDoSection } from './components/WhatWeDoSection'
 import { FeaturedEventsSection } from './components/FeaturedEventsSection'
 import { Blueprint, InfinityArt, PageTitle } from './components/PagePrimitives'
-import { lazyWithRetry } from './lib/chunkReload'
+import { checkForUpdatedDeployment, lazyWithRetry } from './lib/chunkReload'
 
 const GlobalSearchModal = lazyWithRetry(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
@@ -738,7 +738,27 @@ function RouteMetaAndAnalytics() {
       descEl.setAttribute('content', meta.description)
     }
     trackPageView(pathname)
+    void checkForUpdatedDeployment()
   }, [pathname])
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        void checkForUpdatedDeployment({ force: true })
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkForUpdatedDeployment()
+      }
+    }
+    window.addEventListener('pageshow', handlePageShow)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [])
   return null
 }
 
