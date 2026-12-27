@@ -28,6 +28,9 @@ export default defineConfig(({ mode }) => {
             if (id.includes('node_modules/@supabase/')) {
               return 'vendor-supabase'
             }
+            if (id.includes('node_modules/framer-motion/')) {
+              return 'vendor-motion'
+            }
           },
         },
       },

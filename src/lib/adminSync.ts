@@ -9,6 +9,8 @@ import {
   fetchPublicOpportunities,
   fetchPublicProjects,
   invalidatePublicEventsCache,
+  invalidatePublicOpportunitiesCache,
+  invalidatePublicProjectsCache,
 } from './publicData'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
@@ -190,6 +192,7 @@ export async function createProjectInSupabase(
     .select('id')
     .single()
   if (error) throw new Error(error.message)
+  invalidatePublicProjectsCache()
   return { ...project, id: data.id }
 }
 
@@ -203,12 +206,14 @@ export async function updateProjectStatusInSupabase(
     .update({ technologies: status })
     .eq('id', id)
   if (error) throw new Error(error.message)
+  invalidatePublicProjectsCache()
 }
 
 export async function deleteProjectInSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return
   const { error } = await getSupabaseClient().from('projects').delete().eq('id', id)
   if (error) throw new Error(error.message)
+  invalidatePublicProjectsCache()
 }
 
 export async function createOpportunityInSupabase(
@@ -233,6 +238,7 @@ export async function createOpportunityInSupabase(
     .select('id')
     .single()
   if (error) throw new Error(error.message)
+  invalidatePublicOpportunitiesCache()
   return { ...opp, id: data.id }
 }
 
@@ -246,12 +252,14 @@ export async function updateOpportunityStatusInSupabase(
     .update({ status })
     .eq('id', id)
   if (error) throw new Error(error.message)
+  invalidatePublicOpportunitiesCache()
 }
 
 export async function deleteOpportunityInSupabase(id: string): Promise<void> {
   if (!isSupabaseConfigured()) return
   const { error } = await getSupabaseClient().from('opportunities').delete().eq('id', id)
   if (error) throw new Error(error.message)
+  invalidatePublicOpportunitiesCache()
 }
 
 export async function deleteAttendeeInSupabase(id: string): Promise<void> {

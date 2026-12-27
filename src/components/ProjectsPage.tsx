@@ -499,7 +499,14 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
                 }}
               >
                 <div className="project-cover">
-                  <img src={fallbackCover} alt={`${project.title} preview`} loading="lazy" />
+                  <img
+                    src={fallbackCover}
+                    alt={`${project.title} preview`}
+                    width={1200}
+                    height={675}
+                    loading="lazy"
+                    decoding="async"
+                  />
                 </div>
                 <div className="project-card-top">
                   <div className="event-badges">
@@ -691,7 +698,13 @@ export function ProjectsPage({ Blueprint, InfinityArt: _InfinityArt }: ProjectsP
                 </button>
 
                 <div className="project-detail-cover">
-                  <img src={coverSrc} alt={`${activeProject.title} preview`} />
+                  <img
+                    src={coverSrc}
+                    alt={`${activeProject.title} preview`}
+                    width={1200}
+                    height={675}
+                    decoding="async"
+                  />
                 </div>
 
                 <div className="event-badges" style={{ marginBottom: 12 }}>

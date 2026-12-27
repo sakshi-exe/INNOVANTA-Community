@@ -22,6 +22,9 @@ vi.mock('./publicData', () => ({
   fetchPublicProjects: mockFetchPublicProjects,
   fetchPublicOpportunities: mockFetchPublicOpportunities,
   fetchEventRegistrations: mockFetchEventRegistrations,
+  invalidatePublicEventsCache: vi.fn(),
+  invalidatePublicProjectsCache: vi.fn(),
+  invalidatePublicOpportunitiesCache: vi.fn(),
 }))
 
 import { loadAllPublicFromSupabase } from './adminSync'

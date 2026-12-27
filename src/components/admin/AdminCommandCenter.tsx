@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
@@ -150,7 +150,9 @@ import {
   validateAndBuildEventUpdatePayload,
   type EventEditDraft,
 } from '../../lib/eventEditing'
-import { AdminEventEditModal } from './AdminEventEditModal'
+const AdminEventEditModal = lazy(() =>
+  import('./AdminEventEditModal').then((m) => ({ default: m.AdminEventEditModal })),
+)
 import {
   checkInEventAttendee,
   fetchEventRegistrations,
@@ -4909,14 +4911,16 @@ export function AdminCommandCenter() {
         </div>
       </div>
       {editingEventModal && (
-        <AdminEventEditModal
-          initialDraft={editingEventModal.draft}
-          previousRow={editingEventModal.row}
-          supabaseReady={supabaseReady}
-          isAuthorizedAdmin={isSuperAdmin}
-          onClose={() => setEditingEventModal(null)}
-          onSave={handleSaveEditedEvent}
-        />
+        <Suspense fallback={null}>
+          <AdminEventEditModal
+            initialDraft={editingEventModal.draft}
+            previousRow={editingEventModal.row}
+            supabaseReady={supabaseReady}
+            isAuthorizedAdmin={isSuperAdmin}
+            onClose={() => setEditingEventModal(null)}
+            onSave={handleSaveEditedEvent}
+          />
+        </Suspense>
       )}
     </main>
   )

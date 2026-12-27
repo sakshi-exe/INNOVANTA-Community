@@ -324,26 +324,44 @@ function notifySiteControlUpdated(): void {
   }
 }
 
-export async function refreshRemoteSiteFlags(): Promise<void> {
-  if (!isSupabaseConfigured()) return
-  try {
-    const supabase = await getSupabaseClientAsync()
-    const { data, error } = await supabase
-      .from('site_feature_flags')
-      .select('key, enabled')
-    if (error || !Array.isArray(data)) return
+const SITE_FLAGS_TTL_MS = 30_000
+let lastRemoteFlagsFetchAt = 0
+let inflightRemoteFlags: Promise<void> | null = null
 
-    const next: Partial<SiteFlagsMap> = {}
-    for (const row of data) {
-      if (isSiteFeatureKey(row.key) && typeof row.enabled === 'boolean') {
-        next[row.key] = row.enabled
-      }
-    }
-    remoteFlagsCache = next
-    notifySiteControlUpdated()
-  } catch {
-    // Fail silently when Supabase table or network is unavailable
+export async function refreshRemoteSiteFlags(force = false): Promise<void> {
+  if (!isSupabaseConfigured()) return
+  if (!force && lastRemoteFlagsFetchAt > 0 && Date.now() - lastRemoteFlagsFetchAt < SITE_FLAGS_TTL_MS) {
+    return
   }
+  if (inflightRemoteFlags) {
+    return inflightRemoteFlags
+  }
+
+  inflightRemoteFlags = (async () => {
+    try {
+      const supabase = await getSupabaseClientAsync()
+      const { data, error } = await supabase
+        .from('site_feature_flags')
+        .select('key, enabled')
+      if (error || !Array.isArray(data)) return
+
+      const next: Partial<SiteFlagsMap> = {}
+      for (const row of data) {
+        if (isSiteFeatureKey(row.key) && typeof row.enabled === 'boolean') {
+          next[row.key] = row.enabled
+        }
+      }
+      remoteFlagsCache = next
+      lastRemoteFlagsFetchAt = Date.now()
+      notifySiteControlUpdated()
+    } catch {
+      // Fail silently when Supabase table or network is unavailable
+    } finally {
+      inflightRemoteFlags = null
+    }
+  })()
+
+  return inflightRemoteFlags
 }
 
 export function initSiteControlSync(): void {
@@ -351,22 +369,33 @@ export function initSiteControlSync(): void {
   remoteSyncStarted = true
   void refreshRemoteSiteFlags()
 
-  void getSupabaseClientAsync()
-    .then((supabase) => {
-      supabase
-        .channel('site_feature_flags_sync')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'site_feature_flags' },
-          () => {
-            void refreshRemoteSiteFlags()
-          },
-        )
-        .subscribe()
-    })
-    .catch(() => {
-      // Fail silently if Realtime subscription cannot start
-    })
+  const startRealtime = () => {
+    void getSupabaseClientAsync()
+      .then((supabase) => {
+        supabase
+          .channel('site_feature_flags_sync')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'site_feature_flags' },
+            () => {
+              void refreshRemoteSiteFlags(true)
+            },
+          )
+          .subscribe()
+      })
+      .catch(() => {
+        // Fail silently if Realtime subscription cannot start
+      })
+  }
+
+  const win = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+  }
+  if (typeof win.requestIdleCallback === 'function') {
+    win.requestIdleCallback(startRealtime, { timeout: 2500 })
+  } else {
+    window.setTimeout(startRealtime, 1800)
+  }
 }
 
 export async function setSiteFeatureFlag(

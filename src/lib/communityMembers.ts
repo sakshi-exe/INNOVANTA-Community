@@ -112,6 +112,21 @@ function throwMemberDbError(
   throw new Error(error?.message || fallbackContext)
 }
 
+const COMMUNITY_CACHE_TTL_MS = 45_000
+let cachedPublicMembers: ClubTeamMember[] | null = null
+let cachedPublicMembersAt = 0
+let inflightPublicMembers: Promise<ClubTeamMember[]> | null = null
+let cachedCommunityTeams: ClubTeam[] | null = null
+let cachedCommunityTeamsAt = 0
+let inflightCommunityTeams: Promise<ClubTeam[]> | null = null
+
+export function invalidateCommunityCache(): void {
+  cachedPublicMembers = null
+  cachedPublicMembersAt = 0
+  cachedCommunityTeams = null
+  cachedCommunityTeamsAt = 0
+}
+
 export async function fetchPublicCommunityMembers(): Promise<ClubTeamMember[]> {
   if (!isSupabaseConfigured()) {
     return loadTeamMembers()
@@ -133,16 +148,34 @@ export async function fetchPublicCommunityMembers(): Promise<ClubTeamMember[]> {
       }))
   }
 
-  const { data, error } = await getSupabaseClient()
-    .from('community_members_public')
-    .select('*')
-    .order('name', { ascending: true })
-
-  if (error) {
-    throwMemberDbError(error, 'Failed to load community members from Supabase.')
+  if (cachedPublicMembers && Date.now() - cachedPublicMembersAt < COMMUNITY_CACHE_TTL_MS) {
+    return cachedPublicMembers
+  }
+  if (inflightPublicMembers) {
+    return inflightPublicMembers
   }
 
-  return (data ?? []).map(toPublicClubTeamMember)
+  inflightPublicMembers = (async () => {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('community_members_public')
+        .select('*')
+        .order('name', { ascending: true })
+
+      if (error) {
+        throwMemberDbError(error, 'Failed to load community members from Supabase.')
+      }
+
+      const mapped = (data ?? []).map(toPublicClubTeamMember)
+      cachedPublicMembers = mapped
+      cachedPublicMembersAt = Date.now()
+      return mapped
+    } finally {
+      inflightPublicMembers = null
+    }
+  })()
+
+  return inflightPublicMembers
 }
 
 export async function fetchAdminCommunityMembers(): Promise<ClubTeamMember[]> {
@@ -189,6 +222,7 @@ export async function createCommunityMember(
   }
 
   const created = toClubTeamMember(data)
+  invalidateCommunityCache()
   return { members: [created, ...currentLocal], created }
 }
 
@@ -224,6 +258,7 @@ export async function updateCommunityMember(
   }
 
   const updated = toClubTeamMember(data)
+  invalidateCommunityCache()
   return currentLocal.map((m) => (m.id === id ? updated : m))
 }
 
@@ -253,6 +288,7 @@ export async function updateCommunityMemberPhoto(
     throwMemberDbError(error, 'Failed to update member photo in Supabase.')
   }
 
+  invalidateCommunityCache()
   return currentLocal.map((m) =>
     m.id === id
       ? { ...m, ...(data.photo_url ? { photoUrl: data.photo_url } : { photoUrl: undefined }) }
@@ -281,6 +317,7 @@ export async function deleteCommunityMember(
     throwMemberDbError(error, 'Failed to delete member from Supabase.')
   }
 
+  invalidateCommunityCache()
   return currentLocal.filter((m) => m.id !== id)
 }
 
@@ -368,26 +405,56 @@ export function subscribeToCommunityMembers(onUpdate: () => void): () => void {
   }
 
   try {
-    const channel = getSupabaseClient()
-      .channel('public:community_roster')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'community_members' },
-        () => {
-          onUpdate()
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'community_teams' },
-        () => {
-          onUpdate()
-        },
-      )
-      .subscribe()
+    let cancelled = false
+    let channel: ReturnType<ReturnType<typeof getSupabaseClient>['channel']> | null = null
+    let cancelIdle: (() => void) | null = null
+
+    const startRealtime = () => {
+      cancelIdle = null
+      if (cancelled) return
+      channel = getSupabaseClient()
+        .channel('public:community_roster')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'community_members' },
+          () => {
+            invalidateCommunityCache()
+            onUpdate()
+          },
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'community_teams' },
+          () => {
+            invalidateCommunityCache()
+            onUpdate()
+          },
+        )
+        .subscribe()
+    }
+
+    if (typeof window !== 'undefined') {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+        cancelIdleCallback?: (id: number) => void
+      }
+      if (typeof win.requestIdleCallback === 'function') {
+        const id = win.requestIdleCallback(startRealtime, { timeout: 2500 })
+        cancelIdle = () => win.cancelIdleCallback?.(id)
+      } else {
+        const timer = window.setTimeout(startRealtime, 1800)
+        cancelIdle = () => window.clearTimeout(timer)
+      }
+    } else {
+      startRealtime()
+    }
 
     return () => {
-      void getSupabaseClient().removeChannel(channel)
+      cancelled = true
+      cancelIdle?.()
+      if (channel) {
+        void getSupabaseClient().removeChannel(channel)
+      }
     }
   } catch {
     return () => {}
@@ -407,18 +474,35 @@ export async function fetchCommunityTeams(): Promise<ClubTeam[]> {
     return loadTeams()
   }
 
-  const { data, error } = await getSupabaseClient()
-    .from('community_teams')
-    .select('*')
-    .order('sort_order', { ascending: true })
-    .order('title', { ascending: true })
-
-  if (error) {
-    throwMemberDbError(error, 'Failed to load community teams from Supabase.')
+  if (cachedCommunityTeams && Date.now() - cachedCommunityTeamsAt < COMMUNITY_CACHE_TTL_MS) {
+    return cachedCommunityTeams
+  }
+  if (inflightCommunityTeams) {
+    return inflightCommunityTeams
   }
 
-  const rows = (data ?? []).map(toClubTeam)
-  return rows
+  inflightCommunityTeams = (async () => {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('community_teams')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('title', { ascending: true })
+
+      if (error) {
+        throwMemberDbError(error, 'Failed to load community teams from Supabase.')
+      }
+
+      const rows = (data ?? []).map(toClubTeam)
+      cachedCommunityTeams = rows
+      cachedCommunityTeamsAt = Date.now()
+      return rows
+    } finally {
+      inflightCommunityTeams = null
+    }
+  })()
+
+  return inflightCommunityTeams
 }
 
 export async function createCommunityTeam(

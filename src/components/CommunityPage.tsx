@@ -573,6 +573,8 @@ export function CommunityPage({
               <img
                 src={member.photoUrl}
                 alt={member.name}
+                width={480}
+                height={600}
                 loading="lazy"
                 decoding="async"
               />
@@ -1159,7 +1161,13 @@ export function CommunityPage({
                 <div className="member-modal-head">
                   <div className={`community-portrait-ring ${selectedMember.isLeader || isPrimary ? 'is-leader' : ''}`}>
                     {selectedMember.photoUrl ? (
-                      <img src={selectedMember.photoUrl} alt={selectedMember.name} />
+                      <img
+                        src={selectedMember.photoUrl}
+                        alt={selectedMember.name}
+                        width={240}
+                        height={240}
+                        decoding="async"
+                      />
                     ) : (
                       <span className="community-portrait-fallback" aria-hidden="true">
                         {initialsOf(selectedMember.name)}

@@ -2699,3 +2699,15 @@ button.calendar-cell { text-align:left; font:inherit; color:inherit; }
     border-radius: 14px;
   }
 }
+
+.project-card,
+.past-event-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 340px;
+}
+
+@media (max-width: 720px) {
+  .founder-halo {
+    filter: blur(12px);
+  }
+}

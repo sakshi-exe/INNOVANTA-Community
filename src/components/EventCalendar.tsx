@@ -664,7 +664,10 @@ export function EventCalendar({
                                 <img
                                   src={getDriveSizedImageUrl(media.url, 320)}
                                   alt={`${pe.name} photograph`}
+                                  width={160}
+                                  height={120}
                                   loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                 />
                               ) : (

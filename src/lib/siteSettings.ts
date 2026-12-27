@@ -135,51 +135,78 @@ export async function saveSiteSetting<T>(
 const siteSettingsSubscribers = new Set<() => void>()
 let sharedSiteSettingsChannel: { unsubscribe?: () => void } | null = null
 let sharedSiteSettingsChannelPending = false
+let sharedSiteSettingsIdleCancel: (() => void) | null = null
 
 export function subscribeToSiteSettings(onChange: () => void): () => void {
   if (!isSupabaseConfigured()) return () => {}
   try {
     siteSettingsSubscribers.add(onChange)
-    if (!sharedSiteSettingsChannel && !sharedSiteSettingsChannelPending) {
-      sharedSiteSettingsChannelPending = true
-      void getSupabaseClientAsync()
-        .then((supabase) => {
-          sharedSiteSettingsChannelPending = false
-          if (siteSettingsSubscribers.size === 0 || sharedSiteSettingsChannel) return
-          const channel = supabase
-            .channel('site-settings-sync-shared')
-            .on(
-              'postgres_changes',
-              { event: '*', schema: 'public', table: 'site_settings' },
-              () => {
-                invalidateSiteSettingsCache()
-                for (const listener of siteSettingsSubscribers) {
-                  try {
-                    listener()
-                  } catch {
-                    // ignore individual subscriber failures
+    if (!sharedSiteSettingsChannel && !sharedSiteSettingsChannelPending && !sharedSiteSettingsIdleCancel) {
+      const openChannel = () => {
+        sharedSiteSettingsIdleCancel = null
+        if (siteSettingsSubscribers.size === 0 || sharedSiteSettingsChannel || sharedSiteSettingsChannelPending) return
+        sharedSiteSettingsChannelPending = true
+        void getSupabaseClientAsync()
+          .then((supabase) => {
+            sharedSiteSettingsChannelPending = false
+            if (siteSettingsSubscribers.size === 0 || sharedSiteSettingsChannel) return
+            const channel = supabase
+              .channel('site-settings-sync-shared')
+              .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'site_settings' },
+                () => {
+                  invalidateSiteSettingsCache()
+                  for (const listener of siteSettingsSubscribers) {
+                    try {
+                      listener()
+                    } catch {
+                      // ignore individual subscriber failures
+                    }
                   }
-                }
-              },
-            )
-            .subscribe()
-          sharedSiteSettingsChannel = channel as unknown as { unsubscribe?: () => void }
-        })
-        .catch(() => {
-          sharedSiteSettingsChannelPending = false
-        })
+                },
+              )
+              .subscribe()
+            sharedSiteSettingsChannel = channel as unknown as { unsubscribe?: () => void }
+          })
+          .catch(() => {
+            sharedSiteSettingsChannelPending = false
+          })
+      }
+
+      if (typeof window !== 'undefined') {
+        const win = window as Window & {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+          cancelIdleCallback?: (id: number) => void
+        }
+        if (typeof win.requestIdleCallback === 'function') {
+          const idleId = win.requestIdleCallback(openChannel, { timeout: 2500 })
+          sharedSiteSettingsIdleCancel = () => win.cancelIdleCallback?.(idleId)
+        } else {
+          const timerId = window.setTimeout(openChannel, 1800)
+          sharedSiteSettingsIdleCancel = () => window.clearTimeout(timerId)
+        }
+      } else {
+        openChannel()
+      }
     }
 
     return () => {
       siteSettingsSubscribers.delete(onChange)
-      if (siteSettingsSubscribers.size === 0 && sharedSiteSettingsChannel) {
-        const channelToRemove = sharedSiteSettingsChannel
-        sharedSiteSettingsChannel = null
-        void getSupabaseClientAsync().then((supabase) => {
-          void supabase.removeChannel(
-            channelToRemove as unknown as Parameters<typeof supabase.removeChannel>[0],
-          )
-        })
+      if (siteSettingsSubscribers.size === 0) {
+        if (sharedSiteSettingsIdleCancel) {
+          sharedSiteSettingsIdleCancel()
+          sharedSiteSettingsIdleCancel = null
+        }
+        if (sharedSiteSettingsChannel) {
+          const channelToRemove = sharedSiteSettingsChannel
+          sharedSiteSettingsChannel = null
+          void getSupabaseClientAsync().then((supabase) => {
+            void supabase.removeChannel(
+              channelToRemove as unknown as Parameters<typeof supabase.removeChannel>[0],
+            )
+          })
+        }
       }
     }
   } catch {

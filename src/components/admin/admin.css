@@ -758,3 +758,19 @@
 @media (max-width: 960px) {
   .diag-check-grid { grid-template-columns: 1fr; }
 }
+
+@media (max-width: 760px) {
+  .admin-topbar,
+  .admin-stat-card,
+  .admin-dialog-backdrop,
+  .studio-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .admin-topbar,
+  .admin-stat-card,
+  .studio-panel {
+    background: var(--card);
+  }
+}

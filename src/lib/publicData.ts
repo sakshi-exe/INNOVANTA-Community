@@ -256,34 +256,84 @@ export async function fetchFeaturedUpcomingEvents(): Promise<UpcomingEvent[] | n
   return inflightFeaturedUpcoming
 }
 
+let cachedPublicProjects: Tables<'projects'>[] | null = null
+let cachedPublicProjectsAt = 0
+let inflightPublicProjects: Promise<Tables<'projects'>[] | null> | null = null
+
+export function invalidatePublicProjectsCache(): void {
+  cachedPublicProjects = null
+  cachedPublicProjectsAt = 0
+}
+
 // PUBLIC PROJECTS
 export async function fetchPublicProjects() {
   if (!isSupabaseConfigured()) return null
+  if (cachedPublicProjects && Date.now() - cachedPublicProjectsAt < PUBLIC_EVENTS_TTL_MS) {
+    return cachedPublicProjects
+  }
+  if (inflightPublicProjects) {
+    return inflightPublicProjects
+  }
 
-  const { data, error } = await getSupabaseClient()
-    .from('projects')
-    .select('*')
-    .eq('status', 'published')
-    .order('featured', { ascending: false })
-    .order('created_at', { ascending: false })
+  inflightPublicProjects = (async () => {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('projects')
+        .select('*')
+        .eq('status', 'published')
+        .order('featured', { ascending: false })
+        .order('created_at', { ascending: false })
 
-  if (error) throw new Error(error.message)
+      if (error) throw new Error(error.message)
 
-  return data
+      cachedPublicProjects = data
+      cachedPublicProjectsAt = Date.now()
+      return data
+    } finally {
+      inflightPublicProjects = null
+    }
+  })()
+
+  return inflightPublicProjects
+}
+
+let cachedPublicOpportunities: Tables<'opportunities'>[] | null = null
+let cachedPublicOpportunitiesAt = 0
+let inflightPublicOpportunities: Promise<Tables<'opportunities'>[] | null> | null = null
+
+export function invalidatePublicOpportunitiesCache(): void {
+  cachedPublicOpportunities = null
+  cachedPublicOpportunitiesAt = 0
 }
 
 // PUBLIC OPPORTUNITIES
 export async function fetchPublicOpportunities() {
   if (!isSupabaseConfigured()) return null
+  if (cachedPublicOpportunities && Date.now() - cachedPublicOpportunitiesAt < PUBLIC_EVENTS_TTL_MS) {
+    return cachedPublicOpportunities
+  }
+  if (inflightPublicOpportunities) {
+    return inflightPublicOpportunities
+  }
 
-  const { data, error } = await getSupabaseClient()
-    .from('opportunities')
-    .select('*')
-    .order('created_at', { ascending: false })
+  inflightPublicOpportunities = (async () => {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('opportunities')
+        .select('*')
+        .order('created_at', { ascending: false })
 
-  if (error) throw new Error(error.message)
+      if (error) throw new Error(error.message)
 
-  return data
+      cachedPublicOpportunities = data
+      cachedPublicOpportunitiesAt = Date.now()
+      return data
+    } finally {
+      inflightPublicOpportunities = null
+    }
+  })()
+
+  return inflightPublicOpportunities
 }
 
 // SAVE EVENT MEDIA

@@ -67,7 +67,9 @@ export function InteractiveBlueprintCanvas() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
       if (motes.length === 0 && width > 0 && height > 0) {
-        const count = Math.min(65, Math.max(36, Math.floor((width * height) / 22000)))
+        const maxMotes = width < 768 ? 24 : 65
+        const minMotes = width < 768 ? 14 : 36
+        const count = Math.min(maxMotes, Math.max(minMotes, Math.floor((width * height) / 22000)))
         for (let i = 0; i < count; i++) {
           motes.push({
             x: Math.random() * width,

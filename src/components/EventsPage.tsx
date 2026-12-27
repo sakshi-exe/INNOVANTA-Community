@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -89,16 +89,26 @@ import {
   saveTicketRecoveryRef,
 } from '../lib/ticketRecovery'
 import { useAuth } from '../auth/AuthProvider'
-import { CheckInDesk } from './CheckInDesk'
 import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
-import { DigitalPassCard } from './DigitalPassCard'
-import { EventAdminDrawer } from './EventAdminDrawer'
 import { EventCalendar } from './EventCalendar'
-import { EventGalleryModal, type GalleryTarget } from './EventGalleryModal'
+import type { GalleryTarget } from './EventGalleryModal'
 import { FeatureBoundary } from './FeatureBoundary'
 import { PastEventSlideshow } from './PastEventSlideshow'
 import { TurnstileChallenge } from './TurnstileChallenge'
 import { UpcomingEventShowcase } from './UpcomingEventShowcase'
+
+const CheckInDesk = lazy(() =>
+  import('./CheckInDesk').then((m) => ({ default: m.CheckInDesk })),
+)
+const DigitalPassCard = lazy(() =>
+  import('./DigitalPassCard').then((m) => ({ default: m.DigitalPassCard })),
+)
+const EventAdminDrawer = lazy(() =>
+  import('./EventAdminDrawer').then((m) => ({ default: m.EventAdminDrawer })),
+)
+const EventGalleryModal = lazy(() =>
+  import('./EventGalleryModal').then((m) => ({ default: m.EventGalleryModal })),
+)
 import { resolveAdminAccess } from '../auth/identity'
 import './ProjectsHero.css'
 import './CreativeHeroes.css'
@@ -1810,14 +1820,16 @@ export function EventsPage({
                   )}
                 </div>
               ) : issuedPass ? (
-                <DigitalPassCard
-                  attendee={issuedPass}
-                  onRefreshStatus={supabaseEnabled ? () => void refreshMyTickets(true) : undefined}
-                  refreshing={ticketRefreshing}
-                  onDone={() => {
-                    closeRegistration()
-                  }}
-                />
+                <Suspense fallback={<div className="route-loading" role="status">Loading event pass…</div>}>
+                  <DigitalPassCard
+                    attendee={issuedPass}
+                    onRefreshStatus={supabaseEnabled ? () => void refreshMyTickets(true) : undefined}
+                    refreshing={ticketRefreshing}
+                    onDone={() => {
+                      closeRegistration()
+                    }}
+                  />
+                </Suspense>
               ) : (
                 <form className="modal-form" onSubmit={(event) => void handleRegistration(event)}>
                   <span className="eyebrow">
@@ -1982,8 +1994,9 @@ export function EventsPage({
 
               {lookupResult ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <DigitalPassCard
-                    attendee={lookupResult}
+                  <Suspense fallback={<div className="route-loading" role="status">Loading event pass…</div>}>
+                    <DigitalPassCard
+                      attendee={lookupResult}
                     onRefreshStatus={
                       supabaseEnabled
                         ? () => {
@@ -2050,6 +2063,7 @@ export function EventsPage({
                   >
                     Check another registration
                   </button>
+                  </Suspense>
                 </div>
               ) : (
                 <form
@@ -2136,45 +2150,53 @@ export function EventsPage({
       </AnimatePresence>
 
       {/* Event Photo Gallery & Upload Modal */}
-      <FeatureBoundary feature="eventGallery" silent>
-        <EventGalleryModal
-          target={galleryTarget}
-          media={galleryTarget ? getMediaForEvent(galleryTarget.eventId) : []}
-          isAdmin={isAdmin && galleryTarget?.eventId !== '__photo-wall__'}
-          onClose={() => setGalleryTarget(null)}
-          onAddMedia={handleAddMedia}
-          onRemoveMedia={handleRemoveMedia}
-        />
-      </FeatureBoundary>
+      {galleryTarget && (
+        <FeatureBoundary feature="eventGallery" silent>
+          <Suspense fallback={null}>
+            <EventGalleryModal
+              target={galleryTarget}
+              media={getMediaForEvent(galleryTarget.eventId)}
+              isAdmin={isAdmin && galleryTarget.eventId !== '__photo-wall__'}
+              onClose={() => setGalleryTarget(null)}
+              onAddMedia={handleAddMedia}
+              onRemoveMedia={handleRemoveMedia}
+            />
+          </Suspense>
+        </FeatureBoundary>
+      )}
 
       {/* Admin Door Check-in Desk */}
-      <FeatureBoundary feature="events">
-        <CheckInDesk
-          open={checkInOpen && isAdmin}
-          events={supabaseEnabled
-            ? adminEvents
-              .filter((event) => event.content_status === 'published' && event.registration_status !== 'completed')
-              .map((event) => ({
-                id: event.id,
-                name: event.name,
-                date: event.date_label,
-                venue: event.venue,
-              }))
-            : upcoming.map((event) => ({
-              id: event.id,
-              name: event.name,
-              date: event.date,
-              venue: event.venue,
-            }))}
-          attendees={attendees}
-          loadError={attendeesError}
-          onClose={() => setCheckInOpen(false)}
-          onCheckInByCode={handleCheckInByCode}
-          onToggleCheckIn={handleToggleCheckIn}
-          onAddAttendee={addAdminAttendee}
-          onReviewPayment={handleReviewPayment}
-        />
-      </FeatureBoundary>
+      {isAdmin && checkInOpen && (
+        <FeatureBoundary feature="events">
+          <Suspense fallback={null}>
+            <CheckInDesk
+              open
+              events={supabaseEnabled
+                ? adminEvents
+                  .filter((event) => event.content_status === 'published' && event.registration_status !== 'completed')
+                  .map((event) => ({
+                    id: event.id,
+                    name: event.name,
+                    date: event.date_label,
+                    venue: event.venue,
+                  }))
+                : upcoming.map((event) => ({
+                  id: event.id,
+                  name: event.name,
+                  date: event.date,
+                  venue: event.venue,
+                }))}
+              attendees={attendees}
+              loadError={attendeesError}
+              onClose={() => setCheckInOpen(false)}
+              onCheckInByCode={handleCheckInByCode}
+              onToggleCheckIn={handleToggleCheckIn}
+              onAddAttendee={addAdminAttendee}
+              onReviewPayment={handleReviewPayment}
+            />
+          </Suspense>
+        </FeatureBoundary>
+      )}
 
       {/* Admin Content Workflow Drawer */}
       <AnimatePresence>
@@ -2503,25 +2525,27 @@ export function EventsPage({
         )}
       </AnimatePresence>
 
-      {supabaseEnabled && (
-        <EventAdminDrawer
-          open={adminDrawerOpen}
-          isAdmin={isAdmin}
-          userId={user?.id ?? null}
-          events={adminEvents}
-          loadError={adminEventsError}
-          onClose={() => setAdminDrawerOpen(false)}
-          onEventsLoaded={(records) => {
-            setAdminEvents(records)
-            setAdminEventsError('')
-          }}
-          onDataChanged={handleAdminDataChanged}
-          onOpenGallery={(target) => {
-            setAdminDrawerOpen(false)
-            setGalleryTarget(target)
-          }}
-          onOpenCheckIn={() => void openCheckInDesk()}
-        />
+      {supabaseEnabled && isAdmin && adminDrawerOpen && (
+        <Suspense fallback={null}>
+          <EventAdminDrawer
+            open
+            isAdmin={isAdmin}
+            userId={user?.id ?? null}
+            events={adminEvents}
+            loadError={adminEventsError}
+            onClose={() => setAdminDrawerOpen(false)}
+            onEventsLoaded={(records) => {
+              setAdminEvents(records)
+              setAdminEventsError('')
+            }}
+            onDataChanged={handleAdminDataChanged}
+            onOpenGallery={(target) => {
+              setAdminDrawerOpen(false)
+              setGalleryTarget(target)
+            }}
+            onOpenCheckIn={() => void openCheckInDesk()}
+          />
+        </Suspense>
       )}
     </>
   )

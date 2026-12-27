@@ -72,20 +72,49 @@ export function saveLocalNotices(notices: NoticeItem[]): void {
   }
 }
 
+const NOTICES_CACHE_TTL_MS = 15_000
+let cachedNotices: NoticeItem[] | null = null
+let cachedNoticesAt = 0
+let inflightNotices: Promise<NoticeItem[]> | null = null
+
 export async function fetchNotices(): Promise<NoticeItem[]> {
-  const local = loadLocalNotices()
-  if (!isSupabaseConfigured()) return sortNotices(local)
-  const remote = await fetchSiteSetting<NoticeItem[] | null>('notice_board', null)
-  if (Array.isArray(remote)) {
-    saveLocalNotices(remote)
-    return sortNotices(remote)
+  if (cachedNotices && Date.now() - cachedNoticesAt < NOTICES_CACHE_TTL_MS) {
+    return cachedNotices
   }
-  return sortNotices(local)
+  if (inflightNotices) {
+    return inflightNotices
+  }
+
+  inflightNotices = (async () => {
+    try {
+      const local = loadLocalNotices()
+      if (!isSupabaseConfigured()) {
+        const sorted = sortNotices(local)
+        cachedNotices = sorted
+        cachedNoticesAt = Date.now()
+        return sorted
+      }
+      const remote = await fetchSiteSetting<NoticeItem[] | null>('notice_board', null)
+      const resolved = Array.isArray(remote) ? sortNotices(remote) : sortNotices(local)
+      if (Array.isArray(remote)) {
+        saveLocalNotices(remote)
+      }
+      cachedNotices = resolved
+      cachedNoticesAt = Date.now()
+      return resolved
+    } finally {
+      inflightNotices = null
+    }
+  })()
+
+  return inflightNotices
 }
 
 export async function saveNotices(notices: NoticeItem[], updatedBy?: string | null): Promise<NoticeItem[]> {
   const sorted = sortNotices(notices)
   saveLocalNotices(sorted)
+  cachedNotices = sorted
+  cachedNoticesAt = Date.now()
   if (isSupabaseConfigured()) {
     await saveSiteSetting('notice_board', sorted, updatedBy)
   }

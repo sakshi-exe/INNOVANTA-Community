@@ -1970,3 +1970,16 @@
     mask-image: none;
   }
 }
+
+.ev-past-card,
+.ev-showcase:nth-child(n + 2) {
+  content-visibility: auto;
+  contain-intrinsic-size: 420px;
+}
+
+@media (max-width: 760px) {
+  .ev-showcase-aura {
+    animation: none;
+    will-change: auto;
+  }
+}
