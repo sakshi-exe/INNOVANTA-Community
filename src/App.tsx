@@ -73,6 +73,8 @@ const ContactFormPage = lazyWithRetry(() =>
 const AuthModal = lazyWithRetry(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
 )
+/** Temporarily disable decorative flowing bubble/mote animations site-wide. Flip to true to restore. */
+export const DECORATIVE_BUBBLE_ANIMATIONS_ENABLED = false
 const InteractiveBlueprintCanvas = lazyWithRetry(() =>
   import('./components/InteractiveBlueprintCanvas').then((m) => ({
     default: m.InteractiveBlueprintCanvas,
@@ -1217,14 +1219,16 @@ function AppShellContent() {
           </Link>
         </div>
       )}
-      {idleEnhancementsReady && !showMaintenanceScreen && (
+      {!showMaintenanceScreen && (
         <div className="home-motion-bg blueprint" aria-hidden="true">
           <div className="grain" />
-          <FeatureBoundary feature="blueprintCanvas" silent>
-            <Suspense fallback={null}>
-              <InteractiveBlueprintCanvas />
-            </Suspense>
-          </FeatureBoundary>
+          {DECORATIVE_BUBBLE_ANIMATIONS_ENABLED && idleEnhancementsReady && (
+            <FeatureBoundary feature="blueprintCanvas" silent>
+              <Suspense fallback={null}>
+                <InteractiveBlueprintCanvas />
+              </Suspense>
+            </FeatureBoundary>
+          )}
         </div>
       )}
       {!showMaintenanceScreen && siteFlags.siteAssistant.enabled && (
