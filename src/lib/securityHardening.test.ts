@@ -6,8 +6,10 @@ import supportBlockSource from '../components/SupportContactBlock.tsx?raw'
 import migrationSelfApprovalSql from '../../supabase/migrations/20261227233000_prevent_self_payment_approval.sql?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyEventPasses } from './publicData'
+import { clearSiteErrors, loadSiteErrors } from './siteDiagnostics'
 import * as supabaseModule from './supabase'
 import {
+  classifyPaymentError,
   formatUserFacingPaymentError,
   formatUserFacingRegistrationError,
   FRIENDLY_PAYMENT_SUBMIT_ERROR,
@@ -16,11 +18,14 @@ import {
   INNOVANTA_SUPPORT_MAILTO,
   INNOVANTA_SUPPORT_PHONE,
   INNOVANTA_SUPPORT_PHONE_HREF,
+  resetPaymentErrorDeduplicationForTest,
 } from './support'
 import { OFFICIAL_EVENT_UPI_ID } from './upiPayments'
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  resetPaymentErrorDeduplicationForTest()
 })
 
 describe('INNOVANTA overnight security & support hardening', () => {
@@ -72,6 +77,86 @@ describe('INNOVANTA overnight security & support hardening', () => {
         new Error('This UPI transaction reference has already been submitted for another registration.'),
       ),
     ).toBe('This UPI transaction reference has already been submitted for another registration.')
+  })
+
+  it('classifies and records non-PII payment failure categories without leaking sensitive details or duplicates', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+      location: { pathname: '/events', search: '?ticket=secret-123' },
+      dispatchEvent: vi.fn(),
+    })
+    clearSiteErrors()
+
+    // 1. Validation category preserves helpful message cleanly
+    const validationErr = new Error('Registration record was not found.')
+    expect(classifyPaymentError(validationErr).category).toBe('validation')
+    expect(formatUserFacingPaymentError(validationErr)).toBe('Registration record was not found.')
+
+    // 2. Network failure
+    const networkErr = new TypeError('Load failed for sakshi@example.com UTR 1234567890878')
+    expect(classifyPaymentError(networkErr).category).toBe('network')
+    expect(formatUserFacingPaymentError(networkErr)).toBe(FRIENDLY_PAYMENT_SUBMIT_ERROR)
+
+    // 3. Timeout failure
+    const timeoutErr = Object.assign(new Error('Request timed out for +919876543210'), { name: 'AbortError' })
+    expect(classifyPaymentError(timeoutErr).category).toBe('timeout')
+    expect(formatUserFacingPaymentError(timeoutErr)).toBe(FRIENDLY_PAYMENT_SUBMIT_ERROR)
+
+    // 4. HTTP error (5xx / 4xx) with Bearer token in raw message
+    const httpErr = Object.assign(
+      new Error('HTTP 502 Bad Gateway Bearer eyJhbGciOi.payload.sig for sakshi@example.com'),
+      { status: 502 },
+    )
+    expect(classifyPaymentError(httpErr)).toMatchObject({ category: 'http', code: 'HTTP 502' })
+    expect(formatUserFacingPaymentError(httpErr)).toBe(FRIENDLY_PAYMENT_SUBMIT_ERROR)
+
+    // 5. RPC error (PostgREST / Postgres SQLSTATE)
+    const rpcErr = Object.assign(
+      new Error('PGRST202 migration has not been applied for ticket 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'),
+      { code: 'PGRST202' },
+    )
+    expect(classifyPaymentError(rpcErr)).toMatchObject({ category: 'rpc', code: 'PGRST202' })
+    expect(formatUserFacingPaymentError(rpcErr)).toBe(FRIENDLY_PAYMENT_SUBMIT_ERROR)
+
+    // 6. Unknown error
+    const unknownErr = new Error('Unexpected state for phone 9226084811 and UTR UPI99887766')
+    expect(classifyPaymentError(unknownErr).category).toBe('unknown')
+    expect(formatUserFacingPaymentError(unknownErr)).toBe(FRIENDLY_PAYMENT_SUBMIT_ERROR)
+
+    // 7. Duplicate logging prevention: repeating the exact same Error object or signature inside dedup window
+    expect(formatUserFacingPaymentError(networkErr)).toBe(FRIENDLY_PAYMENT_SUBMIT_ERROR)
+    expect(formatUserFacingPaymentError(new Error('Unexpected state for phone 9226084811'))).toBe(
+      FRIENDLY_PAYMENT_SUBMIT_ERROR,
+    )
+
+    const logged = loadSiteErrors()
+    expect(logged).toHaveLength(6)
+    expect(logged.every((entry) => entry.source === 'payment' && entry.feature === 'events')).toBe(true)
+    expect(logged.every((entry) => entry.count === 1)).toBe(true)
+    expect(logged.every((entry) => entry.route === '/events')).toBe(true)
+
+    const serialized = JSON.stringify(logged)
+    expect(serialized).toContain('Payment failure [network]')
+    expect(serialized).toContain('Payment failure [timeout]')
+    expect(serialized).toContain('Payment failure [http]: Server returned HTTP 502')
+    expect(serialized).toContain('Payment failure [rpc]: Database RPC submission failed (PGRST202)')
+    expect(serialized).toContain('Payment failure [validation]')
+    expect(serialized).toContain('Payment failure [unknown]')
+
+    // Zero PII, UTRs, phone numbers, emails, tokens, or ticket IDs in diagnostics
+    expect(serialized).not.toContain('1234567890878')
+    expect(serialized).not.toContain('UPI99887766')
+    expect(serialized).not.toContain('sakshi@example.com')
+    expect(serialized).not.toContain('9876543210')
+    expect(serialized).not.toContain('9226084811')
+    expect(serialized).not.toContain('eyJhbGciOi')
+    expect(serialized).not.toContain('9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d')
+    expect(serialized).not.toContain('secret-123')
   })
 
   it('blocks admins from approving their own event payment in UI and SQL migration across all 7 scenarios', async () => {

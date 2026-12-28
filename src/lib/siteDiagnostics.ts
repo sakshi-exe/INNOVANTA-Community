@@ -7,7 +7,7 @@ import {
 } from './siteControl'
 import { getSupabaseClientAsync, isSupabaseConfigured } from './supabaseConfig'
 
-export type SiteErrorSource = 'boundary' | 'window.error' | 'unhandledrejection' | 'healthcheck'
+export type SiteErrorSource = 'boundary' | 'window.error' | 'unhandledrejection' | 'healthcheck' | 'payment'
 
 export interface SiteErrorEntry {
   id: string
@@ -41,6 +41,9 @@ function redactSensitive(text: string): string {
   return text
     .replace(/Bearer\s+[A-Za-z0-9\-_.]+/gi, 'Bearer [REDACTED]')
     .replace(/eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/g, '[JWT_REDACTED]')
+    .replace(/([?&](?:apikey|access_token|refresh_token|token|authorization)=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_REDACTED]')
+    .replace(/\b\d{8,}\b/g, '[NUM_REDACTED]')
 }
 
 function currentRoute(): string {
