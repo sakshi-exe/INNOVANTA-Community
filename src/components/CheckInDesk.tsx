@@ -14,6 +14,7 @@ import {
 import { isAttendeeTicketActive, type Attendee, type AttendeeEvent } from '../data/attendees'
 import { formatInrFromPaise } from '../lib/upiPayments'
 import { DigitalPassCard } from './DigitalPassCard'
+import './SubpagesAndModals.css'
 
 interface CheckInDeskProps {
   open: boolean

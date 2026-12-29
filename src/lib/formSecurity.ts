@@ -46,6 +46,7 @@ export function sanitizeText(value: string, maxLength: number): string {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const PHONE_RE = /^[+\d()\s.-]{7,20}$/
+let enquirySubmissionInFlight = false
 
 export function loadEnquiries(): StoredEnquiry[] {
   try {
@@ -57,9 +58,9 @@ export function loadEnquiries(): StoredEnquiry[] {
   }
 }
 
-export function validateAndSaveEnquiry(
+export async function validateAndSaveEnquiry(
   payload: EnquiryPayload,
-): { ok: true; record: StoredEnquiry } | { ok: false; error: string } {
+): Promise<{ ok: true; record: StoredEnquiry } | { ok: false; error: string }> {
   // Silent bot trap: reject if hidden honeypot field was filled
   if (payload.honeypot && payload.honeypot.trim().length > 0) {
     return { ok: false, error: 'Unable to submit enquiry. Please refresh and try again.' }
@@ -99,6 +100,64 @@ export function validateAndSaveEnquiry(
   }
   if (message.length < 10) {
     return { ok: false, error: 'Please provide at least 10 characters in your proposal or enquiry.' }
+  }
+
+  const { isSupabaseConfigured } = await import('./supabaseConfig')
+  if (!isSupabaseConfigured()) {
+    return {
+      ok: false,
+      error:
+        'Enquiry submission is currently unavailable because server storage is not configured. Please contact INNOVANTA directly.',
+    }
+  }
+
+  const { createCollaborationEnquiry, createContactEnquiry } = await import('./publicData')
+
+  if (enquirySubmissionInFlight) {
+    return {
+      ok: false,
+      error: 'Your enquiry is already being submitted. Please wait a moment.',
+    }
+  }
+
+  enquirySubmissionInFlight = true
+  try {
+    if (payload.kind === 'collaboration') {
+      const extraMeta = [
+        designation ? `Designation: ${designation}` : '',
+        phone ? `Phone: ${phone}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ')
+      const persistedMessage = extraMeta ? `${message}\n\n[${extraMeta}]` : message
+
+      await createCollaborationEnquiry({
+        organization,
+        name,
+        email,
+        collaboration_type: category || 'Institutional partnership',
+        message: persistedMessage,
+      })
+    } else {
+      await createContactEnquiry({
+        name,
+        email,
+        phone: phone || null,
+        subject: category || 'General enquiry',
+        message,
+      })
+    }
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message.trim() : ''
+    if (rawMsg && !/PGRST|permission|policy|row-level|fetch|network/i.test(rawMsg)) {
+      return { ok: false, error: rawMsg }
+    }
+    return {
+      ok: false,
+      error: 'Could not deliver your enquiry to the server right now. Please try again in a moment.',
+    }
+  } finally {
+    enquirySubmissionInFlight = false
   }
 
   const record: StoredEnquiry = {

@@ -36,6 +36,13 @@ function classifyAspectRatio(width: number, height: number): FrameAspectClass {
   return 'is-portrait'
 }
 
+const TILE_INTRINSIC_DIMS: Record<FrameAspectClass, { width: number; height: number }> = {
+  'is-wide': { width: 480, height: 270 },
+  'is-landscape': { width: 450, height: 300 },
+  'is-square': { width: 360, height: 360 },
+  'is-portrait': { width: 320, height: 400 },
+}
+
 interface RowSpec {
   id: string
   direction: 'left' | 'right'
@@ -114,10 +121,11 @@ export function ContinuousPhotoWall({
     const hasThumb = Boolean(photo.resolvedUrl) && !brokenKeys[stateKey]
     const isLoaded = Boolean(loadedKeys[stateKey])
     const aspectClass = aspectByKey[stateKey] ?? (photo.wallIndex % 3 === 1 ? 'is-square' : 'is-landscape')
+    const intrinsicDims = TILE_INTRINSIC_DIMS[aspectClass]
     const scaleVariant = tileIdx % 3 === 1 ? 'is-compact' : tileIdx % 3 === 2 ? 'is-mid' : 'is-tall'
     const imgSrc =
       fallbackUrls[stateKey] ??
-      (photo.resolvedUrl ? getDriveSizedImageUrl(photo.resolvedUrl, 900) : '')
+      (photo.resolvedUrl ? getDriveSizedImageUrl(photo.resolvedUrl, 480) : '')
 
     return (
       <button
@@ -136,6 +144,8 @@ export function ContinuousPhotoWall({
           <img
             src={imgSrc}
             alt={isDuplicateTrack ? '' : `${photo.eventName} photograph`}
+            width={intrinsicDims.width}
+            height={intrinsicDims.height}
             loading={priorityEager ? 'eager' : 'lazy'}
             decoding="async"
             referrerPolicy="no-referrer"
@@ -151,7 +161,7 @@ export function ContinuousPhotoWall({
             }}
             onError={() => {
               if (!fallbackUrls[stateKey] && photo.resolvedUrl) {
-                const fallback = getDriveFallbackImageUrl(photo.resolvedUrl, 900)
+                const fallback = getDriveFallbackImageUrl(photo.resolvedUrl, 480)
                 if (fallback) {
                   setFallbackUrls((prev) => ({ ...prev, [stateKey]: fallback }))
                   return

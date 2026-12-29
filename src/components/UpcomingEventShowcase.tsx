@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
   CalendarDays,
@@ -66,7 +65,6 @@ export function UpcomingEventShowcase({
   onViewPass,
   onOpenGallery,
 }: UpcomingEventShowcaseProps) {
-  const prefersReducedMotion = useReducedMotion()
   const [urlErrorState, setUrlErrorState] = useState<{
     eventId: string
     registrationUrl?: string
@@ -99,13 +97,9 @@ export function UpcomingEventShowcase({
     !isTbaValue(event.posterTag)
 
   return (
-    <motion.article
+    <article
       className={`ev-showcase ev-showcase--${theme} ${isReversed ? 'is-reversed' : ''}`}
       aria-labelledby={`ev-showcase-title-${event.id}`}
-      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 18 }}
-      whileInView={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.18 }}
-      transition={{ duration: 0.58, delay: Math.min(index * 0.08, 0.24), ease: [0.16, 1, 0.3, 1] }}
     >
       <div className="ev-showcase-aura" aria-hidden="true" />
       <div className="ev-showcase-sheen" aria-hidden="true" />
@@ -269,6 +263,6 @@ export function UpcomingEventShowcase({
           )}
         </div>
       </div>
-    </motion.article>
+    </article>
   )
 }

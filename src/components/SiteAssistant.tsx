@@ -325,7 +325,7 @@ export function SiteAssistant({
       <button
         type="button"
         className="assistant-trigger"
-        aria-label={open ? 'Close INNOVANTA Guide' : 'Open INNOVANTA Guide'}
+        aria-label={open ? 'Ask Guide — Close INNOVANTA Guide' : 'Ask Guide — Open INNOVANTA Guide'}
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >

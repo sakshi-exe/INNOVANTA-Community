@@ -136,7 +136,7 @@
 .modal-success h3 { font:600 24px var(--heading); margin:0; }
 .modal-success p { color:var(--muted); line-height:1.6; margin:0 0 8px; }
 
-.about-grid { display:grid; grid-template-columns:repeat(3,1fr); border:1px solid var(--border); background:var(--card); }.about-card { position:relative; min-height:260px; padding:32px; border-right:1px solid var(--border); transition:background-color .26s ease, border-color .26s ease; }.about-card:hover { background:color-mix(in srgb, var(--gold) 5%, var(--card)); }.about-card:last-child { border-right:0; }.about-card span { font:500 11px var(--mono); color:var(--gold); transition:letter-spacing .24s ease; }.about-card:hover span { letter-spacing:0.06em; }.about-card h2, .about-card h3 { font:600 32px var(--heading); margin:12px 0 10px; transition:transform .26s cubic-bezier(.16,1,.3,1); }.about-card:hover h2, .about-card:hover h3 { transform:translateY(-2px); }.about-card p { color:var(--muted); line-height:1.7; }
+.about-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1px solid var(--border); background:var(--card); }.about-card { position:relative; min-width:0; min-height:260px; padding:32px; border-right:1px solid var(--border); transition:background-color .26s ease, border-color .26s ease; }.about-card:hover { background:color-mix(in srgb, var(--gold) 5%, var(--card)); }.about-card:last-child { border-right:0; }.about-card span { font:500 11px var(--mono); color:var(--gold); transition:letter-spacing .24s ease; }.about-card:hover span { letter-spacing:0.06em; }.about-card h2, .about-card h3 { font:600 32px var(--heading); margin:12px 0 10px; transition:transform .26s cubic-bezier(.16,1,.3,1); }.about-card:hover h2, .about-card:hover h3 { transform:translateY(-2px); }.about-card p { color:var(--muted); line-height:1.7; }
 .about-mv-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:20px; margin-bottom:44px; }
 .about-mv-card { position:relative; overflow:hidden; padding:30px; border:1px solid var(--border); border-radius:14px; background:color-mix(in srgb, var(--card) 94%, transparent); transition:border-color .24s ease, transform .26s cubic-bezier(.16,1,.3,1), box-shadow .26s cubic-bezier(.16,1,.3,1); }
 .about-mv-card::before { content:''; position:absolute; inset:0 0 auto 0; height:2px; background:linear-gradient(90deg, var(--gold), var(--purple)); opacity:0; transition:opacity .26s ease; }
@@ -321,7 +321,22 @@ a.exec-social:active { transform:translateY(0) scale(.97); }
 .about-longterm p { margin:0 0 18px; max-width:740px; font:400 17px/1.65 var(--serif); color:var(--muted); }
 .about-longterm-tags { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:22px; }
 .about-longterm-actions { display:flex; flex-wrap:wrap; gap:12px; }
-.benefit-grid { display:grid; grid-template-columns:repeat(3,1fr); background:var(--card); border:1px solid var(--border); margin-bottom:90px; }.benefit-card { min-height:170px; padding:28px; border-right:1px solid var(--border); border-bottom:1px solid var(--border); }.benefit-card span { font:500 11px var(--mono); color:var(--gold); }.benefit-card h3 { font:600 18px var(--heading); margin-top:70px; }.recruit-title { font:600 40px var(--heading); margin-bottom:28px; }
+.benefit-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:var(--card); border:1px solid var(--border); margin-bottom:90px; }.benefit-card { min-width:0; min-height:170px; padding:28px; border-right:1px solid var(--border); border-bottom:1px solid var(--border); }.benefit-card span { font:500 11px var(--mono); color:var(--gold); }.benefit-card h3 { font:600 18px var(--heading); margin-top:70px; }.recruit-title { font:600 40px var(--heading); margin-bottom:28px; }
+@media (max-width: 900px) {
+  .about-grid, .benefit-grid { grid-template-columns: 1fr; }
+  .about-card, .benefit-card { border-right: 0; border-bottom: 1px solid var(--border); }
+  .about-card:last-child, .benefit-card:last-child { border-bottom: 0; }
+}
+@media (max-width: 600px) {
+  .about-card, .benefit-card { min-height: 0; padding: 24px 20px; }
+  .about-card h2, .about-card h3 { font-size: clamp(24px, 7vw, 30px); overflow-wrap: anywhere; }
+  .about-mv-card { padding: 22px 18px; }
+  .about-longterm { padding: 24px 18px; }
+}
+.not-found-panel { padding: clamp(24px, 4vw, 36px); border: 1px solid var(--border); border-radius: 16px; background: var(--card); display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
+.not-found-panel h2 { margin: 0; font: 600 clamp(22px, 3vw, 28px)/1.15 var(--heading); }
+.not-found-panel p { margin: 0; color: var(--muted); font: 400 16px/1.6 var(--serif); max-width: 560px; }
+.not-found-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 .contact-form { display:grid; grid-template-columns:1fr 1fr; gap:16px; max-width:900px; margin:auto; padding:40px; background:var(--card); border:1px solid var(--border); }.contact-form label { display:flex; flex-direction:column; gap:8px; font:500 12px var(--heading); }.contact-form input,.contact-form textarea,.contact-form select { width:100%; border:1px solid var(--border); background:var(--bg); color:var(--text); border-radius:8px; padding:12px 14px; outline:none; }.contact-form input:focus,.contact-form textarea:focus,.contact-form select:focus { border-color:var(--gold); }.contact-form .full { grid-column:1/-1; }.success-message { max-width:700px; margin:auto; min-height:330px; border:1px solid var(--border); background:var(--card); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }.success-message svg { color:#28705c; }.success-message h2 { font:600 32px var(--heading); }.success-message p { color:var(--muted); }
 /* Events Page Sections 4.1, 4.2, 4.3 & Admin Workflow */
 .events-toolbar { display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:56px; }
@@ -1613,7 +1628,7 @@ button.calendar-cell { text-align:left; font:inherit; color:inherit; }
 @media (max-width: 960px) {
   .yb-exec-stagger,
   .yb-members-flow {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
   .yb-exec-stagger > :nth-child(even),
@@ -1624,6 +1639,7 @@ button.calendar-cell { text-align:left; font:inherit; color:inherit; }
   .yb-profile.is-reversed {
     max-width: 640px;
     width: 100%;
+    min-width: 0;
     margin-inline: auto;
   }
 }
@@ -1633,7 +1649,10 @@ button.calendar-cell { text-align:left; font:inherit; color:inherit; }
   .yb-profile.is-reversed,
   .yb-profile--founder,
   .yb-profile--lead {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     padding: 14px;
     gap: 14px;
   }

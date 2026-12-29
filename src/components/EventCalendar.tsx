@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
   CalendarDays,
@@ -115,23 +114,6 @@ function LiveClockReadout({ dateLabel }: { dateLabel: string }) {
       <span className="calendar-live-time">{timeText}</span>
     </div>
   )
-}
-
-const monthSlideVariants = {
-  enter: (dir: number) => ({
-    x: dir > 0 ? 24 : -24,
-    opacity: 0,
-  }),
-  center: {
-    x: 0,
-    opacity: 1,
-    transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
-  },
-  exit: (dir: number) => ({
-    x: dir > 0 ? -24 : 24,
-    opacity: 0,
-    transition: { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const },
-  }),
 }
 
 export function EventCalendar({
@@ -343,18 +325,9 @@ export function EventCalendar({
             <div className="calendar-month-label">
               <CalendarDays size={16} strokeWidth={1.5} />
               <div className="calendar-title-mask">
-                <AnimatePresence mode="wait" custom={direction}>
-                  <motion.h3
-                    key={monthKey}
-                    custom={direction}
-                    initial={{ y: direction > 0 ? 10 : -10, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={{ y: direction > 0 ? -10 : 10, opacity: 0 }}
-                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                  >
-                    {MONTHS[viewMonth]} <span>{viewYear}</span>
-                  </motion.h3>
-                </AnimatePresence>
+                <h3 key={monthKey} className="calendar-month-enter">
+                  {MONTHS[viewMonth]} <span>{viewYear}</span>
+                </h3>
               </div>
             </div>
 
@@ -403,17 +376,8 @@ export function EventCalendar({
           </div>
 
           <div className="calendar-grid-viewport">
-            <AnimatePresence mode="wait" custom={direction}>
-              <motion.div
-                key={monthKey}
-                className="calendar-grid"
-                custom={direction}
-                variants={monthSlideVariants}
-                initial="enter"
-                animate="center"
-                exit="exit"
-              >
-                {cells.map((day, idx) => {
+            <div key={monthKey} className="calendar-grid calendar-grid--enter" data-dir={direction > 0 ? 'next' : 'prev'}>
+              {cells.map((day, idx) => {
                   if (day === null) {
                     return <div key={`empty-${idx}`} className="calendar-cell empty" />
                   }
@@ -442,11 +406,7 @@ export function EventCalendar({
                       aria-current={isToday ? 'date' : undefined}
                     >
                       {isSelected && (
-                        <motion.span
-                          layoutId="calendar-active-ring"
-                          className="calendar-active-ring"
-                          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                        />
+                        <span className="calendar-active-ring" aria-hidden="true" />
                       )}
 
                       <div className="cell-top-row">
@@ -471,9 +431,8 @@ export function EventCalendar({
                       )}
                     </button>
                   )
-                })}
-              </motion.div>
-            </AnimatePresence>
+              })}
+            </div>
           </div>
 
           <div className="calendar-legend">
@@ -503,16 +462,8 @@ export function EventCalendar({
             </span>
           </div>
 
-          <AnimatePresence mode="wait">
             {selectedEntries.length > 0 ? (
-              <motion.div
-                key={selectedKey}
-                className="spotlight-content"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              >
+              <div key={selectedKey} className="spotlight-content">
                 {selectedEntries.map((entry) => {
                   if (entry.kind === 'upcoming') {
                     const ev = entry.event
@@ -695,16 +646,9 @@ export function EventCalendar({
                     </div>
                   )
                 })}
-              </motion.div>
+              </div>
             ) : (
-              <motion.div
-                key={`empty-${selectedKey}`}
-                className="spotlight-empty"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.18 }}
-              >
+              <div key={`empty-${selectedKey}`} className="spotlight-empty">
                 <div className="spotlight-empty-head">
                   <div className="spotlight-empty-icon">
                     <CalendarDays size={20} strokeWidth={1.5} />
@@ -745,9 +689,8 @@ export function EventCalendar({
                     })}
                   </div>
                 )}
-              </motion.div>
+              </div>
             )}
-          </AnimatePresence>
         </div>
       </div>
     </section>

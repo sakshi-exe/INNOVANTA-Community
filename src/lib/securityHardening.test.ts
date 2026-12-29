@@ -3,11 +3,17 @@ import adminCommandCenterSource from '../components/admin/AdminCommandCenter.tsx
 import digitalPassSource from '../components/DigitalPassCard.tsx?raw'
 import eventsPageSource from '../components/EventsPage.tsx?raw'
 import supportBlockSource from '../components/SupportContactBlock.tsx?raw'
+import googleDriveGalleryGsSource from '../../scripts/google-drive-gallery.gs?raw'
 import migrationSelfApprovalSql from '../../supabase/migrations/20261227233000_prevent_self_payment_approval.sql?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resolveRouteMeta } from '../App'
+import { uploadImageToDrive } from './driveGallery'
+import { loadEnquiries, validateAndSaveEnquiry } from './formSecurity'
+import * as publicDataModule from './publicData'
 import { fetchMyEventPasses } from './publicData'
 import { clearSiteErrors, loadSiteErrors } from './siteDiagnostics'
 import * as supabaseModule from './supabase'
+import * as supabaseConfigModule from './supabaseConfig'
 import {
   classifyPaymentError,
   formatUserFacingPaymentError,
@@ -349,5 +355,171 @@ describe('INNOVANTA overnight security & support hardening', () => {
 
     resolveRpc({ data: [], error: null })
     await expect(Promise.all([first, second])).resolves.toEqual([[], []])
+  })
+
+  it('persists enquiries to Supabase before confirming and never fakes success when server fails or is unconfigured', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    })
+
+    vi.spyOn(supabaseConfigModule, 'isSupabaseConfigured').mockReturnValue(false)
+    const unconfiguredResult = await validateAndSaveEnquiry({
+      kind: 'contact',
+      name: 'Alex Builder',
+      email: 'alex@example.com',
+      category: 'General enquiry',
+      message: 'Hello INNOVANTA team, testing unconfigured server.',
+    })
+    expect(unconfiguredResult.ok).toBe(false)
+    expect(loadEnquiries()).toHaveLength(0)
+
+    vi.spyOn(supabaseConfigModule, 'isSupabaseConfigured').mockReturnValue(true)
+    const contactSpy = vi
+      .spyOn(publicDataModule, 'createContactEnquiry')
+      .mockRejectedValueOnce(new Error('permission denied'))
+    const failedResult = await validateAndSaveEnquiry({
+      kind: 'contact',
+      name: 'Alex Builder',
+      email: 'alex@example.com',
+      category: 'General enquiry',
+      message: 'Hello INNOVANTA team, this server call should fail.',
+    })
+    expect(failedResult.ok).toBe(false)
+    expect(contactSpy).toHaveBeenCalledTimes(1)
+    expect(loadEnquiries()).toHaveLength(0)
+
+    contactSpy.mockResolvedValueOnce(undefined)
+    const okContact = await validateAndSaveEnquiry({
+      kind: 'contact',
+      name: 'Alex Builder',
+      email: 'alex@example.com',
+      phone: '+91 9876543210',
+      category: 'General enquiry',
+      message: 'Hello INNOVANTA team, confirming contact insert works.',
+    })
+    expect(okContact.ok).toBe(true)
+    expect(contactSpy).toHaveBeenLastCalledWith({
+      name: 'Alex Builder',
+      email: 'alex@example.com',
+      phone: '+91 9876543210',
+      subject: 'General enquiry',
+      message: 'Hello INNOVANTA team, confirming contact insert works.',
+    })
+    expect(loadEnquiries()).toHaveLength(1)
+
+    store.delete('innovanta_last_enquiry_ts')
+    const collabSpy = vi
+      .spyOn(publicDataModule, 'createCollaborationEnquiry')
+      .mockResolvedValueOnce(undefined)
+    const okCollab = await validateAndSaveEnquiry({
+      kind: 'collaboration',
+      name: 'Jordan Lead',
+      email: 'jordan@partner.edu',
+      organization: 'Partner Institute',
+      designation: 'Faculty Advisor',
+      phone: '+91 9123456789',
+      category: 'Institutional partnership',
+      message: 'Partnering on student buildathon and mentorship.',
+    })
+    expect(okCollab.ok).toBe(true)
+    expect(collabSpy).toHaveBeenCalledWith({
+      organization: 'Partner Institute',
+      name: 'Jordan Lead',
+      email: 'jordan@partner.edu',
+      collaboration_type: 'Institutional partnership',
+      message:
+        'Partnering on student buildathon and mentorship.\n\n[Designation: Faculty Advisor | Phone: +91 9123456789]',
+    })
+  })
+
+  it('requires server-verified Supabase admin login in Google Drive gallery script and upload client', async () => {
+    expect(googleDriveGalleryGsSource).toContain('verifyAdminSession')
+    expect(googleDriveGalleryGsSource).toContain('/auth/v1/user')
+    expect(googleDriveGalleryGsSource).toContain('/rest/v1/rpc/is_admin')
+    expect(googleDriveGalleryGsSource).toContain('PropertiesService.getScriptProperties()')
+    expect(googleDriveGalleryGsSource).toContain('MAX_UPLOAD_BYTES')
+
+    vi.spyOn(supabaseConfigModule, 'isSupabaseConfigured').mockReturnValue(true)
+    vi.spyOn(supabaseConfigModule, 'getSupabaseClientAsync').mockResolvedValue({
+      auth: {
+        getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+      },
+    } as unknown as Awaited<ReturnType<typeof supabaseConfigModule.getSupabaseClientAsync>>)
+
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      uploadImageToDrive({
+        name: 'test.jpg',
+        mimeType: 'image/jpeg',
+        base64Data: 'AAAA',
+        endpointUrl: 'http://insecure.example.com/exec',
+        accessToken: 'a.b.c',
+      }),
+    ).rejects.toThrow(/must use HTTPS/)
+
+    await expect(
+      uploadImageToDrive({
+        name: 'test.jpg',
+        mimeType: 'image/jpeg',
+        base64Data: 'AAAA',
+        endpointUrl: 'https://script.google.com/macros/s/test/exec',
+      }),
+    ).rejects.toThrow(/Admin sign-in is required/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('blocks overlapping concurrent enquiry submissions cleanly', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    })
+
+    vi.spyOn(supabaseConfigModule, 'isSupabaseConfigured').mockReturnValue(true)
+    let resolveInsert: () => void = () => {}
+    vi.spyOn(publicDataModule, 'createContactEnquiry').mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInsert = resolve
+        }),
+    )
+
+    const payload = {
+      kind: 'contact' as const,
+      name: 'Concurrent Tester',
+      email: 'concurrent@example.com',
+      category: 'General enquiry',
+      message: 'Testing concurrent enquiry duplicate prevention.',
+    }
+
+    const firstPromise = validateAndSaveEnquiry(payload)
+    // Yield a microtask so firstPromise reaches the in-flight Supabase insert
+    await Promise.resolve()
+    await Promise.resolve()
+    const duplicateResult = await validateAndSaveEnquiry(payload)
+    expect(duplicateResult.ok).toBe(false)
+    if (!duplicateResult.ok) {
+      expect(duplicateResult.error).toMatch(/already being submitted/i)
+    }
+
+    resolveInsert()
+    const firstResult = await firstPromise
+    expect(firstResult.ok).toBe(true)
+  })
+
+  it('resolves route titles for /notices, /verify-certificate/:token, and unknown 404 routes', () => {
+    expect(resolveRouteMeta('/notices').title).toBe('Notices — INNOVANTA')
+    expect(resolveRouteMeta('/verify-certificate/test-token-123').title).toBe(
+      'Certificate Verification — INNOVANTA',
+    )
+    expect(resolveRouteMeta('/verify').title).toBe('Certificate Verification — INNOVANTA')
+    expect(resolveRouteMeta('/nope').title).toBe('Page Not Found (404) — INNOVANTA')
+    expect(appSource).toContain('<Route path="*" element={<NotFoundPage />} />')
   })
 })

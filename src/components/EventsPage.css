@@ -22,7 +22,7 @@
   display: block;
   margin-bottom: 8px;
   font-size: clamp(16px, 1.5vw, 19px);
-  color: var(--gold);
+  color: var(--gold-ink, #8a5204);
 }
 
 .page-title--events .page-title-inner h1 {
@@ -2072,4 +2072,30 @@
   .support-topics-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.calendar-live-time {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes evPanelFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.calendar-month-enter,
+.calendar-grid--enter,
+.calendar-spotlight .spotlight-content,
+.calendar-spotlight .spotlight-empty {
+  animation: evPanelFadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.events-page-shell .filter-pill-bg {
+  animation: evPanelFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

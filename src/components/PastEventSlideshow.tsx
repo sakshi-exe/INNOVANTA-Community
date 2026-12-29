@@ -13,6 +13,12 @@ interface PastEventSlideshowProps {
 
 type TileAspect = 'is-landscape' | 'is-square' | 'is-portrait'
 
+const TILE_DIMS: Record<TileAspect, { width: number; height: number }> = {
+  'is-landscape': { width: 450, height: 300 },
+  'is-square': { width: 360, height: 360 },
+  'is-portrait': { width: 320, height: 400 },
+}
+
 export function PastEventSlideshow({
   eventName,
   media,
@@ -65,9 +71,11 @@ export function PastEventSlideshow({
     const hasThumb = Boolean(slide.thumbUrl) && !brokenIds[slide.id]
     const isLoaded = Boolean(loadedIds[slide.id])
     const aspectClass = aspectById[slide.id] ?? 'is-landscape'
+    const dims = TILE_DIMS[aspectClass]
+    const targetThumbWidth = slides.length === 1 ? 720 : 480
     const src =
       fallbackUrls[slide.id] ??
-      (slide.thumbUrl ? getDriveSizedImageUrl(slide.thumbUrl, slides.length === 1 ? 1200 : 800) : '')
+      (slide.thumbUrl ? getDriveSizedImageUrl(slide.thumbUrl, targetThumbWidth) : '')
 
     return (
       <button
@@ -86,6 +94,8 @@ export function PastEventSlideshow({
           <img
             src={src}
             alt={isClone ? '' : `${eventName} photograph`}
+            width={dims.width}
+            height={dims.height}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
@@ -101,7 +111,7 @@ export function PastEventSlideshow({
             }}
             onError={() => {
               if (!fallbackUrls[slide.id] && slide.thumbUrl) {
-                const fallback = getDriveFallbackImageUrl(slide.thumbUrl, 800)
+                const fallback = getDriveFallbackImageUrl(slide.thumbUrl, targetThumbWidth)
                 if (fallback) {
                   setFallbackUrls((prev) => ({ ...prev, [slide.id]: fallback }))
                   return

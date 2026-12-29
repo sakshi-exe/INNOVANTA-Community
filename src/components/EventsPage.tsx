@@ -1,7 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { QRCodeSVG } from 'qrcode.react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowRight,
@@ -40,22 +38,7 @@ import {
   type RegistrationStatus,
   type UpcomingEvent,
 } from '../data/events'
-import { isValidImageUrl, probeImageLoad, uploadEventImage } from '../lib/imageUpload'
-import {
-  checkInEventAttendee,
-  createAdminEventRegistration,
-  fetchEventRegistrations,
-  fetchPublicEvents,
-  isMaskedEmail,
-  lookupEventTicketStatus,
-  registerEventAttendee,
-  saveEventMedia,
-  saveEventPoster,
-  setEventAttendeeCheckIn,
-  submitEventUpiUtr,
-  reviewEventUpiPayment,
-} from '../lib/publicData'
-import { fetchAdminEvents } from '../lib/adminData'
+import { isValidImageUrl, probeImageLoad } from '../lib/imageUrlValidation'
 import {
   fetchDriveGalleryItems,
   getConfiguredDriveGalleryUrl,
@@ -63,8 +46,7 @@ import {
   mergeEventMedia,
   type DriveGalleryItem,
 } from '../lib/driveGallery'
-import { fetchSiteSetting } from '../lib/siteSettings'
-import { isSupabaseConfigured } from '../lib/supabase'
+import { isSupabaseConfigured } from '../lib/supabaseConfig'
 import {
   buildUpiPaymentUri,
   formatInrFromPaise,
@@ -85,10 +67,9 @@ import {
 } from '../lib/registrationFlow'
 import {
   mergeRecoveredAttendees,
-  recoverAttendeePassesFromSupabase,
   resolveRecoverableEmail,
   saveTicketRecoveryRef,
-} from '../lib/ticketRecovery'
+} from '../lib/ticketRecoveryStorage'
 import { useAuth } from '../auth/AuthProvider'
 import { ContinuousPhotoWall, resolveEventMediaThumb, type PhotoWallEntry } from './ContinuousPhotoWall'
 import { EventCalendar } from './EventCalendar'
@@ -96,13 +77,18 @@ import type { GalleryTarget } from './EventGalleryModal'
 import { FeatureBoundary } from './FeatureBoundary'
 import { PastEventSlideshow } from './PastEventSlideshow'
 import { SupportContactBlock } from './SupportContactBlock'
-import { TurnstileChallenge } from './TurnstileChallenge'
 import { UpcomingEventShowcase } from './UpcomingEventShowcase'
 import {
   formatUserFacingPaymentError,
   formatUserFacingRegistrationError,
 } from '../lib/support'
 
+const LazyQRCodeSVG = lazy(() =>
+  import('qrcode.react').then((m) => ({ default: m.QRCodeSVG })),
+)
+const TurnstileChallenge = lazy(() =>
+  import('./TurnstileChallenge').then((m) => ({ default: m.TurnstileChallenge })),
+)
 const CheckInDesk = lazy(() =>
   import('./CheckInDesk').then((m) => ({ default: m.CheckInDesk })),
 )
@@ -116,10 +102,15 @@ const EventGalleryModal = lazy(() =>
   import('./EventGalleryModal').then((m) => ({ default: m.EventGalleryModal })),
 )
 import { resolveAdminAccess } from '../auth/identity'
-import './ProjectsHero.css'
-import './CreativeHeroes.css'
-import './SubpagesAndModals.css'
+import './EventsShared.css'
 import './EventsPage.css'
+
+const loadPublicData = () => import('../lib/publicData')
+const loadAdminData = () => import('../lib/adminData')
+const loadSiteSettings = () => import('../lib/siteSettings')
+const loadImageUpload = () => import('../lib/imageUpload')
+const loadTicketRecovery = () => import('../lib/ticketRecovery')
+const isMaskedEmail = (email: string): boolean => email.includes('***')
 
 const STORAGE_KEY = 'innovanta-events-v1'
 const PAST_STORAGE_KEY = 'innovanta-events-past-v1'
@@ -129,10 +120,11 @@ type StatusFilter = 'All' | RegistrationStatus
 
 export function EventsPage({
   PageTitle,
+  omitHero = false,
   isAuthenticated,
   onRequireLogin,
 }: {
-  PageTitle: React.ComponentType<{
+  PageTitle?: React.ComponentType<{
     eyebrow: string
     script?: string
     title: string
@@ -140,6 +132,7 @@ export function EventsPage({
     className?: string
     children?: React.ReactNode
   }>
+  omitHero?: boolean
   isAuthenticated?: boolean
   onRequireLogin?: (event?: UpcomingEvent) => void
 }) {
@@ -237,13 +230,20 @@ export function EventsPage({
   })
   const [checkInOpen, setCheckInOpen] = useState(false)
   const [attendeesError, setAttendeesError] = useState('')
-  const [adminEvents, setAdminEvents] = useState<Awaited<ReturnType<typeof fetchAdminEvents>>>([])
+  const [adminEvents, setAdminEvents] = useState<
+    Awaited<ReturnType<typeof import('../lib/adminData').fetchAdminEvents>>
+  >([])
   const [adminEventsError, setAdminEventsError] = useState('')
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false)
   const [galleryTarget, setGalleryTarget] = useState<GalleryTarget | null>(null)
   const [driveItems, setDriveItems] = useState<DriveGalleryItem[]>([])
   const [adminOpen, setAdminOpen] = useState(false)
   const [eventsLoading, setEventsLoading] = useState(supabaseEnabled)
+  const [belowFoldReady, setBelowFoldReady] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setBelowFoldReady(true), 450)
+    return () => window.clearTimeout(timer)
+  }, [])
   const adminAccess = resolveAdminAccess({ configured, error: authError, user, profile })
   const isAdmin = !authLoading && adminAccess.allowed
   const adminDeniedMessage = adminAccess.allowed
@@ -278,6 +278,7 @@ export function EventsPage({
     const loadDriveGallery = async () => {
       let endpoint = getConfiguredDriveGalleryUrl()
       if (!endpoint && supabaseEnabled) {
+        const { fetchSiteSetting } = await loadSiteSettings()
         const stored = await fetchSiteSetting<string>('drive_gallery_url', '')
         endpoint = getConfiguredDriveGalleryUrl(stored)
       }
@@ -287,9 +288,12 @@ export function EventsPage({
         setDriveItems(items)
       }
     }
-    void loadDriveGallery()
+    const timer = window.setTimeout(() => {
+      void loadDriveGallery()
+    }, 450)
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
   }, [supabaseEnabled])
   const [copied, setCopied] = useState(false)
@@ -315,7 +319,8 @@ export function EventsPage({
   useEffect(() => {
     if (!supabaseEnabled) return
     let active = true
-    void fetchPublicEvents()
+    void loadPublicData()
+      .then(({ fetchPublicEvents }) => fetchPublicEvents())
       .then((catalog) => {
         if (!active || !catalog) return
         setUpcoming(catalog.upcoming)
@@ -449,6 +454,7 @@ export function EventsPage({
       if (!supabaseEnabled) return
       if (showSpinner) setTicketRefreshing(true)
       try {
+        const { recoverAttendeePassesFromSupabase } = await loadTicketRecovery()
         const recovered = await recoverAttendeePassesFromSupabase({
           userId: user?.id,
           userEmail: user?.email,
@@ -577,6 +583,7 @@ export function EventsPage({
 
   const handleRequireLoginForEvent = useCallback(
     (targetEvent?: UpcomingEvent) => {
+      void import('./AuthModal')
       if (targetEvent) {
         savePendingEventRegistration({
           eventId: targetEvent.id,
@@ -596,12 +603,6 @@ export function EventsPage({
     },
     [onRequireLogin],
   )
-
-  useEffect(() => {
-    if (!canRegister) {
-      void import('./AuthModal')
-    }
-  }, [canRegister])
 
   useEffect(() => {
     if (!canRegister || eventsLoading) return
@@ -680,6 +681,7 @@ export function EventsPage({
       if (supabaseEnabled) {
         const cleanEmail = regEmail.trim().toLowerCase()
         const isStudent = regOccupation === 'Student'
+        const { registerEventAttendee } = await loadPublicData()
         const record = await registerEventAttendee({
           eventId: selectedEvent.id,
           name: regName.trim(),
@@ -813,6 +815,10 @@ export function EventsPage({
     if (!supabaseEnabled) return
 
     try {
+      const [{ fetchAdminEvents }, { fetchEventRegistrations }] = await Promise.all([
+        loadAdminData(),
+        loadPublicData(),
+      ])
       const currentEvents = adminEvents.length > 0 ? adminEvents : await fetchAdminEvents()
       setAdminEvents(currentEvents)
       const records = await fetchEventRegistrations()
@@ -837,6 +843,7 @@ export function EventsPage({
 
   const handleReviewPayment = async (id: string, approve: boolean): Promise<Attendee> => {
     if (!isAdmin || !supabaseEnabled) throw new Error('Admin access is required to review payments.')
+    const { reviewEventUpiPayment } = await loadPublicData()
     const record = await reviewEventUpiPayment(id, approve)
     const attendee = toAttendee(record, eventDetails(record.event_id))
     setAttendees((current) => current.map((item) => item.id === attendee.id ? attendee : item))
@@ -846,6 +853,7 @@ export function EventsPage({
   const handleCheckInByCode = async (code: string): Promise<Attendee> => {
     if (supabaseEnabled) {
       if (!isAdmin) throw new Error('Admin access is required to check in attendees.')
+      const { checkInEventAttendee } = await loadPublicData()
       const record = await checkInEventAttendee(code)
       const attendee = toAttendee(record, eventDetails(record.event_id))
       setAttendees((current) => current.map((item) => item.id === attendee.id ? attendee : item))
@@ -870,6 +878,7 @@ export function EventsPage({
     }
     if (supabaseEnabled) {
       if (!isAdmin) throw new Error('Admin access is required to update attendee check-in.')
+      const { setEventAttendeeCheckIn } = await loadPublicData()
       const record = await setEventAttendeeCheckIn(id, true)
       const attendee = toAttendee(record, eventDetails(record.event_id))
       setAttendees((current) => current.map((item) => item.id === attendee.id ? attendee : item))
@@ -901,6 +910,7 @@ export function EventsPage({
   const addAdminAttendee = async (payload: { eventId: string; name: string; email: string }) => {
     if (!isAdmin) throw new Error('Admin access is required to issue attendee passes.')
     if (!supabaseEnabled) return registerAttendee(payload)
+    const { createAdminEventRegistration } = await loadPublicData()
     const record = await createAdminEventRegistration(payload)
     const attendee = toAttendee(record, eventDetails(record.event_id))
     setAttendees((current) => [attendee, ...current])
@@ -916,6 +926,7 @@ export function EventsPage({
     setAdminDrawerOpen(true)
     setAdminEventsError('')
     try {
+      const { fetchAdminEvents } = await loadAdminData()
       setAdminEvents(await fetchAdminEvents())
     } catch (caught) {
       setAdminEventsError(caught instanceof Error ? caught.message : 'Events could not be loaded.')
@@ -923,6 +934,10 @@ export function EventsPage({
   }
 
   const handleAdminDataChanged = async () => {
+    const [{ fetchPublicEvents }, { fetchAdminEvents }] = await Promise.all([
+      loadPublicData(),
+      loadAdminData(),
+    ])
     const [catalog, records] = await Promise.all([fetchPublicEvents(), fetchAdminEvents()])
     if (catalog) {
       setUpcoming(catalog.upcoming)
@@ -1002,6 +1017,7 @@ export function EventsPage({
     const nextMedia = [...existing, ...items]
 
     if (supabaseEnabled) {
+      const { saveEventMedia } = await loadPublicData()
       await saveEventMedia(eventId, nextMedia)
     }
 
@@ -1018,6 +1034,7 @@ export function EventsPage({
     const nextMedia = existing.filter((m) => m.id !== mediaId)
 
     if (supabaseEnabled) {
+      const { saveEventMedia } = await loadPublicData()
       await saveEventMedia(eventId, nextMedia)
     }
 
@@ -1057,6 +1074,7 @@ export function EventsPage({
     setPosterError('')
     try {
       if (supabaseEnabled) {
+        const { saveEventPoster } = await loadPublicData()
         await saveEventPoster(id, posterImage ?? null)
       }
       setUpcoming((prev) =>
@@ -1082,6 +1100,7 @@ export function EventsPage({
     setPosterError('')
     setUploadingPosterId(eventId)
     try {
+      const { uploadEventImage } = await loadImageUpload()
       const uploadedUrl = await uploadEventImage(file, {
         eventId,
         folder: 'posters',
@@ -1106,6 +1125,7 @@ export function EventsPage({
     setPosterError('')
     setNewPosterUploading(true)
     try {
+      const { uploadEventImage } = await loadImageUpload()
       const uploadedUrl = await uploadEventImage(file, {
         eventId: newName.trim() || 'upcoming-event',
         folder: 'posters',
@@ -1182,16 +1202,8 @@ export function EventsPage({
     return 'Coming soon'
   }
 
-  return (
-    <>
-      <PageTitle
-        eyebrow="Events"
-        script="Moments and memories"
-        title="Gatherings that move ideas forward"
-        intro="Centralized event details, official registrations, and highlights from across the INNOVANTA ecosystem."
-        className="page-title--events"
-      >
-        <div className="events-page-shell">
+  const shellContent = (
+    <div className="events-page-shell">
           <div className="events-toolbar">
             <div className="filter-row">
               {(['All', 'Upcoming', 'Past'] as TimelineFilter[]).map((tab) => (
@@ -1202,11 +1214,7 @@ export function EventsPage({
                   type="button"
                 >
                   {timeline === tab && (
-                    <motion.span
-                      layoutId="events-timeline-pill"
-                      className="filter-pill-bg"
-                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    />
+                    <span className="filter-pill-bg" aria-hidden="true" />
                   )}
                   <span className="filter-label">{tab === 'All' ? 'All events' : `${tab} events`}</span>
                 </button>
@@ -1399,24 +1407,28 @@ export function EventsPage({
 
           {/* Section 4.2b — Continuous Event Photo Wall */}
           {(timeline === 'All' || timeline === 'Past') && (
-            <FeatureBoundary feature="eventGallery" silent>
-              <ContinuousPhotoWall
-                photos={photoWallEntries}
-                isAdmin={isAdmin}
-                onOpenPhoto={(wallIndex) =>
-                  setGalleryTarget({
-                    eventId: '__photo-wall__',
-                    eventName: 'INNOVANTA Event Photo Wall',
-                    eventDate: 'Community Archive',
-                    initialIndex: wallIndex,
-                  })
-                }
-              />
-            </FeatureBoundary>
+            belowFoldReady ? (
+              <FeatureBoundary feature="eventGallery" silent>
+                <ContinuousPhotoWall
+                  photos={photoWallEntries}
+                  isAdmin={isAdmin}
+                  onOpenPhoto={(wallIndex) =>
+                    setGalleryTarget({
+                      eventId: '__photo-wall__',
+                      eventName: 'INNOVANTA Event Photo Wall',
+                      eventDate: 'Community Archive',
+                      initialIndex: wallIndex,
+                    })
+                  }
+                />
+              </FeatureBoundary>
+            ) : (
+              <div style={{ minHeight: 360 }} aria-hidden="true" />
+            )
           )}
 
           {/* Section 4.3 — Past Events & Photo Archive */}
-          {(timeline === 'All' || timeline === 'Past') && (
+          {(timeline === 'All' || timeline === 'Past') && belowFoldReady && (
             <section id="past-events" className="events-section-block past-events-block">
               <div className="events-subhead">
                 <div>
@@ -1432,14 +1444,7 @@ export function EventsPage({
                   const hasColumns =
                     item.highlights.length > 0 || peopleTags.length > 0 || item.outcomes.length > 0
                   return (
-                    <motion.article
-                      key={item.id}
-                      className="ev-past-card"
-                      initial={{ opacity: 0, y: 16 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, amount: 0.08 }}
-                      transition={{ duration: 0.42, delay: Math.min(idx * 0.05, 0.2), ease: [0.16, 1, 0.3, 1] }}
-                    >
+                    <article key={item.id} className="ev-past-card">
                       <div className="ev-past-head">
                         <div>
                           <span className="eyebrow">
@@ -1532,7 +1537,7 @@ export function EventsPage({
                           )}
                         </div>
                       )}
-                    </motion.article>
+                    </article>
                   )
                 })}
               </div>
@@ -1541,28 +1546,35 @@ export function EventsPage({
 
           <SupportContactBlock variant="section" />
         </div>
-      </PageTitle>
+  )
+
+  return (
+    <>
+      {omitHero || !PageTitle ? (
+        shellContent
+      ) : (
+        <PageTitle
+          eyebrow="Events"
+          script="Moments and memories"
+          title="Gatherings that move ideas forward"
+          intro="Centralized event details, official registrations, and highlights from across the INNOVANTA ecosystem."
+          className="page-title--events"
+        >
+          {shellContent}
+        </PageTitle>
+      )}
 
       {/* External Registration Continuation Modal */}
-      <AnimatePresence>
-        {externalPrompt && (
-          <motion.div
+      {externalPrompt && (
+          <div
             className="modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
             onClick={() => setExternalPrompt(null)}
           >
-            <motion.div
+            <div
               className="event-modal"
               role="dialog"
               aria-modal="true"
               aria-label={`Continue registration for ${externalPrompt.event.name}`}
-              initial={{ opacity: 0, y: 12, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.98 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
             >
               <button
@@ -1600,31 +1612,21 @@ export function EventsPage({
                   </button>
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+          </div>
+      )}
 
       {/* Registration Modal */}
-      <AnimatePresence>
-        {selectedEvent && (
-          <motion.div
+      {selectedEvent && (
+          <div
             className="modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
             onClick={closeRegistration}
           >
-            <motion.div
+            <div
               className="event-modal"
               role="dialog"
               aria-modal="true"
               aria-label={`Register for ${selectedEvent.name}`}
-              initial={{ opacity: 0, y: 12, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.98 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
             >
               <button
@@ -1655,18 +1657,20 @@ export function EventsPage({
                         style={{ width: 220, height: 220, objectFit: 'contain', borderRadius: 10, background: '#fff', padding: 8 }}
                       />
                     ) : (
-                      <QRCodeSVG
-                        value={buildUpiPaymentUri({
-                          upiId: OFFICIAL_EVENT_UPI_ID,
-                          payeeName: OFFICIAL_EVENT_PAYEE_NAME,
-                          amountInr: pendingPayment.amountPaise / 100,
-                          transactionNote: pendingPayment.eventName,
-                          transactionRef: pendingPayment.ticketCode,
-                        })}
-                        size={220}
-                        level="M"
-                        includeMargin
-                      />
+                      <Suspense fallback={<div style={{ width: 220, height: 220 }} aria-hidden="true" />}>
+                        <LazyQRCodeSVG
+                          value={buildUpiPaymentUri({
+                            upiId: OFFICIAL_EVENT_UPI_ID,
+                            payeeName: OFFICIAL_EVENT_PAYEE_NAME,
+                            amountInr: pendingPayment.amountPaise / 100,
+                            transactionNote: pendingPayment.eventName,
+                            transactionRef: pendingPayment.ticketCode,
+                          })}
+                          size={220}
+                          level="M"
+                          includeMargin
+                        />
+                      </Suspense>
                     )}
                     <strong>{OFFICIAL_EVENT_UPI_ID}</strong>
                     <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.55, color: 'var(--muted)', textAlign: 'left', width: '100%' }}>
@@ -1793,12 +1797,15 @@ export function EventsPage({
                           setUpiSubmitting(false)
                           return
                         }
-                        void submitEventUpiUtr({
-                          ticketCode: pendingPayment.ticketCode,
-                          email: resolvedPaymentEmail,
-                          utr: trimmedUtr,
-                          expectedAmountPaise: pendingPayment.amountPaise,
-                        })
+                        void loadPublicData()
+                          .then(({ submitEventUpiUtr }) =>
+                            submitEventUpiUtr({
+                              ticketCode: pendingPayment.ticketCode,
+                              email: resolvedPaymentEmail,
+                              utr: trimmedUtr,
+                              expectedAmountPaise: pendingPayment.amountPaise,
+                            }),
+                          )
                           .then((receipt) => {
                             const recordedUtr = receipt.upi_transaction_ref ?? trimmedUtr
                             saveTicketRecoveryRef({
@@ -2021,16 +2028,18 @@ export function EventsPage({
                     />
                   </label>
                   {supabaseEnabled && turnstileSiteKey ? (
-                    <TurnstileChallenge
-                      key={turnstileResetKey}
-                      siteKey={turnstileSiteKey}
-                      resetKey={turnstileResetKey}
-                      onToken={(token) => {
-                        setTurnstileToken(token)
-                        setTurnstileError('')
-                      }}
-                      onError={setTurnstileError}
-                    />
+                    <Suspense fallback={<div style={{ minHeight: 65 }} aria-hidden="true" />}>
+                      <TurnstileChallenge
+                        key={turnstileResetKey}
+                        siteKey={turnstileSiteKey}
+                        resetKey={turnstileResetKey}
+                        onToken={(token) => {
+                          setTurnstileToken(token)
+                          setTurnstileError('')
+                        }}
+                        onError={setTurnstileError}
+                      />
+                    </Suspense>
                   ) : supabaseEnabled ? (
                     <p className="registration-error" role="alert">
                       Secure guest registration is not configured. Please contact the event organizers.
@@ -2047,31 +2056,21 @@ export function EventsPage({
                   </button>
                 </form>
               )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+          </div>
+      )}
 
       {/* Secure Attendee Pass & Payment Verification Status Lookup */}
-      <AnimatePresence>
-        {statusLookupOpen && (
-          <motion.div
+      {statusLookupOpen && (
+          <div
             className="modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
             onClick={() => setStatusLookupOpen(false)}
           >
-            <motion.div
+            <div
               className="event-modal"
               role="dialog"
               aria-modal="true"
               aria-label="Check event ticket and payment status"
-              initial={{ opacity: 0, scale: 0.97, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 10 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onClick={(event) => event.stopPropagation()}
             >
               <button
@@ -2096,7 +2095,10 @@ export function EventsPage({
                               currentUserId: user?.id,
                             })
                             setTicketRefreshing(true)
-                            void lookupEventTicketStatus(lookupResult.ticketCode, emailToCheck)
+                            void loadPublicData()
+                              .then(({ lookupEventTicketStatus }) =>
+                                lookupEventTicketStatus(lookupResult.ticketCode, emailToCheck),
+                              )
                               .then((row) => {
                                 const updated = ticketStatusToAttendee(row)
                                 setLookupResult(updated)
@@ -2180,7 +2182,10 @@ export function EventsPage({
                       setLookupLoading(false)
                       return
                     }
-                    void lookupEventTicketStatus(lookupTicketCode, lookupEmail)
+                    void loadPublicData()
+                      .then(({ lookupEventTicketStatus }) =>
+                        lookupEventTicketStatus(lookupTicketCode, lookupEmail),
+                      )
                       .then((row) => {
                         const recovered = ticketStatusToAttendee(row)
                         saveTicketRecoveryRef({
@@ -2240,10 +2245,9 @@ export function EventsPage({
                   </button>
                 </form>
               )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+          </div>
+      )}
 
       {/* Event Photo Gallery & Upload Modal */}
       {galleryTarget && (
@@ -2295,22 +2299,13 @@ export function EventsPage({
       )}
 
       {/* Admin Content Workflow Drawer */}
-      <AnimatePresence>
-        {!supabaseEnabled && adminOpen && (
-          <motion.div
+      {!supabaseEnabled && adminOpen && (
+          <div
             className="modal-backdrop admin-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
             onClick={() => setAdminOpen(false)}
           >
-            <motion.aside
+            <aside
               className="admin-drawer"
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="admin-drawer-head">
@@ -2616,10 +2611,9 @@ export function EventsPage({
                   </form>
                 </>
               )}
-            </motion.aside>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </aside>
+          </div>
+      )}
 
       {supabaseEnabled && isAdmin && adminDrawerOpen && (
         <Suspense fallback={null}>

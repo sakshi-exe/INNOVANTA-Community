@@ -338,31 +338,40 @@ export function OpportunitiesPage() {
 
 export function ContactFormPage({ type }: { type: 'collaboration' | 'contact' }) {
   const [sent, setSent] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [submittedRef, setSubmittedRef] = useState('')
 
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (submitting) return
     setError('')
-    const data = new FormData(e.currentTarget)
-    const result = validateAndSaveEnquiry({
-      kind: type,
-      name: String(data.get('name') ?? ''),
-      email: String(data.get('email') ?? ''),
-      phone: String(data.get('phone') ?? ''),
-      organization: String(data.get('organization') ?? ''),
-      designation: String(data.get('designation') ?? ''),
-      category: String(data.get('type') ?? (type === 'collaboration' ? 'Institutional partnership' : 'General enquiry')),
-      message: String(data.get('message') ?? ''),
-      honeypot: String(data.get('company_website') ?? ''),
-    })
-    if (!result.ok) {
-      setError(result.error)
-      return
+    const form = e.currentTarget
+    const data = new FormData(form)
+    setSubmitting(true)
+    try {
+      const result = await validateAndSaveEnquiry({
+        kind: type,
+        name: String(data.get('name') ?? ''),
+        email: String(data.get('email') ?? ''),
+        phone: String(data.get('phone') ?? ''),
+        organization: String(data.get('organization') ?? ''),
+        designation: String(data.get('designation') ?? ''),
+        category: String(data.get('type') ?? (type === 'collaboration' ? 'Institutional partnership' : 'General enquiry')),
+        message: String(data.get('message') ?? ''),
+        honeypot: String(data.get('company_website') ?? ''),
+      })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      form.reset()
+      trackEvent(`enquiry_${type}_submitted`)
+      setSubmittedRef(result.record.id)
+      setSent(true)
+    } finally {
+      setSubmitting(false)
     }
-    trackEvent(`enquiry_${type}_submitted`)
-    setSubmittedRef(result.record.id)
-    setSent(true)
   }
 
   return (
@@ -380,14 +389,14 @@ export function ContactFormPage({ type }: { type: 'collaboration' | 'contact' })
           <CheckCircle2 />
           <h2>Enquiry received</h2>
           <p>
-            Your enquiry was validated, sanitized, and recorded under reference <code>{submittedRef}</code>.
+            Your enquiry was delivered to INNOVANTA and recorded under reference <code>{submittedRef}</code>.
           </p>
           <button className="outline-button" onClick={() => setSent(false)}>
             Send another response
           </button>
         </motion.div>
       ) : (
-        <motion.form className="contact-form" onSubmit={submit} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} noValidate>
+        <motion.form className="contact-form" onSubmit={(e) => void submit(e)} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} noValidate>
           <input
             type="text"
             name="company_website"
@@ -427,11 +436,43 @@ export function ContactFormPage({ type }: { type: 'collaboration' | 'contact' })
           )}
           <label className="full">Proposal description<textarea required maxLength={2000} name="message" rows={5} placeholder="Tell us what you would like to build together." /></label>
           {error && <p className="form-error full" role="alert">{error}</p>}
-          <button className="solid-button full" type="submit">
-            {type === 'collaboration' ? 'Start a collaboration' : 'Send enquiry'} <ArrowRight size={16} />
+          <button className="solid-button full" type="submit" disabled={submitting}>
+            {submitting ? 'Submitting…' : type === 'collaboration' ? 'Start a collaboration' : 'Send enquiry'} <ArrowRight size={16} />
           </button>
         </motion.form>
       )}
+    </PageTitle>
+  )
+}
+
+export function NotFoundPage() {
+  return (
+    <PageTitle
+      eyebrow="404 · PAGE NOT FOUND"
+      script="Off the blueprint"
+      title="THIS PAGE COULD NOT BE FOUND."
+      intro="The address you opened does not exist or may have moved inside INNOVANTA."
+    >
+      <section className="not-found-panel" aria-label="Page not found options">
+        <h2>Explore INNOVANTA</h2>
+        <p>
+          Head back to the homepage or jump directly to our active events, projects, or community directory.
+        </p>
+        <div className="not-found-actions">
+          <Link className="solid-button" to="/">
+            Back to Home <ArrowRight size={15} strokeWidth={1.6} />
+          </Link>
+          <Link className="outline-button" to="/events">
+            Browse Events
+          </Link>
+          <Link className="outline-button" to="/projects">
+            Explore Projects
+          </Link>
+          <Link className="outline-button" to="/community">
+            Meet Community
+          </Link>
+        </div>
+      </section>
     </PageTitle>
   )
 }

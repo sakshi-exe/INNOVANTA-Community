@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { loadUpcomingEvents } from '../lib/homeStore'
 import { fetchFeaturedUpcomingEvents } from '../lib/featuredEventsData'
-import { isSupabaseConfigured } from '../lib/supabase'
+import { isSupabaseConfigured } from '../lib/supabaseConfig'
 import './FeaturedEventsSection.css'
 
 const MONTH_SHORT = [

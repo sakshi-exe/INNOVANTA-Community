@@ -9,13 +9,13 @@
     <link
       rel="preload"
       as="style"
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;0,700;1,500;1,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;0,700;1,500;1,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=optional"
       onload="this.onload=null;this.rel='stylesheet'"
     />
     <noscript>
       <link
         rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;0,700;1,500;1,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;0,700;1,500;1,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=optional"
       />
     </noscript>
     <meta name="theme-color" content="#1d1816" />
@@ -34,6 +34,23 @@
     <meta property="og:image" content="/assets/innovanta-logo.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <title>INNOVANTA — Manifest. Build. Impact.</title>
+    <script>
+      if (location.pathname === '/' || location.pathname === '/index.html') {
+        var l = document.createElement('link')
+        l.rel = 'preload'
+        l.as = 'image'
+        l.type = 'image/webp'
+        l.fetchPriority = 'high'
+        try {
+          l.href = localStorage.getItem('innovanta-theme') === 'dark'
+            ? '/assets/innovanta-logo-mark-dark.webp'
+            : '/assets/innovanta-logo-mark.webp'
+        } catch (e) {
+          l.href = '/assets/innovanta-logo-mark.webp'
+        }
+        document.head.appendChild(l)
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

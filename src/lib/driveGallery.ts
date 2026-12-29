@@ -1,4 +1,5 @@
 import type { EventMediaItem } from '../data/events'
+import { getSupabaseClientAsync, isSupabaseConfigured } from './supabaseConfig'
 
 export interface DriveGalleryItem {
   id: string
@@ -190,10 +191,27 @@ export async function uploadImageToDrive(options: {
   base64Data: string
   folder?: string
   endpointUrl?: string
+  accessToken?: string
 }): Promise<DriveGalleryItem> {
   const endpoint = getConfiguredDriveGalleryUrl(options.endpointUrl)
   if (!endpoint) {
     throw new Error('Google Drive gallery endpoint is not configured.')
+  }
+  if (!/^https:\/\//i.test(endpoint)) {
+    throw new Error('Google Drive gallery endpoint must use HTTPS.')
+  }
+
+  let accessToken = options.accessToken?.trim() ?? ''
+  if (!accessToken) {
+    if (!isSupabaseConfigured()) {
+      throw new Error('Admin sign-in is required to upload images to Google Drive.')
+    }
+    const client = await getSupabaseClientAsync()
+    const { data, error } = await client.auth.getSession()
+    if (error || !data.session?.access_token) {
+      throw new Error('Admin sign-in is required to upload images to Google Drive.')
+    }
+    accessToken = data.session.access_token
   }
 
   const controller = new AbortController()
@@ -211,6 +229,7 @@ export async function uploadImageToDrive(options: {
         mimeType: options.mimeType,
         data: options.base64Data,
         folder: options.folder ?? '',
+        accessToken,
       }),
       signal: controller.signal,
     })

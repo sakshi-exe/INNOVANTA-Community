@@ -10,7 +10,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js'
 import type { Tables } from '../lib/database.types'
 import { getSupabaseClientAsync, isSupabaseConfigured } from '../lib/supabaseConfig'
-import { clearTicketRecoveryRefs } from '../lib/ticketRecovery'
+import { clearTicketRecoveryRefs } from '../lib/ticketRecoveryStorage'
 import { clearLocalAuthSession, purgeLegacyAuthStorage } from './identity'
 
 interface AuthContextValue {

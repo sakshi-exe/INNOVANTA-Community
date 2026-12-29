@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import type { EventMediaItem } from '../data/events'
+import './SubpagesAndModals.css'
 import { getDriveFallbackImageUrl, getDriveSizedImageUrl } from '../lib/driveGallery'
 import {
   isValidImageUrl,

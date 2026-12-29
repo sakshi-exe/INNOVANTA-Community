@@ -27,7 +27,7 @@ const GlobalSearchModal = lazyWithRetry(() =>
 const SiteAssistant = lazyWithRetry(() =>
   import('./components/SiteAssistant').then((m) => ({ default: m.SiteAssistant })),
 )
-import { clearPendingEventRegistration } from './lib/registrationFlow'
+import { clearPendingEventRegistration } from './lib/registrationIntent'
 import { FeatureBoundary } from './components/FeatureBoundary'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { useSiteControl, useSiteFeature } from './lib/siteControl'
@@ -48,6 +48,9 @@ const OpportunitiesPage = lazyWithRetry(() =>
 )
 const ContactFormPage = lazyWithRetry(() =>
   import('./components/SecondaryPages').then((m) => ({ default: m.ContactFormPage })),
+)
+const NotFoundPage = lazyWithRetry(() =>
+  import('./components/SecondaryPages').then((m) => ({ default: m.NotFoundPage })),
 )
 const AuthModal = lazyWithRetry(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
@@ -467,11 +470,21 @@ function Events({
   onRequireLogin?: (event?: { id: string; name: string }) => void
 }) {
   return (
-    <EventsPage
-      PageTitle={PageTitle}
-      isAuthenticated={isAuthenticated}
-      onRequireLogin={onRequireLogin}
-    />
+    <PageTitle
+      eyebrow="Events"
+      script="Moments and memories"
+      title="Gatherings that move ideas forward"
+      intro="Centralized event details, official registrations, and highlights from across the INNOVANTA ecosystem."
+      className="page-title--events"
+    >
+      <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
+        <EventsPage
+          omitHero
+          isAuthenticated={isAuthenticated}
+          onRequireLogin={onRequireLogin}
+        />
+      </Suspense>
+    </PageTitle>
   )
 }
 
@@ -692,7 +705,12 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   '/community': {
     title: 'Join INNOVANTA — Teams & Community',
     description:
-      'Explore 10 INNOVANTA departments, open student roles, and apply to join the community.',
+      'Explore INNOVANTA departments, leadership profiles, and community initiatives.',
+  },
+  '/notices': {
+    title: 'Notices — INNOVANTA',
+    description:
+      'Official announcements, event schedules, and community updates from the INNOVANTA team.',
   },
   '/collaborate': {
     title: 'Collaborate — INNOVANTA',
@@ -742,10 +760,22 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   },
 }
 
+const NOT_FOUND_META = {
+  title: 'Page Not Found (404) — INNOVANTA',
+  description: 'The requested page could not be found on INNOVANTA.',
+}
+
+export function resolveRouteMeta(pathname: string): { title: string; description: string } {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  if (ROUTE_META[normalized]) return ROUTE_META[normalized]
+  if (normalized.startsWith('/verify-certificate/')) return ROUTE_META['/verify-certificate']
+  return NOT_FOUND_META
+}
+
 function RouteMetaAndAnalytics() {
   const { pathname } = useLocation()
   useEffect(() => {
-    const meta = ROUTE_META[pathname] ?? ROUTE_META['/']
+    const meta = resolveRouteMeta(pathname)
     document.title = meta.title
     const descEl = document.querySelector('meta[name="description"]')
     if (descEl) {
@@ -988,6 +1018,7 @@ function AnimatedRoutes({
                 </FeatureBoundary>
               }
             />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
       </div>
@@ -1250,7 +1281,7 @@ function AppShellContent() {
             <button
               type="button"
               className="assistant-trigger"
-              aria-label="Open INNOVANTA Guide"
+              aria-label="Ask Guide — Open INNOVANTA Guide"
               aria-expanded={false}
               onClick={() => setAssistantLoaded(true)}
             >

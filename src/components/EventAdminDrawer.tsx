@@ -18,6 +18,7 @@ import {
   uploadAdminEventPoster,
 } from '../lib/adminData'
 import type { GalleryTarget } from './EventGalleryModal'
+import './SubpagesAndModals.css'
 
 type AdminEvent = Tables<'events'>
 type EventTab = 'upcoming' | 'past'

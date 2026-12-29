@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface EventPosterVisualProps {
   name: string
@@ -21,9 +21,33 @@ export function EventPosterVisual({
   variantIndex = 0,
   onClick,
 }: EventPosterVisualProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [nearViewport, setNearViewport] = useState(
+    () => typeof window === 'undefined' || typeof IntersectionObserver === 'undefined',
+  )
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [erroredSrc, setErroredSrc] = useState<string | null>(null)
   const [orientationBySrc, setOrientationBySrc] = useState<Record<string, OrientationMode>>({})
+
+  useEffect(() => {
+    if (nearViewport || !posterImage) return
+    const node = containerRef.current
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setNearViewport(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '240px 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [nearViewport, posterImage])
 
   const loaded = Boolean(posterImage) && loadedSrc === posterImage
   const hasError = Boolean(posterImage) && erroredSrc === posterImage
@@ -33,6 +57,7 @@ export function EventPosterVisual({
 
   return (
     <div
+      ref={containerRef}
       className={`ev-poster poster-${variantIndex % 2} ${showImage ? 'has-banner' : 'is-poster-empty'} ${orientation === 'framed' ? 'is-framed' : 'is-cover'} ${onClick ? 'is-clickable' : ''}`}
       onClick={onClick}
       role={onClick ? 'button' : undefined}
@@ -51,26 +76,32 @@ export function EventPosterVisual({
     >
       {showImage ? (
         <div className={`ev-poster-frame ${loaded ? 'is-loaded' : 'is-loading'}`}>
-          <img
-            key={posterImage}
-            src={posterImage}
-            alt={`${name} event cover`}
-            className={`ev-poster-img ${orientation === 'framed' ? 'is-contain' : 'is-cover'}`}
-            style={{ objectPosition: focalPosition }}
-            loading="lazy"
-            onLoad={(e) => {
-              const { naturalWidth, naturalHeight } = e.currentTarget
-              const ratio = naturalHeight > 0 ? naturalWidth / naturalHeight : 1.77
-              const mode: OrientationMode = ratio < 1.08 ? 'framed' : 'landscape'
-              if (posterImage) {
-                setOrientationBySrc((prev) =>
-                  prev[posterImage] === mode ? prev : { ...prev, [posterImage]: mode },
-                )
-              }
-              setLoadedSrc(posterImage ?? null)
-            }}
-            onError={() => setErroredSrc(posterImage ?? null)}
-          />
+          {nearViewport && (
+            <img
+              key={posterImage}
+              src={posterImage}
+              alt={`${name} event cover`}
+              className={`ev-poster-img ${orientation === 'framed' ? 'is-contain' : 'is-cover'}`}
+              style={{ objectPosition: focalPosition }}
+              width={orientation === 'framed' ? 460 : 640}
+              height={orientation === 'framed' ? 575 : 360}
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
+              onLoad={(e) => {
+                const { naturalWidth, naturalHeight } = e.currentTarget
+                const ratio = naturalHeight > 0 ? naturalWidth / naturalHeight : 1.77
+                const mode: OrientationMode = ratio < 1.08 ? 'framed' : 'landscape'
+                if (posterImage) {
+                  setOrientationBySrc((prev) =>
+                    prev[posterImage] === mode ? prev : { ...prev, [posterImage]: mode },
+                  )
+                }
+                setLoadedSrc(posterImage ?? null)
+              }}
+              onError={() => setErroredSrc(posterImage ?? null)}
+            />
+          )}
         </div>
       ) : (
         <div className="ev-poster-fallback" aria-hidden="true">
