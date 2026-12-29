@@ -40,7 +40,20 @@ export interface AttendeeEvent {
   venue: string
 }
 
-export function isAttendeeTicketActive(attendee: Pick<Attendee, 'status' | 'paymentStatus' | 'ticketActive'>): boolean {
+export function hasValidAttendeePayment(
+  attendee: Pick<Attendee, 'paymentStatus' | 'amountPaise'>,
+): boolean {
+  if (attendee.paymentStatus === 'paid') return true
+  if (attendee.paymentStatus === 'not_required') {
+    const amount = attendee.amountPaise ?? 0
+    return Number.isFinite(amount) && amount <= 0
+  }
+  return false
+}
+
+export function isAttendeeTicketActive(
+  attendee: Pick<Attendee, 'status' | 'paymentStatus' | 'ticketActive' | 'amountPaise'>,
+): boolean {
   if (attendee.status === 'CANCELLED') return false
   if (attendee.ticketActive !== undefined) {
     if (attendee.ticketActive !== true) return false
@@ -48,7 +61,50 @@ export function isAttendeeTicketActive(attendee: Pick<Attendee, 'status' | 'paym
   if (attendee.paymentStatus === undefined) {
     return attendee.ticketActive === undefined || attendee.ticketActive === true
   }
-  return attendee.paymentStatus === 'paid' || attendee.paymentStatus === 'not_required'
+  return hasValidAttendeePayment(attendee)
+}
+
+/**
+ * Strict check-in eligibility guard: requires a CONFIRMED registration,
+ * explicitly active ticket, and verified payment (paid, or not_required
+ * solely when amountPaise <= 0).
+ */
+export function canCheckInAttendee(
+  attendee: Pick<Attendee, 'status' | 'paymentStatus' | 'ticketActive' | 'amountPaise'>,
+): boolean {
+  if (attendee.status !== 'CONFIRMED') return false
+  if (attendee.ticketActive !== true) return false
+  return hasValidAttendeePayment(attendee)
+}
+
+export interface AttendeeStatusPresentation {
+  label: string
+  tone: 'open' | 'soon' | 'closed'
+}
+
+/**
+ * Returns a consistent human-readable status pill for attendee check-in
+ * controls whenever check-in is already completed or locked/ineligible.
+ */
+export function getAttendeeCheckInStatusBadge(
+  attendee: Pick<Attendee, 'status' | 'paymentStatus' | 'ticketActive' | 'amountPaise'>,
+): AttendeeStatusPresentation {
+  if (attendee.status === 'CHECKED_IN') {
+    return { label: 'Checked in', tone: 'open' }
+  }
+  if (attendee.status === 'CANCELLED') {
+    return { label: 'Cancelled', tone: 'closed' }
+  }
+  if (attendee.paymentStatus === 'failed') {
+    return { label: 'Payment Rejected', tone: 'closed' }
+  }
+  if (attendee.paymentStatus === 'refunded') {
+    return { label: 'Refunded · Revoked', tone: 'closed' }
+  }
+  if (!canCheckInAttendee(attendee)) {
+    return { label: 'Ticket Locked', tone: 'soon' }
+  }
+  return { label: 'Ticket Active', tone: 'open' }
 }
 
 export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent): Attendee {
@@ -65,7 +121,8 @@ export function toAttendee(row: EventRegistrationRecord, event?: AttendeeEvent):
         : row.payment_status
   const computedTicketActive =
     row.status !== 'cancelled' &&
-    (paymentStatus === 'paid' || paymentStatus === 'not_required') &&
+    (paymentStatus === 'paid' ||
+      (paymentStatus === 'not_required' && (amountPaise ?? 0) <= 0)) &&
     (row.ticket_active === undefined ? true : row.ticket_active === true)
 
   return {
@@ -107,7 +164,8 @@ export function ticketStatusToAttendee(row: AttendeeTicketStatus): Attendee {
     ticketActive:
       row.status !== 'cancelled' &&
       Boolean(row.ticket_active) &&
-      (row.payment_status === 'paid' || row.payment_status === 'not_required'),
+      (row.payment_status === 'paid' ||
+        (row.payment_status === 'not_required' && (row.amount_paise ?? 0) <= 0)),
     ...(row.ticket_issued_at ? { ticketIssuedAt: row.ticket_issued_at } : {}),
     eventId: row.event_id,
     eventName: row.event_name,

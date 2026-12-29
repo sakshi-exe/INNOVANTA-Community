@@ -8,6 +8,7 @@ import {
   runSiteHealthChecks,
   SITE_DIAGNOSTICS_UPDATED_EVENT,
 } from './siteDiagnostics'
+import * as supabaseConfigModule from './supabaseConfig'
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>()
@@ -50,6 +51,7 @@ describe('siteDiagnostics error capture and health checks', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
     if (originalWindow !== undefined) {
@@ -88,17 +90,41 @@ describe('siteDiagnostics error capture and health checks', () => {
   })
 
   it('runs health checks and reports corrupted storage and disabled features', async () => {
+    vi.spyOn(supabaseConfigModule, 'isSupabaseConfigured').mockReturnValue(true)
+    const getSession = vi.fn(async () => ({ data: { session: null }, error: null }))
+    const limit = vi.fn(async () => ({ data: [], error: null }))
+    const select = vi.fn(() => ({ limit }))
+    const upsert = vi.fn(async () => ({ error: null }))
+    const from = vi.fn(() => ({ select, upsert }))
+    const list = vi.fn(async () => ({ data: [], error: null }))
+    const storageFrom = vi.fn(() => ({ list }))
+    vi.spyOn(supabaseConfigModule, 'getSupabaseClientAsync').mockResolvedValue({
+      auth: { getSession },
+      from,
+      storage: { from: storageFrom },
+    } as unknown as Awaited<ReturnType<typeof supabaseConfigModule.getSupabaseClientAsync>>)
+
     window.localStorage.setItem('innovanta-events-v1', '{broken-json')
     await setSiteFeatureFlag('eventGallery', false)
 
     const checks = await runSiteHealthChecks()
     const storageCheck = checks.find((c) => c.id === 'local-storage')
     const siteControlCheck = checks.find((c) => c.id === 'site-control')
+    const authCheck = checks.find((c) => c.id === 'supabase-auth')
+    const eventsDbCheck = checks.find((c) => c.id === 'db-events')
+    const mediaBucketCheck = checks.find((c) => c.id === 'storage-event-media')
 
     expect(storageCheck?.status).toBe('warn')
     expect(storageCheck?.summary).toContain('innovanta-events-v1')
     expect(siteControlCheck?.status).toBe('warn')
     expect(siteControlCheck?.summary).toContain('Event Gallery')
+    expect(authCheck?.status).toBe('pass')
+    expect(eventsDbCheck?.status).toBe('pass')
+    expect(mediaBucketCheck?.status).toBe('pass')
+    expect(getSession).toHaveBeenCalledTimes(1)
+    expect(from).toHaveBeenCalledWith('events')
+    expect(from).toHaveBeenCalledWith('site_feature_flags')
+    expect(storageFrom).toHaveBeenCalledWith('event-media')
 
     const report = formatDiagnosticsReport(loadSiteErrors(), checks)
     expect(report).toContain('System & Function Checks')

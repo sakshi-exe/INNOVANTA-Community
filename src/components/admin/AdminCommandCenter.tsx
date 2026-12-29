@@ -35,7 +35,9 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
+  canCheckInAttendee,
   generateTicketCode,
+  getAttendeeCheckInStatusBadge,
   isAttendeeTicketActive,
   toAttendee,
   type Attendee,
@@ -410,6 +412,7 @@ export function AdminCommandCenter() {
   const [notices, setNotices] = useState<NoticeItem[]>(loadLocalNotices)
   const [eventFees, setEventFees] = useState<EventFeesMap>({})
   const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null)
+  const [checkingInId, setCheckingInId] = useState<string | null>(null)
   const [paymentReviewFilter, setPaymentReviewFilter] = useState<'all' | 'pending' | 'paid' | 'rejected'>('all')
   const [paymentsLoading, setPaymentsLoading] = useState(false)
   const [paymentsError, setPaymentsError] = useState('')
@@ -1664,7 +1667,7 @@ export function AdminCommandCenter() {
     if (!match) throw new Error(`No pass found for ${clean}`)
     if (match.status === 'CANCELLED') throw new Error('A cancelled registration cannot be checked in.')
     if (match.status === 'CHECKED_IN') throw new Error('This ticket has already been checked in and cannot be reused.')
-    if (!isAttendeeTicketActive(match)) {
+    if (!canCheckInAttendee(match)) {
       throw new Error('Payment is not verified. This attendee cannot be checked in.')
     }
     const updated = { ...match, status: 'CHECKED_IN' as const, checkedInAt: new Date().toISOString() }
@@ -1697,7 +1700,7 @@ export function AdminCommandCenter() {
     if (currentAttendee.status === 'CANCELLED' || currentAttendee.status === 'CHECKED_IN') {
       throw new Error(currentAttendee.status === 'CANCELLED' ? 'Cancelled registrations cannot be checked in.' : 'This ticket has already been checked in.')
     }
-    if (!isAttendeeTicketActive(currentAttendee)) {
+    if (!canCheckInAttendee(currentAttendee)) {
       throw new Error('Payment is not verified. This attendee cannot be checked in.')
     }
     const updated = {
@@ -3508,7 +3511,8 @@ export function AdminCommandCenter() {
                     .map((att) => {
                     const submittedUtr = att.upiTransactionRef ?? att.paymentId
                     const ticketActive = isAttendeeTicketActive(att)
-                    const isUnverifiedPayment = att.status !== 'CHECKED_IN' && !ticketActive
+                    const checkInEligible = canCheckInAttendee(att)
+                    const statusBadge = getAttendeeCheckInStatusBadge(att)
                     const payBadge =
                       att.paymentStatus === 'paid'
                         ? `Paid (${formatInrFromPaise(att.amountPaise)})`
@@ -3528,7 +3532,13 @@ export function AdminCommandCenter() {
                           {att.name}{' '}
                           <span className="ticket-pill">{payBadge}</span>
                           <span className="ticket-pill">
-                            {ticketActive ? 'Ticket Active' : 'Ticket Locked'}
+                            {att.status === 'CHECKED_IN'
+                              ? 'Checked in'
+                              : att.status === 'CANCELLED'
+                                ? 'Cancelled'
+                                : ticketActive
+                                  ? 'Ticket Active'
+                                  : 'Ticket Locked'}
                           </span>
                         </strong>
                         <small style={{ display: 'block', marginTop: 4 }}>
@@ -3558,7 +3568,7 @@ export function AdminCommandCenter() {
                             <button
                               type="button"
                               className="solid-button"
-                              disabled={verifyingPaymentId === att.id || isSelfRegistration}
+                              disabled={verifyingPaymentId === att.id || checkingInId === att.id || isSelfRegistration}
                               title={
                                 isSelfRegistration
                                   ? 'Admins cannot approve their own event payment'
@@ -3576,7 +3586,7 @@ export function AdminCommandCenter() {
                             <button
                               type="button"
                               className="outline-button"
-                              disabled={verifyingPaymentId === att.id}
+                              disabled={verifyingPaymentId === att.id || checkingInId === att.id}
                               onClick={() => {
                                 setVerifyingPaymentId(att.id)
                                 void handleReviewPayment(att.id, false)
@@ -3607,18 +3617,25 @@ export function AdminCommandCenter() {
                             <Award size={14} /> Cert Link
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                          disabled={isUnverifiedPayment || att.status === 'CHECKED_IN'}
-                          onClick={() =>
-                            void handleToggleCheckIn(att.id, true).catch((err) =>
-                              setToast(err instanceof Error ? err.message : 'Check-in update failed.'),
-                            )
-                          }
-                        >
-                          {att.status === 'CHECKED_IN' ? 'Checked in' : 'Check in'}
-                        </button>
+                        {checkInEligible ? (
+                          <button
+                            type="button"
+                            className="solid-button"
+                            disabled={checkingInId === att.id}
+                            onClick={() => {
+                              setCheckingInId(att.id)
+                              void handleToggleCheckIn(att.id, true)
+                                .catch((err) =>
+                                  setToast(err instanceof Error ? err.message : 'Check-in update failed.'),
+                                )
+                                .finally(() => setCheckingInId((curr) => (curr === att.id ? null : curr)))
+                            }}
+                          >
+                            {checkingInId === att.id ? 'Checking in…' : 'Check in'}
+                          </button>
+                        ) : (
+                          <span className={`status ${statusBadge.tone}`}>{statusBadge.label}</span>
+                        )}
                         <button
                           type="button"
                           className="icon-button"

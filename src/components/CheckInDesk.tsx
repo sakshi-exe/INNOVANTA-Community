@@ -11,7 +11,13 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { isAttendeeTicketActive, type Attendee, type AttendeeEvent } from '../data/attendees'
+import {
+  canCheckInAttendee,
+  getAttendeeCheckInStatusBadge,
+  isAttendeeTicketActive,
+  type Attendee,
+  type AttendeeEvent,
+} from '../data/attendees'
 import { formatInrFromPaise } from '../lib/upiPayments'
 import { DigitalPassCard } from './DigitalPassCard'
 import './SubpagesAndModals.css'
@@ -298,6 +304,18 @@ export function CheckInDesk({
       })
       return
     }
+    if (!canCheckInAttendee(attendee)) {
+      const reason =
+        attendee.status === 'CANCELLED'
+          ? 'A cancelled registration cannot be checked in.'
+          : attendee.paymentStatus === 'failed'
+            ? 'Payment was rejected. Entry ticket is locked.'
+            : attendee.paymentStatus === 'refunded'
+              ? 'Payment has been refunded. Ticket access has been revoked.'
+              : 'Payment is not verified or the entry ticket is still locked.'
+      setScanFeedback({ ok: false, text: reason })
+      return
+    }
     setBusyAction(attendee.id)
     setScanFeedback(null)
     try {
@@ -533,6 +551,8 @@ export function CheckInDesk({
                 ) : (
                   filtered.map((att) => {
                     const submittedUtr = att.upiTransactionRef ?? att.paymentId
+                    const checkInEligible = canCheckInAttendee(att)
+                    const statusBadge = getAttendeeCheckInStatusBadge(att)
                     return (
                     <div key={att.id} className="checkin-row">
                       <div className="checkin-row-main">
@@ -549,27 +569,18 @@ export function CheckInDesk({
                           {att.paymentStatus === 'paid' && (
                             <span className="status open">Paid ({formatInrFromPaise(att.amountPaise)})</span>
                           )}
+                          {att.paymentStatus === 'not_required' && (att.amountPaise ?? 0) <= 0 && (
+                            <span className="status open">Free</span>
+                          )}
                           {att.paymentStatus === 'failed' && (
                             <span className="status closed">Payment rejected</span>
                           )}
                           {att.paymentStatus === 'refunded' && (
                             <span className="status closed">Refunded · Revoked</span>
                           )}
-                          <span
-                            className={`status ${
-                              att.status === 'CHECKED_IN'
-                                ? 'open'
-                                : isAttendeeTicketActive(att)
-                                  ? 'open'
-                                  : 'soon'
-                            }`}
-                          >
-                            {att.status === 'CHECKED_IN'
-                              ? 'Checked in'
-                              : isAttendeeTicketActive(att)
-                                ? 'Ticket Active'
-                                : 'Inactive'}
-                          </span>
+                          {checkInEligible && (
+                            <span className="status open">Ticket Active</span>
+                          )}
                         </div>
                         <small>
                           {att.email} · {att.eventName}{submittedUtr ? ` · UTR ${submittedUtr}` : ''}
@@ -605,18 +616,18 @@ export function CheckInDesk({
                         >
                           <Ticket size={14} strokeWidth={1.5} /> Pass
                         </button>}
-                        <button
-                          type="button"
-                          className={att.status === 'CHECKED_IN' ? 'outline-button' : 'solid-button'}
-                          onClick={() => void toggleAttendee(att)}
-                          disabled={
-                            busyAction === att.id ||
-                            att.status === 'CHECKED_IN' ||
-                            !isAttendeeTicketActive(att)
-                          }
-                        >
-                          {att.status === 'CHECKED_IN' ? 'Checked in' : 'Check in'}
-                        </button>
+                        {checkInEligible ? (
+                          <button
+                            type="button"
+                            className="solid-button"
+                            onClick={() => void toggleAttendee(att)}
+                            disabled={busyAction === att.id}
+                          >
+                            {busyAction === att.id ? 'Checking in…' : 'Check in'}
+                          </button>
+                        ) : (
+                          <span className={`status ${statusBadge.tone}`}>{statusBadge.label}</span>
+                        )}
                       </div>
                     </div>
                   )})
